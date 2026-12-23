@@ -1,5 +1,5 @@
 """The helper against a folder made like the console's: names in JSON and SFO, odd and broken files, and requests it must refuse."""
-import json, os, socket, struct, subprocess, sys, time
+import atexit, json, os, socket, struct, subprocess, sys, time
 work = sys.argv[1]; root = work+'/root'; bad = 0
 def game(i, files):
     os.makedirs(f'{root}/user/app/{i}'); os.makedirs(f'{root}/user/appmeta/{i}', exist_ok=True)
@@ -17,7 +17,8 @@ game('CUSA00005', {'param.sfo': b'\0PSF'+struct.pack('<IIII', 0x101, 0xfffffff0,
 game('PPSA00006', {'param.json': param(localizedParameters={'defaultLanguage': 'en-US', 'en-US': {'titleName': 'tab\tline\nend'}})})
 game('PPSA99271', {}); game('NPXS00007', {}); game('not-a-game', {})
 open(work+'/secret', 'w').write('secret')
-p = subprocess.Popen([work+'/veyamuxd', root], stdout=open(work+'/log', 'w'), stderr=subprocess.STDOUT); time.sleep(.6)
+p = subprocess.Popen([work+'/veyamuxd', root], stdout=open(work+'/log', 'w'), stderr=subprocess.STDOUT); atexit.register(p.kill); time.sleep(.6)
+if p.poll() is not None: sys.exit("port 9271 is in use: another helper runs")
 def ask(line):
     s = socket.create_connection(('127.0.0.1', 9271), 6); s.sendall(line); b = b''
     try:
