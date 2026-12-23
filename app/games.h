@@ -1,0 +1,56 @@
+// The installed games, from VeyAmux's helper (helper/veyamuxd.c). A title cannot see the console's games or start one
+// itself: the helper is a small payload that lists them, hands over their pictures and starts the one that is picked.
+// It only answers this console (127.0.0.1). Everything here runs on a thread of its own; the page reads snapshots.
+#pragma once
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace vey {
+
+struct Game { std::string id, name; uint32_t icon = 0; };      // icon: the picture's size in bytes, 0 = none
+
+class Games {
+public:
+    enum class State { Looking, NoHelper, Ready };
+    struct Picture { std::string id; int size = 0; std::vector<uint8_t> rgba; };   // size x size
+    ~Games();
+    std::string helper;                                        // the helper's file: sent to the console's ELF loader when it does not answer
+    void refresh();                                            // look for the helper and read the list again
+    State state();
+    std::vector<Game> list();
+    void want(const std::string &id);                          // fetch this game's picture (once)
+    void forget(const std::string &id);                       // its picture is gone: want() fetches it again
+    bool take(Picture &out);                                   // a picture that has arrived
+    void start(const std::string &id);
+    enum class Launch { None, Asked, Accepted, Refused };
+    Launch launch(std::string *why = nullptr);
+    static constexpr int kPicture = 512;
+
+private:
+    struct Job { int kind; std::string id; };                  // 0 list, 1 picture, 2 start
+    void run();
+    void push(Job job, bool first);
+    bool wake();
+    bool ask(const std::string &line, std::string &head, std::vector<uint8_t> *body);
+    std::mutex m_;
+    std::condition_variable cv_;
+    std::thread thread_;
+    std::deque<Job> jobs_;
+    std::deque<Picture> pictures_;
+    std::vector<Game> games_;
+    std::vector<std::string> wanted_;
+    State state_ = State::Looking;
+    Launch launch_ = Launch::None;
+    std::string why_;
+    bool quit_ = false;
+};
+
+std::vector<Game> parseGames(const std::string &text);         // the helper's list: "id \t name \t picture bytes" a line
+
+}  // namespace vey

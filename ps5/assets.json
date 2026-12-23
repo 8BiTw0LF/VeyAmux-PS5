@@ -1,5 +1,5 @@
 {
-  "comment": "The assets VeyAmux ships, each with its origin and licence (ps5/tools/build-assets.py). Add each new one here, with its licence: only assets with a clear licence are shipped.",
+  "comment": "The assets VeyAmux ships, each with its origin and licence (ps5/tools/build-assets.py).",
   "sources": {
     "download": "files fetched at pinned SHA-256 hashes into build/ps5/downloads/: the asset pack's (SaschaWillems/Vulkan-Assets at a27c0e584434) whose licences are clear",
     "generated": "ps5/tools/generate_assets.py: geometry and noise written there, or CC0 files it downloads (Poly Haven; Khronos's glTF-Sample-Assets at f36bfdabd1031c3cf6689a50570b8cdf3678b49c) at pinned SHA-256 hashes",
@@ -25,17 +25,270 @@
       }
     },
     {
-      "path": "models/ps5/lantern",
-      "from": "generated",
-      "generator": "lantern",
+      "path": "ui.png",
+      "from": "file",
+      "source": "title/assets/ui.png",
       "used_by": [
         "veyamux"
       ],
-      "title": "Lantern (glTF sample model)",
-      "author": "Microsoft (sbtron)",
-      "licence": "CC0-1.0",
-      "url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Lantern",
-      "changes": "parent nodes centre it and scale it to 1.6, 5.5 and 8 tall, one .gltf for each sample"
+      "title": "Text and icons as distance fields",
+      "author": "rasmus andersson (Inter), Natanael Gama (Cinzel), CodeMan38 (Press Start 2P), Bitstream and the DejaVu authors (DejaVu Sans Mono), 8BiTw0LF (icons)",
+      "licence": "OFL-1.1, Bitstream-Vera, GPL-3.0-or-later",
+      "url": "https://rsms.me/inter/",
+      "changes": "drawn from the fonts and icons in assets/veyamux by tools/bake_ui.py"
+    },
+    {
+      "path": "ui.bin",
+      "from": "file",
+      "source": "title/assets/ui.bin",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "Where each character lies in ui.png",
+      "author": "8BiTw0LF",
+      "licence": "GPL-3.0-or-later",
+      "url": "https://github.com/8BiTw0LF/VeyAmux"
+    },
+    {
+      "path": "logo-vice.png",
+      "from": "file",
+      "source": "title/assets/logo-vice.png",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "VeyAmux's logo, vice",
+      "author": "8BiTw0LF",
+      "licence": "GPL-3.0-or-later",
+      "url": "https://github.com/8BiTw0LF/VeyAmux"
+    },
+    {
+      "path": "logo-code.png",
+      "from": "file",
+      "source": "title/assets/logo-code.png",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "VeyAmux's logo, code",
+      "author": "8BiTw0LF",
+      "licence": "GPL-3.0-or-later",
+      "url": "https://github.com/8BiTw0LF/VeyAmux"
+    },
+    {
+      "path": "logo-inferno.png",
+      "from": "file",
+      "source": "title/assets/logo-inferno.png",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "VeyAmux's logo, inferno",
+      "author": "8BiTw0LF",
+      "licence": "GPL-3.0-or-later",
+      "url": "https://github.com/8BiTw0LF/VeyAmux"
+    },
+    {
+      "path": "logo-retro.png",
+      "from": "file",
+      "source": "title/assets/logo-retro.png",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "VeyAmux's logo, retro",
+      "author": "8BiTw0LF",
+      "licence": "GPL-3.0-or-later",
+      "url": "https://github.com/8BiTw0LF/VeyAmux"
+    },
+    {
+      "path": "vice-street.jpg",
+      "from": "file",
+      "source": "title/assets/vice-street.jpg",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "VeyAmux's moving backgrounds",
+      "author": "8BiTw0LF",
+      "licence": "GPL-3.0-or-later",
+      "url": "https://github.com/8BiTw0LF/VeyAmux",
+      "changes": "rendered by VeyAmux tools/backgrounds"
+    },
+    {
+      "path": "vice-signs.jpg",
+      "from": "file",
+      "source": "title/assets/vice-signs.jpg",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "VeyAmux's moving backgrounds",
+      "author": "8BiTw0LF",
+      "licence": "GPL-3.0-or-later",
+      "url": "https://github.com/8BiTw0LF/VeyAmux",
+      "changes": "rendered by VeyAmux tools/backgrounds"
+    },
+    {
+      "path": "vice-palms0.jpg",
+      "from": "file",
+      "source": "title/assets/vice-palms0.jpg",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "VeyAmux's moving backgrounds",
+      "author": "8BiTw0LF",
+      "licence": "GPL-3.0-or-later",
+      "url": "https://github.com/8BiTw0LF/VeyAmux",
+      "changes": "rendered by VeyAmux tools/backgrounds"
+    },
+    {
+      "path": "vice-palms1.jpg",
+      "from": "file",
+      "source": "title/assets/vice-palms1.jpg",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "VeyAmux's moving backgrounds",
+      "author": "8BiTw0LF",
+      "licence": "GPL-3.0-or-later",
+      "url": "https://github.com/8BiTw0LF/VeyAmux",
+      "changes": "rendered by VeyAmux tools/backgrounds"
+    },
+    {
+      "path": "vice-cover.jpg",
+      "from": "file",
+      "source": "title/assets/vice-cover.jpg",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "VeyAmux's moving backgrounds",
+      "author": "8BiTw0LF",
+      "licence": "GPL-3.0-or-later",
+      "url": "https://github.com/8BiTw0LF/VeyAmux",
+      "changes": "rendered by VeyAmux tools/backgrounds"
+    },
+    {
+      "path": "noise.png",
+      "from": "file",
+      "source": "title/assets/noise.png",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "VeyAmux's moving backgrounds",
+      "author": "8BiTw0LF",
+      "licence": "GPL-3.0-or-later",
+      "url": "https://github.com/8BiTw0LF/VeyAmux",
+      "changes": "rendered by VeyAmux tools/backgrounds"
+    },
+    {
+      "path": "inferno-light.jpg",
+      "from": "file",
+      "source": "title/assets/inferno-light.jpg",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "VeyAmux's moving backgrounds",
+      "author": "8BiTw0LF",
+      "licence": "GPL-3.0-or-later",
+      "url": "https://github.com/8BiTw0LF/VeyAmux",
+      "changes": "rendered by VeyAmux tools/backgrounds"
+    },
+    {
+      "path": "retro-plate.jpg",
+      "from": "file",
+      "source": "title/assets/retro-plate.jpg",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "VeyAmux's moving backgrounds",
+      "author": "8BiTw0LF",
+      "licence": "GPL-3.0-or-later",
+      "url": "https://github.com/8BiTw0LF/VeyAmux",
+      "changes": "rendered by VeyAmux tools/backgrounds"
+    },
+    {
+      "path": "retro-light.jpg",
+      "from": "file",
+      "source": "title/assets/retro-light.jpg",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "VeyAmux's moving backgrounds",
+      "author": "8BiTw0LF",
+      "licence": "GPL-3.0-or-later",
+      "url": "https://github.com/8BiTw0LF/VeyAmux",
+      "changes": "rendered by VeyAmux tools/backgrounds"
+    },
+    {
+      "path": "code-glyphs.png",
+      "from": "file",
+      "source": "title/assets/code-glyphs.png",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "Katakana and figures as distance fields",
+      "author": "Adobe, Google (Noto Sans CJK)",
+      "licence": "OFL-1.1",
+      "url": "https://github.com/notofonts/noto-cjk",
+      "changes": "drawn and mirrored by VeyAmux tools/backgrounds"
+    },
+    {
+      "path": "nexus3.ogg",
+      "from": "file",
+      "source": "title/assets/nexus3.ogg",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "Nexus 3",
+      "author": "8BiTw0LF",
+      "licence": "All rights reserved, shipped with VeyAmux by its author",
+      "url": "https://github.com/8BiTw0LF/VeyAmux"
+    },
+    {
+      "path": "nexus3-code.ogg",
+      "from": "file",
+      "source": "title/assets/nexus3-code.ogg",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "Nexus 3, cyberpunk",
+      "author": "8BiTw0LF",
+      "licence": "All rights reserved, shipped with VeyAmux by its author",
+      "url": "https://github.com/8BiTw0LF/VeyAmux",
+      "changes": "arranged by VeyAmux tools/music"
+    },
+    {
+      "path": "nexus3-inferno.ogg",
+      "from": "file",
+      "source": "title/assets/nexus3-inferno.ogg",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "Nexus 3, orchestra, played with the FluidR3 GM soundfont by Frank Wen (MIT)",
+      "author": "8BiTw0LF",
+      "licence": "All rights reserved, shipped with VeyAmux by its author",
+      "url": "https://github.com/8BiTw0LF/VeyAmux",
+      "changes": "arranged by VeyAmux tools/music"
+    },
+    {
+      "path": "nexus3-retro.ogg",
+      "from": "file",
+      "source": "title/assets/nexus3-retro.ogg",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "Nexus 3, chiptune",
+      "author": "8BiTw0LF",
+      "licence": "All rights reserved, shipped with VeyAmux by its author",
+      "url": "https://github.com/8BiTw0LF/VeyAmux",
+      "changes": "arranged by VeyAmux tools/music"
+    },
+    {
+      "path": "network.fgw",
+      "from": "file",
+      "source": "title/assets/network.fgw",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "MihawkGen, the trained network d5",
+      "author": "Mihawk",
+      "licence": "GPL-3.0-or-later",
+      "url": "https://github.com/mihawk-99/PS5_MihawkGen"
     }
   ]
 }

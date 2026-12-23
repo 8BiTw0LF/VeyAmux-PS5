@@ -59,6 +59,12 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#include "ps5_samples.h"
+#include "../../app/app.h"
+#include "../../app/gpu.h"
+#include "../../app/music.h"
+#include "../../framegen/include/framegen.h"
+
 // The UI module's glue and, through it, the kit's headers (ps5/ui/, when the
 // title has it)
 #if defined(PS5_UI)

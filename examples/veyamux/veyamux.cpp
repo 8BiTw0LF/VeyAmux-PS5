@@ -1,256 +1,355 @@
 /*
- * VeyAmux - its program, made from the PS5 Vulkan Template starter.
+ * VeyAmux for the PlayStation 5 - the program: its pages, the pad, the moving backgrounds and the frame generation demo.
  *
- * A textured, lit glTF model from the title folder, drawn with dynamic
- * rendering into the swapchain image and the base class's depth buffer. The
- * base class does the rest: the display, the frames, the camera on the pad's
- * sticks, and the settings window, moved through with the D-pad (ps5/README.md).
- * ps5/tools/new-title.py makes a new title from the samples' foundation with
- * this file as its program: replace the model, and grow the class.
+ * The foundation (base/, ps5/, from Mihawk's PS5 Vulkan Template, MIT) opens the display and the pad; app/ holds what does
+ * not need the console: drawing, music, the games list, texts. Everything also runs on a PC without a console
+ * (tools/shots.sh), which is how the pages are checked before they reach one.
  *
- * Copyright (C) 2026 Mihawk
- *
- * This code is licensed under the MIT license (MIT) (http://opensource.org/licenses/MIT)
+ * Copyright (C) 2026 8BiTw0LF. SPDX-License-Identifier: GPL-3.0-or-later
  */
+// (app/app.h comes from ps5/src/prelude.h: this file is compiled inside a namespace)
+#ifndef PS5_APP_ROOT
+#define PS5_APP_ROOT "/app0"
+#endif
 
-#include "vulkanexamplebase.h"
-#include "VulkanglTFModel.h"
+using namespace vey;
 
-class VulkanExample : public VulkanExampleBase
-{
+class VulkanExample : public VulkanExampleBase {
+    static constexpr uint32_t kQuads = 8192, kCovers = 48, kSets = ThemeCount + 1;   // the backgrounds and the demo's scene
+#if defined(PS5_HOST_REFERENCE)
+    static constexpr uint32_t kBackW = 1920, kBackH = 1080, kDemoW = 1920, kDemoH = 1080;
+#else
+    static constexpr uint32_t kBackW = 2560, kBackH = 1440, kDemoW = 3840, kDemoH = 2160;
+#endif
+    struct SceneUniforms { float matrix[16]; float opacity, time, aspect, unused; };
+
+    App app_;
+    Gpu gpu_;
+    Music music_;
+    bool sound_ = false;
+    // pictures
+    Picture atlas_, logos_, covers_, back_, dark_, art_[ThemeCount][6];
+    Picture real_[3], made_;
+    VkSampler smooth_ = VK_NULL_HANDLE, tiled_ = VK_NULL_HANDLE;
+    // drawing
+    VkDescriptorSetLayout sceneLayout_ = VK_NULL_HANDLE, uiLayout_ = VK_NULL_HANDLE;
+    VkPipelineLayout scenePipeLayout_ = VK_NULL_HANDLE, uiPipeLayout_ = VK_NULL_HANDLE;
+    VkPipeline scenePipe_[kSets] = {}, uiPipe_ = VK_NULL_HANDLE;
+    std::array<std::array<VkDescriptorSet, kSets>, maxConcurrentFrames> sceneSet_{};
+    std::array<VkDescriptorSet, maxConcurrentFrames> uiSet_{};
+    std::array<vks::Buffer, maxConcurrentFrames> uniforms_, quads_, coverStaging_;
+    std::string coverId_[kCovers]; uint64_t coverUsed_[kCovers] = {};
+    uint64_t frame_ = 0;
+    // the demo
+    fg_context *gen_ = nullptr;
+    bool demoOpen_ = false;
+    int64_t demoStep_ = 0, demoReal_ = -1;
+    int demoMade_ = -1;
+    double demoRate_ = 60;
+    VkQueryPool timer_ = VK_NULL_HANDLE;
+    std::array<bool, maxConcurrentFrames> timed_{};
+
 public:
-	vkglTF::Model model;
+    VulkanExample() : VulkanExampleBase() {
+        title = "VeyAmux";
+        apiVersion = VK_API_VERSION_1_3;
+        useDynamicRendering = true; requiresStencil = true;
+        deviceCreatepNextChain = &baseDynamicRenderingFeatures;
+        settings.overlay = false;
+        ps5.ownOverlay = true;
+    }
+    ~VulkanExample() override {
+        if (sound_) audio_stop();
+        if (!device) return;
+        fg_context_destroy(gen_);
+        vkDestroyQueryPool(device, timer_, nullptr);
+        for (Picture *p : { &atlas_, &logos_, &covers_, &back_, &dark_, &real_[0], &real_[1], &real_[2], &made_ }) gpu_.destroy(*p);
+        for (auto &theme : art_) for (Picture &p : theme) gpu_.destroy(p);
+        for (VkPipeline p : scenePipe_) vkDestroyPipeline(device, p, nullptr);
+        vkDestroyPipeline(device, uiPipe_, nullptr);
+        vkDestroyPipelineLayout(device, scenePipeLayout_, nullptr); vkDestroyPipelineLayout(device, uiPipeLayout_, nullptr);
+        vkDestroyDescriptorSetLayout(device, sceneLayout_, nullptr); vkDestroyDescriptorSetLayout(device, uiLayout_, nullptr);
+        vkDestroySampler(device, smooth_, nullptr); vkDestroySampler(device, tiled_, nullptr);
+        for (auto *list : { &uniforms_, &quads_, &coverStaging_ }) for (vks::Buffer &b : *list) b.destroy();
+    }
 
-	// The settings window's choices
-	bool spinModel{ true };
-	bool moveLight{ false };
-	bool wireframe{ false };
-	float modelAngle{ 0.0f };
-	float lightAngle{ 0.0f };
+    void prepare() override {
+        VulkanExampleBase::prepare();
+        gpu_.open(vulkanDevice, queue);
+        const std::string a = getAssetPath();
+        if (!app_.ui.load(a + "ui.bin") || !gpu_.load(atlas_, a + "ui.png", 1, 4) ||
+            !gpu_.loadLayers(logos_, { a + "logo-vice.png", a + "logo-code.png", a + "logo-inferno.png", a + "logo-retro.png" }))
+            vks::tools::exitFatal("The title's folder is not complete: assets/ is missing files", -1);
+        static const char *const files[ThemeCount][6] = {
+            { "vice-street.jpg", "vice-signs.jpg", "vice-palms0.jpg", "vice-palms1.jpg", "vice-cover.jpg", "noise.png" },
+            { "code-glyphs.png" }, { "inferno-light.jpg", "noise.png" }, { "retro-plate.jpg", "retro-light.jpg" } };
+        for (int t = 0; t < ThemeCount; ++t) for (int i = 0; i < 6; ++i)
+            if (files[t][i] && !gpu_.load(art_[t][i], a + files[t][i], 4, std::string(files[t][i]) == "noise.png" ? 6 : 1)) say("missing picture: %s", files[t][i]);
+        const std::vector<uint8_t> black(4 * 4 * 4, 0);
+        gpu_.upload(dark_, black.data(), 4, 4, 4);
+        gpu_.make(back_, kBackW, kBackH, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+        gpu_.make(covers_, Games::kPicture, Games::kPicture, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, kCovers, 1, true);
+        VkCommandBuffer cmd = vulkanDevice->createCommandBuffer(VK_COMMAND_BUFFER_LEVEL_PRIMARY, true);
+        Gpu::to(cmd, covers_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, true); Gpu::to(cmd, back_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, true);
+        vulkanDevice->flushCommandBuffer(cmd, queue);
+        makeSamplers(); makeLayouts(); makePipelines();
 
-	struct UniformData {
-		glm::mat4 projection;
-		glm::mat4 view;
-		glm::mat4 model;
-		glm::vec4 lightDirection;
-		glm::vec4 cameraPosition;
-	} uniformData;
-	std::array<vks::Buffer, maxConcurrentFrames> uniformBuffers;
+        app_.settingsPath = PS5_APP_ROOT "/settings.txt";
+        app_.games.helper = PS5_APP_ROOT "/veyamuxd.elf";
+        app_.test = ps5.frameBudget > 0;
+        app_.load();
+        const std::string m[Music::kStyles] = { a + "nexus3.ogg", a + "nexus3-code.ogg", a + "nexus3-inferno.ogg", a + "nexus3-retro.ogg" };
+        if (!app_.test && music_.load(m)) { applySettings(); sound_ = audio_start([](int16_t *f, int n, void *u) { static_cast<Music *>(u)->fill(f, n); }, &music_); }
+        applySettings();
+        prepared = true;
+    }
 
-	struct {
-		VkPipeline solid{ VK_NULL_HANDLE };
-		VkPipeline wireframe{ VK_NULL_HANDLE };
-	} pipelines;
-	VkPipelineLayout pipelineLayout{ VK_NULL_HANDLE };
-	VkDescriptorSetLayout descriptorSetLayout{ VK_NULL_HANDLE };
-	std::array<VkDescriptorSet, maxConcurrentFrames> descriptorSets{};
+    void render() override {
+        if (!prepared) return;
+        prepareFrame();
+        const float dt = std::min(frameTimer, 0.1f);
+        readTimer();
+        input();
+        app_.refresh = demoRate_;
+        app_.update(dt);
+        if (app_.changed) { app_.changed = false; applySettings(); }
+        if (app_.quit) quit = true;
+        measureRefresh();
+        record();
+        submitFrame();
+        ++frame_;
+    }
 
-	VulkanExample() : VulkanExampleBase()
-	{
-		title = "VeyAmux";
-		resetCamera();
-		// Vulkan 1.3's dynamic rendering: no render pass or framebuffer objects.
-		// The base class's helpers (beginDynamicRendering) transition the depth
-		// buffer's stencil too, so it asks for a depth and stencil format.
-		apiVersion = VK_API_VERSION_1_3;
-		useDynamicRendering = true;
-		requiresStencil = true;
-		deviceCreatepNextChain = &baseDynamicRenderingFeatures;
-	}
+private:
+    void applySettings() {
+        music_.setStyle(app_.set.theme); music_.setPlaying(app_.set.music && app_.page != Page::Demo); music_.setVolume(0.04f + 0.056f * float(app_.set.volume));
+        const Theme &t = kThemes[app_.set.theme];
+        pad_light_bar(t.light[0], t.light[1], t.light[2]);
+    }
 
-	~VulkanExample()
-	{
-		if (device) {
-			vkDestroyPipeline(device, pipelines.solid, nullptr);
-			vkDestroyPipeline(device, pipelines.wireframe, nullptr);
-			vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
-			vkDestroyDescriptorSetLayout(device, descriptorSetLayout, nullptr);
-			for (auto& buffer : uniformBuffers) {
-				buffer.destroy();
-			}
-		}
-	}
+    void input() {
+        const struct pad &p = ps5_pad();
+        uint32_t held = p.held, pressed = p.pressed;
+        if (app_.test) {                                // test-run.txt: "press veyamux <frame> <button>"
+            static const std::pair<const char *, uint32_t> names[] = { { "left", PAD_LEFT }, { "right", PAD_RIGHT }, { "up", PAD_UP }, { "down", PAD_DOWN }, { "cross", PAD_CROSS }, { "circle", PAD_CIRCLE },
+                { "square", PAD_SQUARE }, { "triangle", PAD_TRIANGLE }, { "options", PAD_OPTIONS }, { "l1", PAD_L1 }, { "r1", PAD_R1 } };
+            held = pressed = 0;
+            for (const Ps5Press &s : ps5Presses) if (s.frame == ps5.framesDrawn) for (const auto &n : names) if (s.action == n.first) pressed |= n.second;
+        } else {                                        // the stick steers too
+            if (p.left_x < -0.6f) held |= PAD_LEFT;
+            if (p.left_x > 0.6f) held |= PAD_RIGHT;
+            if (p.left_y < -0.6f) held |= PAD_UP;
+            if (p.left_y > 0.6f) held |= PAD_DOWN;
+        }
+        app_.input(held, pressed);
+    }
 
-	void resetCamera()
-	{
-		camera.type = Camera::CameraType::lookat;
-		camera.setPosition(glm::vec3(0.0f, 0.0f, -3.2f));
-		camera.setRotation(glm::vec3(-12.0f, 30.0f, 0.0f));
-		camera.setPerspective(50.0f, (float)width / (float)height, 0.05f, 64.0f);
-	}
+    // the display's rate from the frames that came through: 60 or 120, taken over when it has held for a second
+    double interval_ = 0; int steady_ = 0; double candidate_ = 0;
+    void measureRefresh() {
+        if (app_.test) return;
+        interval_ = interval_ == 0 ? frameTimer : interval_ * 0.95 + double(frameTimer) * 0.05;
+        const double r = interval_ < 1.0 / 90 ? 120 : 60;
+        steady_ = r == candidate_ ? steady_ + 1 : 0; candidate_ = r;
+        if (steady_ > 60 && r != demoRate_) { demoRate_ = r; demoReal_ = -1; }
+    }
 
-	void getEnabledFeatures() override
-	{
-		if (deviceFeatures.samplerAnisotropy) {
-			enabledFeatures.samplerAnisotropy = VK_TRUE;
-		}
-		// Wireframe needs non-solid fill modes; the setting is offered only with them
-		if (deviceFeatures.fillModeNonSolid) {
-			enabledFeatures.fillModeNonSolid = VK_TRUE;
-		}
-	}
+    void makeSamplers() {
+        VkSamplerCreateInfo s{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
+        s.magFilter = s.minFilter = VK_FILTER_LINEAR; s.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR; s.maxLod = 16;
+        s.addressModeU = s.addressModeV = s.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        VK_CHECK_RESULT(vkCreateSampler(device, &s, nullptr, &smooth_));
+        s.addressModeU = s.addressModeV = s.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+        VK_CHECK_RESULT(vkCreateSampler(device, &s, nullptr, &tiled_));
+    }
 
-	void loadAssets()
-	{
-		// Khronos's Lantern (CC0), 1.6 tall and centred (ps5/ASSETS.md): replace it with yours
-		const uint32_t glTFLoadingFlags = vkglTF::FileLoadingFlags::PreTransformVertices | vkglTF::FileLoadingFlags::FlipY;
-		model.loadFromFile(getAssetPath() + "models/ps5/lantern/lantern_starter.gltf", vulkanDevice, queue, glTFLoadingFlags);
-	}
+    void write(VkDescriptorSet set, uint32_t binding, const Picture &p, VkSampler sampler) {
+        const VkDescriptorImageInfo i{ sampler, p.view ? p.view : dark_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        VkWriteDescriptorSet w{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
+        w.dstSet = set; w.dstBinding = binding; w.descriptorCount = 1; w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &i;
+        vkUpdateDescriptorSets(device, 1, &w, 0, nullptr);
+    }
 
-	void setupDescriptors()
-	{
-		std::vector<VkDescriptorPoolSize> poolSizes = {
-			vks::initializers::descriptorPoolSize(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, maxConcurrentFrames),
-		};
-		VkDescriptorPoolCreateInfo descriptorPoolInfo = vks::initializers::descriptorPoolCreateInfo(poolSizes, maxConcurrentFrames);
-		VK_CHECK_RESULT(vkCreateDescriptorPool(device, &descriptorPoolInfo, nullptr, &descriptorPool));
-		// Set 0: the frame's uniforms. Set 1 is the model's base colour texture (vkglTF's layout)
-		const std::vector<VkDescriptorSetLayoutBinding> setLayoutBindings = {
-			vks::initializers::descriptorSetLayoutBinding(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0),
-		};
-		VkDescriptorSetLayoutCreateInfo descriptorLayout = vks::initializers::descriptorSetLayoutCreateInfo(setLayoutBindings);
-		VK_CHECK_RESULT(vkCreateDescriptorSetLayout(device, &descriptorLayout, nullptr, &descriptorSetLayout));
-		VkDescriptorSetAllocateInfo allocInfo = vks::initializers::descriptorSetAllocateInfo(descriptorPool, &descriptorSetLayout, 1);
-		for (size_t i = 0; i < uniformBuffers.size(); i++) {
-			VK_CHECK_RESULT(vkAllocateDescriptorSets(device, &allocInfo, &descriptorSets[i]));
-			VkWriteDescriptorSet write = vks::initializers::writeDescriptorSet(descriptorSets[i], VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 0, &uniformBuffers[i].descriptor);
-			vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
-		}
-	}
+    void makeLayouts() {
+        const auto layout = [&](VkDescriptorType first, VkShaderStageFlags stages, VkDescriptorSetLayout *out, VkPipelineLayout *pipe) {
+            std::vector<VkDescriptorSetLayoutBinding> b{ { 0, first, 1, stages, nullptr } };
+            for (uint32_t i = 1; i <= 6; ++i) b.push_back({ i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr });
+            const VkDescriptorSetLayoutCreateInfo ci = vks::initializers::descriptorSetLayoutCreateInfo(b);
+            VK_CHECK_RESULT(vkCreateDescriptorSetLayout(device, &ci, nullptr, out));
+            const VkPipelineLayoutCreateInfo pi = vks::initializers::pipelineLayoutCreateInfo(out, 1);
+            VK_CHECK_RESULT(vkCreatePipelineLayout(device, &pi, nullptr, pipe));
+        };
+        layout(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_SHADER_STAGE_FRAGMENT_BIT, &sceneLayout_, &scenePipeLayout_);
+        layout(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, &uiLayout_, &uiPipeLayout_);
+        const uint32_t sets = maxConcurrentFrames * (kSets + 1);
+        const std::vector<VkDescriptorPoolSize> sizes{ { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, sets }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, sets }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sets * 6 } };
+        const VkDescriptorPoolCreateInfo pool = vks::initializers::descriptorPoolCreateInfo(sizes, sets);
+        VK_CHECK_RESULT(vkCreateDescriptorPool(device, &pool, nullptr, &descriptorPool));
+        const VkMemoryPropertyFlags host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        for (uint32_t f = 0; f < maxConcurrentFrames; ++f) {
+            VK_CHECK_RESULT(vulkanDevice->createBuffer(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, host, &uniforms_[f], 256 * kSets)); VK_CHECK_RESULT(uniforms_[f].map());
+            VK_CHECK_RESULT(vulkanDevice->createBuffer(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host, &quads_[f], sizeof(Quad) * kQuads)); VK_CHECK_RESULT(quads_[f].map());
+            VK_CHECK_RESULT(vulkanDevice->createBuffer(VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host, &coverStaging_[f], VkDeviceSize(Games::kPicture) * Games::kPicture * 4)); VK_CHECK_RESULT(coverStaging_[f].map());
+            for (uint32_t s = 0; s < kSets; ++s) {
+                const VkDescriptorSetAllocateInfo ai = vks::initializers::descriptorSetAllocateInfo(descriptorPool, &sceneLayout_, 1);
+                VK_CHECK_RESULT(vkAllocateDescriptorSets(device, &ai, &sceneSet_[f][s]));
+                VkDescriptorBufferInfo b{ uniforms_[f].buffer, 256 * s, sizeof(SceneUniforms) };
+                const VkWriteDescriptorSet w = vks::initializers::writeDescriptorSet(sceneSet_[f][s], VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 0, &b);
+                vkUpdateDescriptorSets(device, 1, &w, 0, nullptr);
+                for (uint32_t i = 0; i < 6; ++i) write(sceneSet_[f][s], i + 1, s < ThemeCount ? art_[s][i] : dark_, s < ThemeCount && art_[s][i].levels > 1 ? tiled_ : smooth_);
+            }
+            const VkDescriptorSetAllocateInfo ai = vks::initializers::descriptorSetAllocateInfo(descriptorPool, &uiLayout_, 1);
+            VK_CHECK_RESULT(vkAllocateDescriptorSets(device, &ai, &uiSet_[f]));
+            VkDescriptorBufferInfo b{ quads_[f].buffer, 0, VK_WHOLE_SIZE };
+            const VkWriteDescriptorSet w = vks::initializers::writeDescriptorSet(uiSet_[f], VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, &b);
+            vkUpdateDescriptorSets(device, 1, &w, 0, nullptr);
+            write(uiSet_[f], 1, atlas_, smooth_); write(uiSet_[f], 2, back_, smooth_); write(uiSet_[f], 3, covers_, smooth_);
+            write(uiSet_[f], 4, logos_, smooth_); write(uiSet_[f], 5, dark_, smooth_); write(uiSet_[f], 6, dark_, smooth_);
+        }
+    }
 
-	void preparePipelines()
-	{
-		const std::array<VkDescriptorSetLayout, 2> setLayouts = { descriptorSetLayout, vkglTF::descriptorSetLayoutImage };
-		VkPipelineLayoutCreateInfo pipelineLayoutCreateInfo = vks::initializers::pipelineLayoutCreateInfo(setLayouts.data(), static_cast<uint32_t>(setLayouts.size()));
-		VK_CHECK_RESULT(vkCreatePipelineLayout(device, &pipelineLayoutCreateInfo, nullptr, &pipelineLayout));
+    VkPipeline pipeline(const char *vert, const char *frag, VkPipelineLayout layout, VkFormat color, bool blend, bool depth) {
+        const std::string dir = getShadersPath() + "veyamux/";
+        const std::array<VkPipelineShaderStageCreateInfo, 2> stages{ loadShader(dir + vert + ".spv", VK_SHADER_STAGE_VERTEX_BIT), loadShader(dir + frag + ".spv", VK_SHADER_STAGE_FRAGMENT_BIT) };
+        VkPipelineVertexInputStateCreateInfo vi{ VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
+        VkPipelineInputAssemblyStateCreateInfo ia{ VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO }; ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        VkPipelineViewportStateCreateInfo vp{ VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO }; vp.viewportCount = vp.scissorCount = 1;
+        VkPipelineRasterizationStateCreateInfo rs{ VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO }; rs.cullMode = VK_CULL_MODE_NONE; rs.lineWidth = 1;
+        VkPipelineMultisampleStateCreateInfo ms{ VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO }; ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+        VkPipelineDepthStencilStateCreateInfo ds{ VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
+        VkPipelineColorBlendAttachmentState ba{}; ba.colorWriteMask = 0xf; ba.blendEnable = blend;
+        ba.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA; ba.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA; ba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE; ba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        VkPipelineColorBlendStateCreateInfo cb{ VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO }; cb.attachmentCount = 1; cb.pAttachments = &ba;
+        const VkDynamicState dyn[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
+        VkPipelineDynamicStateCreateInfo dy{ VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO }; dy.dynamicStateCount = 2; dy.pDynamicStates = dyn;
+        VkPipelineRenderingCreateInfo ri{ VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO }; ri.colorAttachmentCount = 1; ri.pColorAttachmentFormats = &color;
+        if (depth) ri.depthAttachmentFormat = ri.stencilAttachmentFormat = depthFormat;
+        VkGraphicsPipelineCreateInfo ci{ VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &ri };
+        ci.stageCount = 2; ci.pStages = stages.data(); ci.pVertexInputState = &vi; ci.pInputAssemblyState = &ia; ci.pViewportState = &vp; ci.pRasterizationState = &rs;
+        ci.pMultisampleState = &ms; ci.pDepthStencilState = &ds; ci.pColorBlendState = &cb; ci.pDynamicState = &dy; ci.layout = layout;
+        VkPipeline p = VK_NULL_HANDLE;
+        VK_CHECK_RESULT(vkCreateGraphicsPipelines(device, pipelineCache, 1, &ci, nullptr, &p));
+        return p;
+    }
+    void makePipelines() {
+        static const char *const scenes[kSets] = { "bg_vice.frag", "bg_code.frag", "bg_inferno.frag", "bg_retro.frag", "drive.frag" };
+        for (uint32_t i = 0; i < kSets; ++i) scenePipe_[i] = pipeline("full.vert", scenes[i], scenePipeLayout_, VK_FORMAT_R8G8B8A8_UNORM, false, false);
+        uiPipe_ = pipeline("ui.vert", "ui.frag", uiPipeLayout_, swapChain.colorFormat, true, true);
+    }
 
-		VkPipelineInputAssemblyStateCreateInfo inputAssemblyState = vks::initializers::pipelineInputAssemblyStateCreateInfo(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 0, VK_FALSE);
-		// No culling: glTF models are often open, and the shader lights both sides
-		VkPipelineRasterizationStateCreateInfo rasterizationState = vks::initializers::pipelineRasterizationStateCreateInfo(VK_POLYGON_MODE_FILL, VK_CULL_MODE_NONE, VK_FRONT_FACE_COUNTER_CLOCKWISE, 0);
-		VkPipelineColorBlendAttachmentState blendAttachmentState = vks::initializers::pipelineColorBlendAttachmentState(0xf, VK_FALSE);
-		VkPipelineColorBlendStateCreateInfo colorBlendState = vks::initializers::pipelineColorBlendStateCreateInfo(1, &blendAttachmentState);
-		VkPipelineDepthStencilStateCreateInfo depthStencilState = vks::initializers::pipelineDepthStencilStateCreateInfo(VK_TRUE, VK_TRUE, VK_COMPARE_OP_LESS_OR_EQUAL);
-		VkPipelineViewportStateCreateInfo viewportState = vks::initializers::pipelineViewportStateCreateInfo(1, 1, 0);
-		VkPipelineMultisampleStateCreateInfo multisampleState = vks::initializers::pipelineMultisampleStateCreateInfo(VK_SAMPLE_COUNT_1_BIT, 0);
-		std::vector<VkDynamicState> dynamicStateEnables = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
-		VkPipelineDynamicStateCreateInfo dynamicState = vks::initializers::pipelineDynamicStateCreateInfo(dynamicStateEnables);
-		std::array<VkPipelineShaderStageCreateInfo, 2> shaderStages = {
-			loadShader(getShadersPath() + "veyamux/model.vert.spv", VK_SHADER_STAGE_VERTEX_BIT),
-			loadShader(getShadersPath() + "veyamux/model.frag.spv", VK_SHADER_STAGE_FRAGMENT_BIT),
-		};
-		// With dynamic rendering the pipeline names its attachments' formats instead of a render pass
-		VkPipelineRenderingCreateInfo renderingCreateInfo{
-			.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
-			.colorAttachmentCount = 1,
-			.pColorAttachmentFormats = &swapChain.colorFormat,
-			.depthAttachmentFormat = depthFormat,
-			.stencilAttachmentFormat = depthFormat,
-		};
-		VkGraphicsPipelineCreateInfo pipelineCI{
-			.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-			.pNext = &renderingCreateInfo,
-			.stageCount = static_cast<uint32_t>(shaderStages.size()),
-			.pStages = shaderStages.data(),
-			.pVertexInputState = vkglTF::Vertex::getPipelineVertexInputState({ vkglTF::VertexComponent::Position, vkglTF::VertexComponent::Normal, vkglTF::VertexComponent::UV }),
-			.pInputAssemblyState = &inputAssemblyState,
-			.pViewportState = &viewportState,
-			.pRasterizationState = &rasterizationState,
-			.pMultisampleState = &multisampleState,
-			.pDepthStencilState = &depthStencilState,
-			.pColorBlendState = &colorBlendState,
-			.pDynamicState = &dynamicState,
-			.layout = pipelineLayout,
-		};
-		VK_CHECK_RESULT(vkCreateGraphicsPipelines(device, pipelineCache, 1, &pipelineCI, nullptr, &pipelines.solid));
-		if (enabledFeatures.fillModeNonSolid) {
-			rasterizationState.polygonMode = VK_POLYGON_MODE_LINE;
-			VK_CHECK_RESULT(vkCreateGraphicsPipelines(device, pipelineCache, 1, &pipelineCI, nullptr, &pipelines.wireframe));
-		}
-	}
+    void scene(VkCommandBuffer cmd, uint32_t which, Picture &target, float time) {
+        SceneUniforms u{}; u.opacity = 1; u.time = time; u.aspect = float(target.width) / float(target.height);
+        std::memcpy(static_cast<char *>(uniforms_[currentBuffer].mapped) + 256 * which, &u, sizeof(u));
+        Gpu::begin(cmd, target);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, scenePipe_[which]);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, scenePipeLayout_, 0, 1, &sceneSet_[currentBuffer][which], 0, nullptr);
+        vkCmdDraw(cmd, 3, 1, 0, 0);
+        vkCmdEndRendering(cmd);
+        Gpu::to(cmd, target, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
 
-	void prepareUniformBuffers()
-	{
-		for (auto& buffer : uniformBuffers) {
-			VK_CHECK_RESULT(vulkanDevice->createBuffer(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &buffer, sizeof(UniformData), &uniformData));
-			VK_CHECK_RESULT(buffer.map());
-		}
-	}
+    // ---- the games' pictures: the ones on screen have a layer each, the one unseen longest gives way
+    void updateCovers(VkCommandBuffer cmd) {
+        app_.coverLayer.clear();
+        for (const std::string &id : app_.coversWanted) {
+            app_.games.want(id);
+            for (uint32_t i = 0; i < kCovers; ++i) if (coverId_[i] == id) { coverUsed_[i] = frame_ + 1; app_.coverLayer[id] = int(i); }
+        }
+        Games::Picture p;
+        if (!app_.games.take(p)) return;                // (one a frame)
+        uint32_t oldest = 0;
+        for (uint32_t i = 1; i < kCovers; ++i) if (coverUsed_[i] < coverUsed_[oldest]) oldest = i;
+        if (!coverId_[oldest].empty()) app_.games.forget(coverId_[oldest]);
+        coverId_[oldest] = p.id; coverUsed_[oldest] = frame_ + 1;
+        std::memcpy(coverStaging_[currentBuffer].mapped, p.rgba.data(), p.rgba.size());
+        Gpu::to(cmd, covers_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        VkBufferImageCopy r{}; r.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, oldest, 1 }; r.imageExtent = { covers_.width, covers_.height, 1 };
+        vkCmdCopyBufferToImage(cmd, coverStaging_[currentBuffer].buffer, covers_.image, covers_.layout, 1, &r);
+        Gpu::to(cmd, covers_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
 
-	void updateUniformBuffers()
-	{
-		uniformData.projection = camera.matrices.perspective;
-		uniformData.view = camera.matrices.view;
-		uniformData.model = glm::rotate(glm::mat4(1.0f), modelAngle, glm::vec3(0.0f, 1.0f, 0.0f));
-		// The light comes from above, left and in front; the base class's world has Y down
-		const glm::mat4 lightTurn = glm::rotate(glm::mat4(1.0f), lightAngle, glm::vec3(0.0f, 1.0f, 0.0f));
-		uniformData.lightDirection = lightTurn * glm::vec4(glm::normalize(glm::vec3(-0.45f, 0.75f, -0.5f)), 0.0f);
-		uniformData.cameraPosition = glm::inverse(camera.matrices.view)[3];
-		memcpy(uniformBuffers[currentBuffer].mapped, &uniformData, sizeof(uniformData));
-	}
+    // ---- the demo: a game at 30 or 60 fps, and the frames MihawkGen puts between its frames
+    bool openDemo() {
+        if (demoOpen_) return gen_ != nullptr;
+        demoOpen_ = true;
+        const VkImageUsageFlags use = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
+        for (Picture *p : { &real_[0], &real_[1], &real_[2], &made_ }) if (!gpu_.make(*p, kDemoW, kDemoH, VK_FORMAT_R8G8B8A8_UNORM, use)) return false;
+        fg_create_info ci{}; ci.device = device; ci.physical_device = physicalDevice; ci.width = kDemoW; ci.height = kDemoH; ci.slots = maxConcurrentFrames; ci.output_format = VK_FORMAT_R8G8B8A8_UNORM;
+        char error[256] = "";
+        std::ifstream f(getAssetPath() + "network.fgw", std::ios::binary);
+        const std::vector<char> net{ std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>() };
+        if (net.empty() || fg_context_create(&ci, &gen_, error, sizeof(error)) != VK_SUCCESS || fg_context_load_network(gen_, net.data(), net.size(), error, sizeof(error)) != VK_SUCCESS) {
+            say("frame generation: %s", net.empty() ? "network.fgw is missing" : error);
+            fg_context_destroy(gen_); gen_ = nullptr;
+            return false;
+        }
+        const VkQueryPoolCreateInfo q{ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, nullptr, 0, VK_QUERY_TYPE_TIMESTAMP, 2 * maxConcurrentFrames, 0 };
+        if (vkCreateQueryPool(device, &q, nullptr, &timer_) != VK_SUCCESS) timer_ = VK_NULL_HANDLE;
+        say("frame generation: MihawkGen at %u x %u", kDemoW, kDemoH);
+        return true;
+    }
+    void readTimer() {
+        if (!timer_ || !timed_[currentBuffer]) return;
+        uint64_t t[2] = {};
+        timed_[currentBuffer] = false;
+        if (vkGetQueryPoolResults(device, timer_, currentBuffer * 2, 2, sizeof(t), t, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS || t[1] <= t[0]) return;
+        const float ms = float(double(t[1] - t[0]) * double(deviceProperties.limits.timestampPeriod) / 1e6);
+        app_.demo.ms = app_.demo.ms <= 0 ? ms : app_.demo.ms * 0.95f + ms * 0.05f;
+    }
+    void demo(VkCommandBuffer cmd) {
+        Demo &d = app_.demo;
+        d.ok = openDemo();
+        if (!d.ok) return;
+        if (d.restart) { d.restart = false; demoReal_ = -1; }
+        const int rate = d.rate(), refresh = int(demoRate_);
+        const double speed = d.slow ? 0.25 : 1.0;
+        const auto draw = [&](int64_t n) { scene(cmd, ThemeCount, real_[n % 3], float(std::fmod(double(n) / rate * speed, 600.0))); };
+        if (demoReal_ < 0) { demoStep_ = 0; demoReal_ = 1; demoMade_ = -1;   // two frames to begin with (each needs uniforms of its own: one now, one next time)
+            draw(1); real_[0].layout == VK_IMAGE_LAYOUT_UNDEFINED ? Gpu::to(cmd, real_[0], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, true) : (void)0;
+            for (Picture *p : { &real_[2], &made_ }) if (p->layout == VK_IMAGE_LAYOUT_UNDEFINED) Gpu::to(cmd, *p, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, true);
+        }
+        // this refresh lies `part` of the way from real frame n - 1 to n (n is the newest): one real frame behind the game
+        ++demoStep_;
+        const int64_t at = demoStep_ * rate, n = at / refresh + 1; const int64_t left = at % refresh;
+        if (n != demoReal_) { draw(n); demoReal_ = n; demoMade_ = -1; }
+        const int steps = std::min(d.factor, std::max(1, refresh / rate)), k = int(left * steps / refresh);
+        Picture *plain = n > 1 ? &real_[(n - 1) % 3] : &dark_, *shown = plain;   // (before the first frame: black)
+        if (k > 0 && steps > 1 && n > 1) {
+            if (demoMade_ != k) {
+                demoMade_ = k;
+                Gpu::to(cmd, made_, VK_IMAGE_LAYOUT_GENERAL, true);
+                fg_frame_pair pair{}; pair.prev_color = real_[(n - 1) % 3].view; pair.next_color = real_[n % 3].view; pair.t = float(k) / float(steps);
+                if (timer_) { vkCmdResetQueryPool(cmd, timer_, currentBuffer * 2, 2); vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, timer_, currentBuffer * 2); }
+                fg_record_generate(gen_, cmd, currentBuffer, FG_METHOD_NEURAL, &pair, made_.view);
+                if (timer_) { vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, timer_, currentBuffer * 2 + 1); timed_[currentBuffer] = true; }
+                Gpu::to(cmd, made_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            }
+            shown = &made_;
+        }
+        d.shown = steps * rate;
+        write(uiSet_[currentBuffer], 5, *plain, smooth_); write(uiSet_[currentBuffer], 6, *shown, smooth_);
+    }
 
-	void prepare() override
-	{
-		VulkanExampleBase::prepare();
-		loadAssets();
-		prepareUniformBuffers();
-		setupDescriptors();
-		preparePipelines();
-		prepared = true;
-	}
-
-	void buildCommandBuffer()
-	{
-		VkCommandBuffer cmdBuffer = drawCmdBuffers[currentBuffer];
-		VkCommandBufferBeginInfo cmdBufInfo = vks::initializers::commandBufferBeginInfo();
-		VK_CHECK_RESULT(vkBeginCommandBuffer(cmdBuffer, &cmdBufInfo));
-		// Clears the swapchain image and the depth buffer, with the barriers they need
-		beginDynamicRendering(cmdBuffer);
-		VkViewport viewport = vks::initializers::viewport((float)width, (float)height, 0.0f, 1.0f);
-		vkCmdSetViewport(cmdBuffer, 0, 1, &viewport);
-		VkRect2D scissor = vks::initializers::rect2D(width, height, 0, 0);
-		vkCmdSetScissor(cmdBuffer, 0, 1, &scissor);
-		vkCmdBindDescriptorSets(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &descriptorSets[currentBuffer], 0, nullptr);
-		vkCmdBindPipeline(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, wireframe ? pipelines.wireframe : pipelines.solid);
-		// Each material's base colour texture is bound as set 1
-		model.draw(cmdBuffer, vkglTF::RenderFlags::BindImages, pipelineLayout);
-		drawUI(cmdBuffer);
-		endDynamicRendering(cmdBuffer);
-		VK_CHECK_RESULT(vkEndCommandBuffer(cmdBuffer));
-	}
-
-	void render() override
-	{
-		if (!prepared) {
-			return;
-		}
-		VulkanExampleBase::prepareFrame();
-		if (spinModel) {
-			modelAngle += 0.4f * frameTimer;
-		}
-		if (moveLight) {
-			lightAngle += 0.8f * frameTimer;
-		}
-		updateUniformBuffers();
-		buildCommandBuffer();
-		VulkanExampleBase::submitFrame();
-	}
-
-	void OnUpdateUIOverlay(vks::UIOverlay *overlay) override
-	{
-		if (overlay->header("Settings")) {
-			overlay->checkBox("Spin the model", &spinModel);
-			overlay->checkBox("Move the light", &moveLight);
-			if (enabledFeatures.fillModeNonSolid) {
-				overlay->checkBox("Wireframe", &wireframe);
-			}
-			if (overlay->button("Reset the camera")) {
-				resetCamera();
-			}
-			if (overlay->button("Quit")) {
-				quit = true;
-			}
-		}
-	}
+    void record() {
+        VkCommandBuffer cmd = drawCmdBuffers[currentBuffer];
+        const VkCommandBufferBeginInfo begin = vks::initializers::commandBufferBeginInfo();
+        VK_CHECK_RESULT(vkBeginCommandBuffer(cmd, &begin));
+        updateCovers(cmd);
+        if (app_.page == Page::Demo) demo(cmd);
+        else if (app_.set.moving || app_.backdropStale) { scene(cmd, uint32_t(app_.set.theme), back_, app_.time); app_.backdropStale = false; }
+        app_.draw();
+        const std::vector<Quad> &list = app_.ui.quads();
+        const uint32_t count = uint32_t(std::min<size_t>(list.size(), kQuads));
+        std::memcpy(quads_[currentBuffer].mapped, list.data(), count * sizeof(Quad));
+        beginDynamicRendering(cmd);
+        const VkViewport viewport{ 0, 0, float(width), float(height), 0, 1 }; const VkRect2D scissor{ { 0, 0 }, { width, height } };
+        vkCmdSetViewport(cmd, 0, 1, &viewport); vkCmdSetScissor(cmd, 0, 1, &scissor);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, uiPipe_);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, uiPipeLayout_, 0, 1, &uiSet_[currentBuffer], 0, nullptr);
+        if (count) vkCmdDraw(cmd, 6, count, 0, 0);
+        endDynamicRendering(cmd);
+        VK_CHECK_RESULT(vkEndCommandBuffer(cmd));
+    }
 };
 
 VULKAN_EXAMPLE_MAIN()

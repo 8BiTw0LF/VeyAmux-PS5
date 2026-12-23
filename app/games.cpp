@@ -1,0 +1,150 @@
+#include "games.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+
+#include <arpa/inet.h>
+#include <csignal>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <unistd.h>
+
+#include "../helper/protocol.h"
+#include "stb_image.h"
+
+namespace vey {
+
+Games::~Games() {
+    { std::lock_guard l(m_); quit_ = true; }
+    cv_.notify_all();
+    if (thread_.joinable()) thread_.join();
+}
+
+void Games::push(Job job, bool first) {
+    { std::lock_guard l(m_);
+      if (first) jobs_.push_front(std::move(job)); else jobs_.push_back(std::move(job));
+      if (!thread_.joinable()) thread_ = std::thread([this] { run(); }); }
+    cv_.notify_one();
+}
+void Games::refresh() { { std::lock_guard l(m_); if (state_ != State::Ready) state_ = State::Looking; } push({ 0, "" }, true); }
+void Games::start(const std::string &id) { { std::lock_guard l(m_); launch_ = Launch::Asked; why_.clear(); } push({ 2, id }, true); }
+void Games::want(const std::string &id) {
+    { std::lock_guard l(m_);
+      if (std::find(wanted_.begin(), wanted_.end(), id) != wanted_.end()) return;
+      wanted_.push_back(id); }
+    push({ 1, id }, false);
+}
+void Games::forget(const std::string &id) { std::lock_guard l(m_); wanted_.erase(std::remove(wanted_.begin(), wanted_.end(), id), wanted_.end()); }
+Games::State Games::state() { std::lock_guard l(m_); return state_; }
+std::vector<Game> Games::list() { std::lock_guard l(m_); return games_; }
+Games::Launch Games::launch(std::string *why) { std::lock_guard l(m_); if (why) *why = why_; return launch_; }
+bool Games::take(Picture &out) {
+    std::lock_guard l(m_);
+    if (pictures_.empty()) return false;
+    out = std::move(pictures_.front());
+    pictures_.pop_front();
+    return true;
+}
+
+// one request, one answer: "OK <body bytes>" or "ERR <why>", then the body
+bool Games::ask(const std::string &line, std::string &head, std::vector<uint8_t> *body) {
+    const int s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s < 0) return false;
+    timeval tv{ 5, 0 };
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    sockaddr_in a{};
+    a.sin_family = AF_INET; a.sin_port = htons(VEYD_PORT); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    const std::string text = line + "\n";
+    bool ok = connect(s, reinterpret_cast<sockaddr *>(&a), sizeof(a)) == 0 && send(s, text.data(), text.size(), 0) == ssize_t(text.size());
+    head.clear();
+    for (char c = 0; ok && c != '\n';) { ok = recv(s, &c, 1, 0) == 1 && head.size() < 512; if (ok && c != '\n') head += c; }
+    if (ok && body && head.compare(0, 3, "OK ") == 0) {
+        const unsigned long n = std::strtoul(head.c_str() + 3, nullptr, 10);
+        ok = n <= VEYD_MAX_BODY;
+        if (ok) body->resize(n);
+        for (size_t got = 0; ok && got < body->size();) { const ssize_t r = recv(s, body->data() + got, body->size() - got, 0); if (r <= 0) ok = false; else got += size_t(r); }
+    }
+    close(s);
+    return ok;
+}
+
+// The console's ELF loader (elfldr, port 9021: part of the homebrew environment) starts what it is sent. The helper is ours,
+// from the title's own folder; it says so and ends by itself when one is running already.
+bool Games::wake() {
+    if (helper.empty()) return false;
+    std::ifstream f(helper, std::ios::binary);
+    const std::vector<char> elf{ std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>() };
+    if (elf.size() < 64 || std::memcmp(elf.data(), "\177ELF", 4) != 0) return false;
+    const int s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s < 0) return false;
+    timeval tv{ 5, 0 };
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    sockaddr_in a{};
+    a.sin_family = AF_INET; a.sin_port = htons(VEYD_LOADER_PORT); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bool ok = connect(s, reinterpret_cast<sockaddr *>(&a), sizeof(a)) == 0;
+    for (size_t at = 0; ok && at < elf.size();) { const ssize_t n = send(s, elf.data() + at, elf.size() - at, 0); if (n <= 0) ok = false; else at += size_t(n); }
+    shutdown(s, SHUT_WR);
+    std::string head;
+    for (int i = 0; ok && i < 20; ++i) {               // up to 5 s until it answers
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        if (ask("HELLO", head, nullptr)) { close(s); return true; }
+    }
+    close(s);
+    return false;
+}
+
+std::vector<Game> parseGames(const std::string &text) {
+    std::vector<Game> out;
+    size_t at = 0;
+    while (at < text.size()) {
+        size_t end = text.find('\n', at);
+        if (end == std::string::npos) end = text.size();
+        const std::string l = text.substr(at, end - at);
+        const size_t t1 = l.find('\t'), t2 = t1 == std::string::npos ? t1 : l.find('\t', t1 + 1);
+        if (t2 != std::string::npos && t1 == VEYD_TITLE) out.push_back({ l.substr(0, t1), l.substr(t1 + 1, t2 - t1 - 1), uint32_t(std::strtoul(l.c_str() + t2 + 1, nullptr, 10)) });
+        at = end + 1;
+    }
+    return out;
+}
+
+void Games::run() {
+    std::signal(SIGPIPE, SIG_IGN);                     // (a helper that goes away must not take VeyAmux with it)
+    for (;;) {
+        Job job;
+        { std::unique_lock l(m_);
+          cv_.wait(l, [&] { return quit_ || !jobs_.empty(); });
+          if (quit_) return;
+          job = std::move(jobs_.front()); jobs_.pop_front(); }
+        std::string head;
+        std::vector<uint8_t> body;
+        if (job.kind == 0) {
+            const bool ok = (ask("LIST", head, &body) || (wake() && ask("LIST", head, &body))) && head.compare(0, 3, "OK ") == 0;
+            std::vector<Game> games = parseGames(std::string(body.begin(), body.end()));
+            std::lock_guard l(m_);
+            state_ = ok ? State::Ready : State::NoHelper;
+            if (ok) games_ = std::move(games);
+        } else if (job.kind == 1) {
+            if (!ask("ICON " + job.id, head, &body) || head.compare(0, 3, "OK ") != 0 || body.empty()) continue;
+            int w = 0, h = 0, n = 0;
+            uint8_t *px = stbi_load_from_memory(body.data(), int(body.size()), &w, &h, &n, 4);
+            if (!px || w < 1 || h < 1) { stbi_image_free(px); continue; }
+            Picture p{ job.id, kPicture, std::vector<uint8_t>(size_t(kPicture) * kPicture * 4) };
+            for (int y = 0; y < kPicture; ++y) for (int x = 0; x < kPicture; ++x) std::memcpy(&p.rgba[size_t(y * kPicture + x) * 4], px + (size_t(y * h / kPicture) * size_t(w) + size_t(x * w / kPicture)) * 4, 4);
+            stbi_image_free(px);
+            std::lock_guard l(m_);
+            pictures_.push_back(std::move(p));
+        } else {
+            const bool answered = ask("LAUNCH " + job.id, head, nullptr);
+            std::lock_guard l(m_);
+            launch_ = answered && head.compare(0, 2, "OK") == 0 ? Launch::Accepted : Launch::Refused;
+            why_ = answered && head.size() > 4 ? head.substr(4) : "";
+        }
+    }
+}
+
+}  // namespace vey

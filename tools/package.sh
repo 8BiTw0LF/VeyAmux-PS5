@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# dist/PPSA99271 and the helper in one ZIP: tools/package.sh -> dist/VeyAmux-PS5-<version>.zip
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd); cd "$root/dist"; version=$(sed -n 's/^#define VEYAMUX_VERSION "\(.*\)"/\1/p' "$root/app/app.cpp")
+[[ -f PPSA99271/eboot.bin && -f veyamuxd.elf ]] || { echo "build the title and the helper first" >&2; exit 1; }
+cp veyamuxd.elf PPSA99271/veyamuxd.elf; cp "$root/LICENSE" PPSA99271/LICENSE; cp "$root/docs/FOERSTE-TEST.md" .
+rm -f "VeyAmux-PS5-$version.zip"; zip -qr9 "VeyAmux-PS5-$version.zip" PPSA99271 FOERSTE-TEST.md; rm FOERSTE-TEST.md; ls -l "VeyAmux-PS5-$version.zip"

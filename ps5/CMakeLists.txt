@@ -75,7 +75,12 @@ else()
 	set(app_root /app0)
 	set(surface_platform _DIRECT2DISPLAY)
 endif()
+# VeyAmux's own parts
+file(GLOB veyamux_sources CONFIGURE_DEPENDS ${ROOT}/app/*.cpp ${ROOT}/framegen/src/*.cpp)
+set_source_files_properties(${ROOT}/external/stb_vorbis.c PROPERTIES COMPILE_OPTIONS "-w")
 add_library(samples OBJECT
+	${veyamux_sources}
+	${ROOT}/external/stb_vorbis.c
 	${base_sources}
 	${third_party_sources}
 	${sample_sources}
@@ -100,6 +105,7 @@ target_include_directories(samples PRIVATE
 	${ROOT}/external/ktx/include
 	${ROOT}/external/ktx/other_include
 	${ROOT}/base
+	${ROOT}/framegen/include
 	third_party/volk
 	src)
 set_target_properties(samples PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON C_STANDARD 11)

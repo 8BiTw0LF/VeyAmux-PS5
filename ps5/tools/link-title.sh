@@ -66,13 +66,30 @@ if $platform_has_localeconv && [[ " ${radv_link_flags[*]} " != *" --defsym=local
     printf '{\n    local:\n        localeconv;\n};\n' > "$work/link/localeconv-local.map"
     radv_link_flags+=(--defsym=localeconv=ps5_localeconv --version-script "$work/link/localeconv-local.map")
 fi
-"$sdk/bin/prospero-lld" "${radv_linker_script[@]}" --eh-frame-hdr "${radv_link_flags[@]}" \
-    --version-script "$native/app-symbols.map" --exclude-libs=ALL \
-    -e _start -o "$work/link/llvm-pie.elf" \
-    "$work/link/obj/app_crt.o" "${objects[@]}" \
-    "$work/link/stubs/libSceAgc.so" "$work/link/stubs/libSceAgcDriver.so" \
-    "${radv_link_inputs[@]}" \
-    --as-needed "$sdk"/target/lib/*.so
+# Mesa names every optional entry point through a weak reference. The newest LLD leaves the ones nothing defines out of the
+# import list; LLD 18 to 20 keep them, and the console's import table has no such thing. So the link is made twice: the
+# second time those names are bound to nothing (0), which is what their callers test for. (VeyAmux)
+link_pie() {
+    "$sdk/bin/prospero-lld" "${radv_linker_script[@]}" --eh-frame-hdr "${radv_link_flags[@]}" "$@" \
+        --version-script "$native/app-symbols.map" --exclude-libs=ALL \
+        -e _start -o "$work/link/llvm-pie.elf" \
+        "$work/link/obj/app_crt.o" "${objects[@]}" \
+        "$work/link/stubs/libSceAgc.so" "$work/link/stubs/libSceAgcDriver.so" \
+        "${radv_link_inputs[@]}" \
+        --as-needed "$sdk"/target/lib/*.so
+}
+link_pie
+comm -23 \
+    <("$sdk/bin/llvm-nm" -D --undefined-only "$work/link/llvm-pie.elf" | awk '$1 == "w" { sub(/@.*/, "", $2); print $2 }' | sort -u) \
+    <(for library in "$sdk"/target/lib/*.so "$work"/link/stubs/*.so; do
+        "$sdk/bin/llvm-nm" -D --defined-only "$library" 2>/dev/null | awk '{ sub(/@.*/, "", $NF); print $NF }'; done | sort -u) \
+    | sed 's/.*/--defsym=&=0/' > "$work/link/absent-weak.rsp"
+if [[ -s $work/link/absent-weak.rsp ]]; then
+    printf '{\n    local:\n' > "$work/link/absent-weak.map"
+    sed 's/--defsym=\(.*\)=0/        \1;/' "$work/link/absent-weak.rsp" >> "$work/link/absent-weak.map"
+    printf '};\n' >> "$work/link/absent-weak.map"
+    link_pie "@$work/link/absent-weak.rsp" --version-script "$work/link/absent-weak.map"
+fi
 # A title whose localeconv is still the console's reads every glTF fraction as 0
 # (black materials, models scaled to nothing): refuse it here, not on the console
 if $platform_has_localeconv &&
