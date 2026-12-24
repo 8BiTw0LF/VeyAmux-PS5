@@ -1,8 +1,11 @@
-// Which picture belongs on the screen at each of its refreshes, for a game that draws `rate` frames a second. The screen
-// is one real frame behind the game, so that there is always a frame on either side.
+// Which picture belongs on the screen at each of its refreshes, for a game that draws `rate` frames a second.
+// A generated frame needs the real one after it. So it is made the moment that one is there and shown at once, and the real
+// frame follows as the last of its group: at 2x the picture is half a frame behind the game, not a whole one. (The idea has
+// a name since LPZ Framegen 2.0: XRS Sync. The retro games here always did it.)
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <numeric>
 #include <vector>
 
 namespace vey {
@@ -21,13 +24,14 @@ inline int outputRate(int wanted, int rate, int refresh) {      // the highest o
     return best;
 }
 
-struct Moment { int64_t newest; int part; float t; };           // between the real frames newest - 1 and newest; part 0: the real one
+// newest: the game's latest frame. part 0: that frame itself, else the picture at t between newest - 1 and newest
+struct Moment { int64_t newest; int part; float t; };
+// how many equal steps a real frame is shown in
+inline int steps(int rate, int refresh, int out) { return out <= rate ? 1 : out == refresh ? refresh / std::gcd(rate, refresh) : out / rate; }
 inline Moment moment(int64_t step, int rate, int refresh, int out) {
     const int64_t at = step * rate, left = at % refresh;
-    if (out <= rate) return { at / refresh + 1, 0, 0.f };
-    if (out == refresh) return { at / refresh + 1, int(left), float(left) / float(refresh) };
-    const int m = out / rate, k = int(left * m / refresh);
-    return { at / refresh + 1, k, float(k) / float(m) };
+    const int m = steps(rate, refresh, out), part = int(left * m / refresh) + 1;
+    return { at / refresh + 1, part == m ? 0 : part, part == m ? 1.f : float(part) / float(m) };
 }
 
 }  // namespace vey

@@ -54,6 +54,8 @@ class VulkanExample : public VulkanExampleBase {
     fg_context *gameGen_ = nullptr;
     bool gameGenTried_ = false;
     int64_t gameCount_ = 0;
+    Cut cut_;
+    bool gameCut_ = true;                               // the newest picture starts a new scene
     uint32_t enlarged_ = 1;
     std::array<bool, maxConcurrentFrames> timed_{};
 
@@ -357,11 +359,12 @@ private:
             draw(1); real_[0].layout == VK_IMAGE_LAYOUT_UNDEFINED ? Gpu::to(cmd, real_[0], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, true) : (void)0;
             for (Picture *p : { &real_[2], &made_ }) if (p->layout == VK_IMAGE_LAYOUT_UNDEFINED) Gpu::to(cmd, *p, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, true);
         }
-        // this refresh lies `part` of the way from real frame n - 1 to n (n is the newest): one real frame behind the game
+        // this refresh shows real frame n (the newest), or lies `part` of the way to it from n - 1. The generated ones come first,
+        // from the refresh n is drawn at (pacing.h): 2x is half a frame behind the game
         ++demoStep_;
         const int out = outputRate(d.wanted, rate, refresh); const Moment m = moment(demoStep_, rate, refresh, out); const int64_t n = m.newest; const int k = m.part;
         if (n != demoReal_) { draw(n); demoReal_ = n; demoMade_ = -1; }
-        Picture *plain = n > 1 ? &real_[(n - 1) % 3] : &dark_, *shown = plain;   // (before the first frame: black)
+        Picture *plain = &real_[n % 3], *shown = plain;
         if (k > 0 && n > 1) {
             if (demoMade_ != k) {
                 demoMade_ = k;
@@ -433,12 +436,14 @@ private:
             b.srcOffsets[1] = { int32_t(small_.width), int32_t(small_.height), 1 }; b.dstOffsets[1] = { int32_t(to.width), int32_t(to.height), 1 };
             vkCmdBlitImage(cmd, small_.image, small_.layout, to.image, to.layout, 1, &b, VK_FILTER_NEAREST);
             Gpu::to(cmd, to, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            gameCut_ = cut_.see(game_.rgba.data(), game_.w, game_.h) || gameCount_ < 2;
             app_.playAspect = game_.aspect; app_.playLines = game_.h; app_.playPicture = true;
         }
         if (!app_.playPicture || gameCount_ < 1) return;
         Picture *shown = &large_[gameCount_ % 3];
-        // the refresh a new picture arrives at shows the one half way to it, the next refresh the picture itself
-        if (fresh && app_.set.smooth && gameCount_ > 1 && !app_.menuOpen() && demoRate_ > 1.9 * app_.retro.fps() && gameGenerator()) {
+        // the refresh a new picture arrives at shows the one half way to it, the next refresh the picture itself. Between two
+        // scenes there is nothing half way (it would be a mix of both): the new one is shown at once
+        if (fresh && app_.set.smooth && !gameCut_ && !app_.menuOpen() && demoRate_ > 1.9 * app_.retro.fps() && gameGenerator()) {
             Gpu::to(cmd, between_, VK_IMAGE_LAYOUT_GENERAL, true);
             fg_frame_pair pair{}; pair.prev_color = large_[(gameCount_ - 1) % 3].view; pair.next_color = shown->view; pair.t = 0.5f; pair.crisp = enlarged_ > 1;
             fg_record_generate(gameGen_, cmd, currentBuffer, FG_METHOD_NEURAL, &pair, between_.view);

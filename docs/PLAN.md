@@ -7,7 +7,7 @@ Status 24. december 2026: 0.3 er bygget til PS5, men har ikke kørt på en konso
 2. **Demoen:** MihawkGen i 4K, 30, 40 og 60 fps. Mål tiden pr. billede på begge modeller (tallet står øverst til højre). *Klar til test.*
 3. **Spil:** hjælperen finder spillene, og det valgte starter. *Klar til test; stierne til navne og billeder er ikke bekræftet på en konsol.*
 4. **Kun kigge:** hjælperen måler et rigtigt spils billedskift (hvor ofte, hvilke buffere, hvilket format) uden at ændre noget.
-5. **Et ekstra billede i ét spil,** offline: først en ren kopi af det forrige billede for at få takten på plads, så MihawkGen.
+5. **Et ekstra billede i ét spil,** offline: først en ren kopi af det forrige billede for at få takten på plads, så MihawkGen. Takten fra XRS Sync (se nedenfor).
 6. **Flere spil,** en profil pr. spil, og valget i VeyAmux' launcher.
 7. **Emulatorer:** 47 kerner er med fra 0.3 (se nedenfor). *Klar til test.*
 8. Senere: Retro TV, opskalering, medier, Moonlight.
@@ -21,8 +21,27 @@ afleverer sit billede.
   `sceVideoOutRegisterBuffers2`, når spillet starter. De er flisede (tiled), ikke linjevis.
 - **ps5-mvfg (hbashton):** kører på Pro og almindelig PS5, testet i ét spil. Bundet til spillet: krogenes adresser og
   bevægelsesdata. Ikke bundet: Vulkan-driveren, takten og visningen. Der registreres 4 ekstra skærmbuffere.
-- **LPZ Framegen (Lilpez):** også ét spil; bruger MihawkGen, Lossless Scaling eller spillets egne bevægelsesdata.
+- **LPZ Framegen (Lilpez):** også ét spil, kun almindelig PS5; se nedenfor.
 - VeyAmux' metode bruger kun billederne, så den behøver kun billedskiftet, ikke spillets bevægelsesdata.
+
+## LPZ Framegen 2.0 og XRS (gennemgået 24. december 2026, GPL-3.0)
+- **XRS** (selve metoden) bygger på spillets bevægelsesvektorer, dybde, HUD-lag og kamera. Adresserne er fundet i ét bestemt spil.
+  Den kan ikke bruges på et færdigt billede, altså hverken på Linux-udgavens kilder eller på retro-spil, der tegnes af processoren.
+  Først relevant i trin 6, i en profil til et spil, hvor de data er fundet. MihawkGen har allerede en lignende vej (`fg_splat`).
+- **XRS Sync** (takten) er uafhængig af spillet: mellembilledet laves, i samme øjeblik det nye rigtige billede er der, og vises først.
+  Ved 2× er forsinkelsen et halvt billede i stedet for et helt. Retro-spillene og Linux-udgaven gjorde det allerede; demoen gør det nu
+  (`app/pacing.h`). **Brug den takt i trin 5.**
+- **Kameraklip:** intet mellembillede mellem to scener. `app/cut.h` til retro-spil; på Linux `LxInterp.hlsl`.
+- **Til trin 4 og 5:**
+  - Hukommelse på grafikchippen: MihawkGen med Guard bruger 58 MiB, XRS 94 MiB. Det er tæt på det, et stort spil efterlader (se nedenfor).
+  - En port på grafikchippen måler før hvert mellembillede, om det når skærmens næste opdatering. Ellers springes det over.
+  - Spillet beder selv om 30 Hz i menuer og film (`sceVideoOutSetFlipRate`). Det skal holdes på 60, ellers falder takten.
+  - Et billedskift uden vsync giver revner; det skal laves om til vsync.
+  - Skifter spillet skærmbuffere eller mellem SDR og HDR, skal genereringen stoppe.
+  - **Hviletilstand:** konsollen varsler ca. 130 ms før, den fryser spillet. Intet eget arbejde må ligge på grafikchippen da. Varslet læses
+    forskelligt på forskellige firmwares, så det må kun bruges, når konsollen først er set vågen.
+  - Når spillet lukker, røres det ikke mere, før det er helt væk (ellers kernel panic).
+  - FW 9.60: genererede billeder nåede ikke skærmen; uløst hos dem.
 
 ## Almindelig PS5 og Pro
 - **Hukommelsen er den største forskel:** ca. 12,1 GB til spil på den almindelige og 13,3 GB på Pro. Et stort spil kan efterlade
