@@ -1,0 +1,15 @@
+// The picture a core has drawn, read as a texture (all that libretro promises of it: its format, size and use are the core's
+// own) and written to memory at the size the core gave, 8 bits a colour. After a change:
+//   glslangValidator -V --target-env vulkan1.0 --vn kCore3dShader -o app/core3d.spv.h app/core3d.comp
+#version 450
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D picture;
+layout(binding = 1, std430) writeonly buffer Pixels { uint pixels[]; };
+layout(push_constant) uniform Push { uvec2 size; uint srgb; };
+void main() {
+    const uvec2 at = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(at, size))) return;
+    vec3 c = clamp(textureLod(picture, (vec2(at) + 0.5) / vec2(size), 0.0).rgb, 0.0, 1.0);
+    if (srgb != 0u) c = mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, c * 12.92, lessThanEqual(c, vec3(0.0031308)));
+    pixels[at.y * size.x + at.x] = packUnorm4x8(vec4(c, 1.0));
+}

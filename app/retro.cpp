@@ -16,6 +16,7 @@
 #include <sys/stat.h>
 
 #include "../external/libretro/libretro.h"
+#include "core3d.h"
 #include "../ps5/src/platform.h"
 #include "stb_image.h"
 
@@ -84,6 +85,7 @@ struct RetroCore {
     retro_set_eject_state_t eject = nullptr; retro_get_image_index_t discIndex = nullptr; retro_set_image_index_t setDisc = nullptr; retro_get_num_images_t discCount = nullptr;
     int discIn = 0;
     float strong = 0, weak = 0;
+    Core3d gpu; bool draws3d = false; retro_hw_render_callback hw{}; const retro_hw_render_context_negotiation_interface_vulkan *negotiation = nullptr;
     retro_frame_time_callback frameTime{}; retro_audio_callback audioCall{};
 
     bool load(const std::string &file, std::string &error) {
@@ -153,7 +155,10 @@ bool inList(const std::string &list, const std::string &word) { return !word.emp
 // a core's settings that fit a console with a pad better than its own
 const std::pair<const char *, const char *> kBetter[] = {
     { "melonds_touch_mode", "Joystick" }, { "pcsx_rearmed_drc", "disabled" }, { "beetle_psx_cpu_dynarec", "disabled" }, { "beetle_saturn_region", "Auto Detect" },
-    { "vice_virtual_keyboard_transparency", "25%" }, { "mgba_skip_bios", "ON" } };
+    { "vice_virtual_keyboard_transparency", "25%" }, { "mgba_skip_bios", "ON" },
+    // (drawn at 4 times the size and halved: smooth edges, and a picture small enough to copy each time)
+    { "mupen64plus-rdp-plugin", "parallel" }, { "mupen64plus-rsp-plugin", "parallel" }, { "mupen64plus-parallel-rdp-upscaling", "4x" }, { "mupen64plus-parallel-rdp-downscaling", "1/2" },
+    { "reicast_internal_resolution", "1280x960" }, { "ppsspp_internal_resolution", "1920x1088" }, { "ppsspp_mulitsample_level", "Disabled" } };
 }
 
 void RetroCore::log(retro_log_level level, const char *format, ...) {
@@ -191,7 +196,22 @@ bool RetroCore::environment(unsigned command, void *data) {
         const auto f = *static_cast<retro_pixel_format *>(data);
         if (f != RETRO_PIXEL_FORMAT_0RGB1555 && f != RETRO_PIXEL_FORMAT_XRGB8888 && f != RETRO_PIXEL_FORMAT_RGB565) return false;
         c.format = f; return true; }
-    case RETRO_ENVIRONMENT_SET_HW_RENDER: c.wants3d = true; return false;
+    case RETRO_ENVIRONMENT_SET_HW_RENDER: {
+        auto *h = static_cast<retro_hw_render_callback *>(data);
+        if (!h || h->context_type != RETRO_HW_CONTEXT_VULKAN || !c.owner || !c.owner->vulkan) { c.wants3d = true; return false; }
+        h->get_current_framebuffer = nullptr; h->get_proc_address = nullptr;
+        c.hw = *h; c.draws3d = true; c.wants3d = false;
+        return true; }
+    case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER: return c.owner && c.owner->vulkan && out(unsigned(RETRO_HW_CONTEXT_VULKAN));
+    case RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE: {
+        const auto *n = static_cast<const retro_hw_render_context_negotiation_interface_vulkan *>(data);
+        if (!n || n->interface_type != RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN) return false;
+        c.negotiation = n; return true; }
+    case RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT: {
+        auto *n = static_cast<retro_hw_render_context_negotiation_interface *>(data);
+        if (!n || n->interface_type != RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN) return false;
+        n->interface_version = 1; return true; }
+    case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE: return c.gpu.isOpen() && out(c.gpu.interface());
     case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:      // (a game that uses the left stick itself must not get it as buttons too)
         for (const auto *d = static_cast<retro_input_descriptor *>(data); d && d->description; ++d)
             if (d->port == 0 && (d->device & RETRO_DEVICE_MASK) == RETRO_DEVICE_ANALOG && d->index == RETRO_DEVICE_INDEX_ANALOG_LEFT) c.analog = true;
@@ -253,7 +273,11 @@ bool RetroCore::environment(unsigned command, void *data) {
     }
 }
 
-void RetroCore::video(const void *data, unsigned w, unsigned h, size_t pitch) { if (core && core->owner && data && data != RETRO_HW_FRAME_BUFFER_VALID && w && h) core->owner->picture(data, w, h, pitch); }
+void RetroCore::video(const void *data, unsigned w, unsigned h, size_t pitch) {
+    if (!core || !core->owner || !data || !w || !h) return;
+    if (data != RETRO_HW_FRAME_BUFFER_VALID) core->owner->picture(data, w, h, pitch);
+    else if (core->gpu.isOpen() && !core->gpu.finish(w, h, [](const uint8_t *p, unsigned pw, unsigned ph, size_t pp) { core->owner->picture(p, pw, ph, pp, true); })) core->shutdown = true;
+}
 size_t RetroCore::batch(const int16_t *data, size_t frames) { if (core && core->owner) core->owner->sound(data, frames); return frames; }
 
 int16_t RetroCore::input(unsigned port, unsigned device, unsigned index, unsigned id) {
@@ -272,7 +296,7 @@ int16_t RetroCore::input(unsigned port, unsigned device, unsigned index, unsigne
 }
 
 // ---- pictures: always 8 bits a colour from here on, turned the right way up
-void RetroPlayer::picture(const void *data, unsigned w, unsigned h, size_t pitch) {
+void RetroPlayer::picture(const void *data, unsigned w, unsigned h, size_t pitch, bool rgba) {
     if (w > 4096 || h > 4096) return;
     const unsigned turn = core->rotation;              // quarter turns against the clock
     const bool side = turn & 1;
@@ -289,7 +313,10 @@ void RetroPlayer::picture(const void *data, unsigned w, unsigned h, size_t pitch
         else if (turn == 2) { at = ptrdiff_t(h - 1 - y) * w + (w - 1); step = -1; }
         else if (turn == 3) { at = ptrdiff_t(h - 1 - y); step = ptrdiff_t(h); }
         uint32_t *o = out + at;
-        if (format == RETRO_PIXEL_FORMAT_XRGB8888) {
+        if (rgba) {
+            const auto *s = reinterpret_cast<const uint32_t *>(row);
+            for (unsigned x = 0; x < w; ++x, o += step) *o = 0xff000000u | s[x];
+        } else if (format == RETRO_PIXEL_FORMAT_XRGB8888) {
             const auto *s = reinterpret_cast<const uint32_t *>(row);
             for (unsigned x = 0; x < w; ++x, o += step) { const uint32_t p = s[x]; *o = 0xff000000u | (p & 0xff) << 16 | (p & 0xff00) | (p >> 16 & 0xff); }
         } else if (format == RETRO_PIXEL_FORMAT_RGB565) {
@@ -451,6 +478,10 @@ bool RetroPlayer::start(std::string &error) {
         for (const auto &o : c.choices) std::fprintf(f, "\n# %s\n%s = %s\n", o.second.c_str(), o.first.c_str(), c.options[o.first].c_str());
         std::fclose(f); chmod(optionFile.c_str(), 0666);
     }
+    if (c.draws3d) {
+        if (!c.gpu.open(reinterpret_cast<PFN_vkGetInstanceProcAddr>(vulkan()), c.negotiation, error)) { c.unloadGame(); return false; }
+        if (c.hw.context_reset) c.hw.context_reset();
+    }
     retro_system_av_info av{}; c.avInfo(&av);
     c.geometry = av.geometry;
     fps_ = av.timing.fps > 1 ? av.timing.fps : 60;
@@ -522,7 +553,8 @@ void RetroPlayer::run() {
     writeSave();
     if (frames > 60 && !c.shutdown) writeState("auto");
     if (rumble) rumble(0, 0);
-    c.unloadGame(); c.deinit(); c.unload();
+    if (c.gpu.isOpen() && c.hw.context_destroy) c.hw.context_destroy();
+    c.unloadGame(); c.deinit(); c.gpu.close(); c.unload();
     core = nullptr;
     logLine("the game was closed after %llu pictures", static_cast<unsigned long long>(frames));
     if (!quit_) { { std::lock_guard l(m_); error_ = "ended"; } state_ = State::Failed; }

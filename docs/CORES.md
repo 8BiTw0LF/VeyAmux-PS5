@@ -30,6 +30,7 @@ All that may be given on freely; `cores/SOURCES.txt` in the title's folder has e
 | NES, Famicom Disk System | FCEUmm, Nestopia, Mesen |
 | Super Nintendo | bsnes, Mesen-S |
 | Game Boy, Color, Advance | Gambatte, SameBoy, mGBA, VBA Next |
+| Nintendo 64, Dreamcast, PSP | Mupen64Plus-Next, Flycast, PPSSPP |
 | Nintendo DS, Virtual Boy, Pokémon Mini, Game & Watch | melonDS, Beetle VB, PokeMini, GW |
 | Mega Drive, Mega-CD, Master System, Game Gear, SG-1000 | ClownMDEmu, Gearsystem |
 | Saturn, PlayStation | Beetle Saturn, PCSX ReARMed, Beetle PSX |
@@ -46,12 +47,23 @@ For Doom without buying anything: [Freedoom](https://freedoom.github.io) is a fr
 **Not included**, because their licences forbid commercial use or giving them on this way: Snes9x, Genesis Plus GX, PicoDrive,
 FinalBurn Neo, MAME 2003-Plus, Opera (3DO). VeyAmux knows them: put one built for the PS5 in `cores/`, and it is used for its systems.
 
+## Nintendo 64, Dreamcast and PSP
+These three draw with the graphics chip. Games: `games/n64/` (`.z64`, `.n64`, `.v64`), `games/dreamcast/` (`.chd`, `.gdi`, `.cdi`),
+`games/psp/` (`.iso`, `.cso`, `.chd`). None needs a BIOS. They draw at 2 to 4 times the original size to begin with; if a game is
+not smooth, choose less in `options/`:
+
+| Core | Setting | From the start |
+|---|---|---|
+| Nintendo 64 | `mupen64plus-parallel-rdp-upscaling` | `4x`, then halved (`mupen64plus-parallel-rdp-downscaling`) |
+| Dreamcast | `reicast_internal_resolution` | `1280x960` |
+| PSP | `ppsspp_internal_resolution` | `1920x1088` |
+
 ## Adding a core
 A core must be **built for the PS5**; one for Windows, Linux or Android cannot run. Two ways:
 
 1. A core from [PS5_RetroArch](https://github.com/mihawk-99/PS5_RetroArch) (its `cores/` folder) is made the same way as VeyAmux's.
-   Copy it to `veyamux/cores/`. Cores that draw 3D with the graphics chip (N64, Dreamcast, PSP, GameCube, PS2) do not work in
-   VeyAmux yet; it says so.
+   Copy it to `veyamux/cores/`. Cores that draw 3D with
+   the graphics chip work when they use Vulkan; those that need OpenGL do not, and VeyAmux says so.
 2. Build one: add a line to `cores/list.txt` and run `cores/build.sh NAME`, or give any core's Makefile VeyAmux's compiler:
    ```sh
    make platform=unix CC=$PWD/cores/sdk/cc CXX=$PWD/cores/sdk/c++

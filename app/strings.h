@@ -100,9 +100,9 @@ T(saved, "Saved", "Gemt", "Gespeichert", "Guardado", "Sauvegardé", "Sparat", "L
 T(loaded, "Back at the saved place", "Tilbage ved det gemte sted", "Zurück am gespeicherten Punkt", "De vuelta al punto guardado", "Retour au point sauvegardé", "Tillbaka vid det sparade", "Tilbake ved det lagrede stedet", "Сохранение загружено")
 T(failed, "That did not work", "Det lykkedes ikke", "Das hat nicht geklappt", "No ha funcionado", "Cela n'a pas fonctionné", "Det gick inte", "Det gikk ikke", "Не получилось")
 T(cannotPlay, "The game could not be started", "Spillet kunne ikke startes", "Das Spiel konnte nicht gestartet werden", "No se pudo iniciar el juego", "Le jeu n'a pas pu être lancé", "Spelet kunde inte startas", "Spillet kunne ikke startes", "Не удалось запустить игру")
-T(core3d, "This core draws in 3D with the graphics chip. VeyAmux for PS5 cannot do that yet.", "Denne kerne tegner i 3D med grafikchippen. Det kan VeyAmux til PS5 ikke endnu.", "Dieser Core zeichnet 3D mit dem Grafikchip. Das kann VeyAmux für PS5 noch nicht.",
-  "Este núcleo dibuja en 3D con el chip gráfico. VeyAmux para PS5 aún no puede.", "Ce cœur dessine en 3D avec la puce graphique. VeyAmux pour PS5 ne le peut pas encore.", "Den här kärnan ritar i 3D med grafikkretsen. Det kan VeyAmux för PS5 inte ännu.",
-  "Denne kjernen tegner i 3D med grafikkbrikken. Det kan ikke VeyAmux for PS5 ennå.", "Это ядро рисует 3D на графическом чипе. VeyAmux для PS5 пока так не умеет.")
+T(core3d, "This core needs OpenGL, which the PS5 does not have. Use one that draws with Vulkan.", "Denne kerne kræver OpenGL, som PS5 ikke har. Brug en, der tegner med Vulkan.", "Dieser Core braucht OpenGL, das die PS5 nicht hat. Nimm einen, der mit Vulkan zeichnet.",
+  "Este núcleo necesita OpenGL, que la PS5 no tiene. Usa uno que dibuje con Vulkan.", "Ce cœur a besoin d'OpenGL, que la PS5 n'a pas. Utilisez-en un qui dessine avec Vulkan.", "Den här kärnan kräver OpenGL, som PS5 inte har. Använd en som ritar med Vulkan.",
+  "Denne kjernen krever OpenGL, som PS5 ikke har. Bruk en som tegner med Vulkan.", "Этому ядру нужен OpenGL, которого на PS5 нет. Возьмите ядро, рисующее через Vulkan.")
 T(gameEnded, "The game ended by itself", "Spillet sluttede af sig selv", "Das Spiel wurde von selbst beendet", "El juego terminó solo", "Le jeu s'est arrêté tout seul", "Spelet avslutades av sig självt", "Spillet avsluttet av seg selv", "Игра завершилась сама")
 }  // namespace tr
 #undef T

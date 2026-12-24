@@ -28,6 +28,8 @@
 #include <malloc.h>
 #include <wchar.h>
 #include <pthread.h>
+#include <signal.h>
+#include <ucontext.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -95,10 +97,54 @@ size_t mSNtoW(W *o, const char **a, size_t n, size_t room, void *) { size_t i = 
 size_t wSNtoM(char *o, const W **a, size_t n, size_t room, void *) { size_t i = 0; while (i < n && (!o || i < room)) { const W c = (*a)[i]; if (o) o[i] = char(c); if (!c) { if (o) *a = nullptr; return i; } ++i; } if (o) *a += i; return i; }
 size_t mSRtoW(W *o, const char **a, size_t room, void *) { return mSNtoW(o, a, size_t(-1) / 4, room, nullptr); }
 int normal(double v) { return std::isnormal(v); } int signD(double v) { return std::signbit(v); } int signF(float v) { return std::signbit(v); }
-void *execGive(size_t n, uintptr_t) { void *p = mmap(nullptr, n, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); return p == MAP_FAILED ? nullptr : p; }
+// (near: the code must be within 2 GB of that address, as on the console)
+void *execGive(size_t n, uintptr_t near) {
+    const int p = PROT_READ | PROT_WRITE | PROT_EXEC, f = MAP_PRIVATE | MAP_ANONYMOUS;
+    for (uintptr_t step = 0x4000000; near && step < 0x70000000; step += 0x4000000) for (const uintptr_t at : { near - step, near + step })
+        if (void *m = mmap(reinterpret_cast<void *>(at & ~uintptr_t(0xffff)), n, p, f | MAP_FIXED_NOREPLACE, -1, 0); m != MAP_FAILED) return m;
+    void *m = mmap(nullptr, n, p, f, -1, 0); return m == MAP_FAILED ? nullptr : m; }
 int execFree(void *) { return 0; }
 long long lLL(const char *a, char **e, int b, void *) { return std::strtoll(a, e, b); } unsigned long long lULL(const char *a, char **e, int b, void *) { return std::strtoull(a, e, b); }
 double lD(const char *a, char **e, void *) { return std::strtod(a, e); } float lF(const char *a, char **e, void *) { return std::strtof(a, e); } long double lLD(const char *a, char **e, void *) { return std::strtold(a, e); }
+// Faults: fast emulators make them on purpose and mend them in their handler. The console's structures (FreeBSD's, with 48
+// bytes more before the registers) are filled from Linux' and the registers taken back.
+struct FbAction { void *handler; int flags; uint32_t mask[4]; };
+struct FbInfo { int signo, error, code, pid; uint32_t uid; int status; void *address; uint64_t rest[8]; };
+FbAction faults[2];
+constexpr int kRegisters[][2] = { { 1, REG_RDI }, { 2, REG_RSI }, { 3, REG_RDX }, { 4, REG_RCX }, { 5, REG_R8 }, { 6, REG_R9 }, { 7, REG_RAX }, { 8, REG_RBX }, { 9, REG_RBP }, { 10, REG_R10 }, { 11, REG_R11 },
+    { 12, REG_R12 }, { 13, REG_R13 }, { 14, REG_R14 }, { 15, REG_R15 }, { 19, REG_ERR }, { 20, REG_RIP }, { 22, REG_EFL }, { 23, REG_RSP } };
+void onFault(int n, siginfo_t *i, void *u) {
+    const FbAction &a = faults[n == SIGBUS];
+    if (reinterpret_cast<uintptr_t>(a.handler) < 2) { signal(n, SIG_DFL); return; }
+    greg_t *r = static_cast<ucontext_t *>(u)->uc_mcontext.gregs;
+    FbInfo info{}; info.signo = n == SIGBUS ? 10 : n; info.code = i->si_code; info.address = i->si_addr;
+    alignas(16) uint64_t context[160] = {}; uint64_t *m = context + 8;
+    for (const auto &k : kRegisters) m[k[0]] = uint64_t(r[k[1]]);
+    m[17] = reinterpret_cast<uint64_t>(i->si_addr);
+    reinterpret_cast<void (*)(int, FbInfo *, void *)>(a.handler)(info.signo, &info, context);
+    for (const auto &k : kRegisters) r[k[1]] = greg_t(m[k[0]]);
+}
+int xSigaction(int n, const FbAction *a, FbAction *old) {
+    if (n != 10 && n != 11) { if (old) *old = {}; return 0; }
+    FbAction &f = faults[n == 10]; if (old) *old = f; if (!a) return 0;
+    f = *a; struct sigaction s{}; s.sa_sigaction = onFault; s.sa_flags = SA_SIGINFO | SA_NODEFER | (a->flags & 1 ? SA_ONSTACK : 0); return sigaction(n == 10 ? SIGBUS : SIGSEGV, &s, nullptr);
+}
+int xShmOpen(const char *name, int, int) { return reinterpret_cast<uintptr_t>(name) == 1 ? memfd_create("core", 0) : (errno = ENOSYS, -1); }   // (as on the console: without a name only)
+// the platform layer's shared memory and address ranges (ps5platform/shm.h)
+struct Shm { int64_t start; size_t bytes; };
+int shmCreate(size_t n, Shm *s) { const int f = memfd_create("shm", 0); if (f < 0 || ftruncate(f, off_t(n))) return -1; *s = { f, (n + 0xffff) & ~size_t(0xffff) }; return ftruncate(f, off_t(s->bytes)); }
+void shmDestroy(Shm *s) { if (s->bytes) close(int(s->start)); *s = {}; }
+int shmMap(const Shm *s, size_t at, size_t n, void *where, int p, unsigned flags, void **view) { void *m = mmap(where, n, p, MAP_SHARED | (flags & 1 ? MAP_FIXED : 0), int(s->start), off_t(at)); if (m == MAP_FAILED) return -1; *view = m; return 0; }
+int shmUnmap(void *v, size_t n, unsigned flags) { return flags & 2 ? (mmap(v, n, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0) == MAP_FAILED ? -1 : 0) : munmap(v, n); }
+int rangeReserve(size_t n, void *hint, size_t align, void **base) {
+    void *m = mmap(hint, n + align, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0); if (m == MAP_FAILED) return -1;
+    *base = reinterpret_cast<void *>((reinterpret_cast<uintptr_t>(m) + align - 1) / align * align); return 0; }
+int rangeRelease(void *b, size_t n) { return munmap(b, n); }
+void memoryReport(const char *e, size_t n, int r) { std::fprintf(stderr, "memory: %s %zu %d\n", e, n, r); }
+int xSysctl(const int *, unsigned, void *, size_t *, const void *, size_t) { errno = ENOSYS; return -1; }
+// (network waiting, FreeBSD's way: there is no network in these tests)
+int xKqueue() { return open("/dev/null", O_RDONLY); }
+int xKevent(int, const void *, int, void *, int n, const timespec *) { if (n) std::this_thread::sleep_for(std::chrono::milliseconds(20)); return 0; }
 void ended() { vey_core_leave("exit"); std::_Exit(1); }
 int get(FILE *f) { return std::getc(f); }
 std::map<std::string, void *> cxx;
@@ -128,7 +174,7 @@ extern "C" void *ps5_core_import(const char *name) {
     static int threaded = 1;
     static const std::map<std::string, void *> ours = {
 #define F(n, f) { n, reinterpret_cast<void *>(f) }
-        F("__error", __errno_location), F("ps5_exec_allocate", execGive), F("ps5_exec_release", execFree), F("strtoll_l", lLL), F("strtoull_l", lULL), F("strtod_l", lD), F("strtof_l", lF), F("strtold_l", lLD), F("exit", ended), F("_exit", ended), F("abort", ended), F("__stdinp", &stdin), F("__stdoutp", &stdout), F("__stderrp", &stderr), F("__isthreaded", &threaded), F("__assert", xAssert), F("stat", xStat), F("lstat", xLstat), F("fstat", xFstat),
+        F("__error", __errno_location), F("kqueue", xKqueue), F("sysctl", xSysctl), F("ps5_shm_create", shmCreate), F("ps5_shm_destroy", shmDestroy), F("ps5_shm_map", shmMap), F("ps5_shm_unmap", shmUnmap), F("ps5_vrange_reserve", rangeReserve), F("ps5_vrange_release", rangeRelease), F("ps5_memory_pressure", zero), F("ps5_memory_report", memoryReport), F("sigaction", xSigaction), F("sigaltstack", zero), F("sigprocmask", zero), F("pthread_sigmask", zero), F("shm_open", xShmOpen), F("kevent", xKevent), F("ps5_exec_allocate", execGive), F("ps5_exec_release", execFree), F("strtoll_l", lLL), F("strtoull_l", lULL), F("strtod_l", lD), F("strtof_l", lF), F("strtold_l", lLD), F("exit", ended), F("_exit", ended), F("abort", ended), F("__stdinp", &stdin), F("__stdoutp", &stdout), F("__stderrp", &stderr), F("__isthreaded", &threaded), F("__assert", xAssert), F("stat", xStat), F("lstat", xLstat), F("fstat", xFstat),
         F("open", xOpen), F("readdir", xReaddir), F("clock_gettime", xClock), F("sysconf", xSysconf), F("mmap", xMmap), F("setjmp", fbSetjmp), F("_setjmp", fbSetjmp), F("sigsetjmp", fbSetjmp), F("longjmp", fbLongjmp), F("_longjmp", fbLongjmp), F("siglongjmp", fbLongjmp),
         F("__inet_pton", inet_pton), F("__inet_ntoa", inet_ntoa), F("__inet_ntop", inet_ntop), F("__emutls_get_address", __emutls_get_address), F("__powidf2", __powidf2), F("__fixunsdfti", __fixunsdfti), F("posix_fadvise", zero), F("pthread_set_name_np", zero),
         F("pthread_mutex_init", mInit), F("pthread_mutex_lock", mLock), F("pthread_mutex_unlock", mUnlock), F("pthread_mutex_trylock", mTry), F("pthread_mutex_destroy", mDestroy), F("pthread_cond_init", cInit), F("pthread_cond_wait", cWait), F("pthread_cond_timedwait", cTimed),
@@ -152,15 +198,18 @@ int main(int argc, char **argv) {
     if (argc > 6) loadCxx(argv[5], argv[6]);
     const std::string dir = "/tmp/core-run"; const int frames = std::atoi(argv[3]);
     for (const char *d : { "", "/bios", "/saves", "/states", "/options", "/temp" }) mkdir((dir + d).c_str(), 0777);
-    RetroPlayer p; RetroGame g; g.core = argv[1]; g.rom = argv[2]; g.systemDir = dir + "/bios"; g.saveDir = dir + "/saves"; g.stateDir = dir + "/states"; g.optionsDir = dir + "/options"; g.tempDir = dir + "/temp"; g.resume = false;
+    RetroPlayer p; RetroGame g;
+    if (void *v = dlopen("libvulkan.so.1", RTLD_NOW)) { static void *proc; proc = dlsym(v, "vkGetInstanceProcAddr"); p.vulkan = [] { return proc; }; } g.core = argv[1]; g.rom = argv[2]; g.systemDir = dir + "/bios"; g.saveDir = dir + "/saves"; g.stateDir = dir + "/states"; g.optionsDir = dir + "/options"; g.tempDir = dir + "/temp"; g.resume = false;
     p.open(g);
     RetroPlayer::Frame f; int drawn = 0, heard = 0, coloured = 0; std::string said;
     const auto began = std::chrono::steady_clock::now();
     const auto late = [&](int s) { return std::chrono::steady_clock::now() - began > std::chrono::seconds(s); };
     while (p.state() == RetroPlayer::State::Loading && !late(40)) std::this_thread::sleep_for(std::chrono::milliseconds(2));
     if (p.state() != RetroPlayer::State::Running) { std::printf("NOT STARTED: %s\n", p.error().c_str()); std::fflush(stdout); return 1; }
+    const int limit = std::getenv("CORE_RUN_SECONDS") ? std::atoi(std::getenv("CORE_RUN_SECONDS")) : 60;
     int asked = 0;
-    for (; asked < frames && !late(60); ++asked) {
+    const bool slow = std::getenv("CORE_RUN_SECONDS");   // until so many pictures are drawn, not only asked for
+    for (; (slow ? drawn : asked) < frames && !late(limit) && p.state() == RetroPlayer::State::Running; ++asked) {
         RetroPad pad; if (asked % 60 < 6) pad.buttons = asked % 120 < 60 ? 1u << 3 : 1u << 8;     // (Start and A, now and then)
         p.pads(&pad, 1); p.refresh(p.fps() > 1 ? p.fps() : 60); std::this_thread::sleep_for(std::chrono::milliseconds(4));
         drawn += p.take(f); int16_t s[1600]; p.audio(s, 800); for (int16_t v : s) heard += v != 0;
@@ -172,6 +221,7 @@ int main(int argc, char **argv) {
     if (FILE *o = std::fopen(argv[4], "wb")) { std::fprintf(o, "P6\n%d %d\n255\n", f.w, f.h); for (size_t i = 0; i + 3 < f.rgba.size(); i += 4) std::fwrite(&f.rgba[i], 1, 3, o); std::fclose(o); }
     const std::string name = p.coreName(); const double fps = p.fps();
     p.close();
+    if (f.rgba.empty()) { std::printf("NO PICTURE from %s\n", name.c_str()); std::fflush(stdout); return 1; }
     std::printf("OK %s | %.2f fps | %d pictures %dx%d, %d colours | sound %s | state %s/%s\n", name.c_str(), fps, drawn, f.w, f.h, coloured, heard ? "yes" : "silent", a.c_str(), b.c_str());
     return 0;
 }

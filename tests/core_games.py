@@ -61,5 +61,29 @@ put('xex.xex', b'\xff\xff'+struct.pack('<HH', 0x2000, 0x2007)+bytes([0xA9,0x46,0
 adf = bytearray(901120); adf[:4] = b'DOS\0'; put('amiga.adf', adf)
 put('dos.com', bytes([0xB8,0x13,0,0xCD,0x10,0xB8,0,0xA0,0x8E,0xC0,0x31,0xFF,0xB9,0,0xFA,0xB0,0x28,0xF3,0xAA,0xEB,0xFE]))
 put('psx.exe', b'PS-X EXE'+bytes(8)+struct.pack('<IIII', 0x80010000, 0, 0x80010000, 2048)+bytes(16)+struct.pack('<II', 0x801FFFF0, 0)+bytes(2048-56)+at(2048, [(0, struct.pack('<8I', 0x3C081F80, 0x3C090300, 0xAD091814, 0x3C0902FF, 0x352900C0, 0xAD091810, 0x1000FFFF, 0))]))
+# MIPS: the picture and a list for the N64's drawing chip, orange with a blue box; then loop
+def mips(writes):
+    c = b''
+    for a, v in writes: c += struct.pack('>5I', 0x3C080000 | a >> 16, 0x35080000 | a & 0xFFFF, 0x3C090000 | v >> 16, 0x35290000 | v & 0xFFFF, 0xAD090000)
+    return c+struct.pack('>2I', 0x1000FFFF, 0)
+rdp = [0x3F10013F, 0x00100000, 0x2D000000, 0x005003C0, 0x2F300000, 0, 0x37000000, 0xFC01FC01, 0x364FC3BC, 0, 0x27000000, 0, 0x37000000, 0x003F003F, 0x36320258, 0x00140118, 0x29000000, 0]
+n64 = [(0xA0200000+4*i, v) for i, v in enumerate(rdp)]+[(0xA410000C, 0x15), (0xA4100000, 0x200000), (0xA4100004, 0x200000+4*len(rdp))]
+n64 += [(0xA4400000+4*i, v) for i, v in enumerate([0x3302, 0x100000, 320, 2, 0, 0x03E52239, 0x20D, 0xC15, 0x0C150C15, 0x006C02EC, 0x002501FF, 0x000E0204, 0x200, 0x400])]
+put('n64.z64', at(0x101000, [(0, struct.pack('>4I', 0x80371240, 15, 0x80001000, 0x144C)), (0x20, b'VEYAMUX TEST        '), (0x3B, b'NVYE'), (0x40, mips(n64))]))
+# SH-4: the Dreamcast's picture on, 640x480 in 16 bits, and every pixel green, again and again
+regs = [(0xA05F80E8, 0x00160000), (0xA05F8050, 0), (0xA05F8054, 0x500), (0xA05F805C, 0x00100000 | 479 << 10 | 319), (0xA05F8044, 5)]
+sh = struct.pack('<16H', 0xD007, 0x6106, 0x2118, 0x8902, 0x6206, 0xAFFA, 0x2122, 0xD105, 0xD305, 0xD206, 0x2122, 0x7104, 0x4310, 0x8BFB, 0xAFF7, 0x0009)
+sh += struct.pack('<4I', 0x8C010030, 0xA5000000, 640*480//2, 0x07E007E0)+b''.join(struct.pack('<II', a, v) for a, v in regs)+bytes(8)
+put('dc.elf', b'\x7fELF\1\1\1'+bytes(9)+struct.pack('<HHIIIIIHHHHHH', 2, 42, 1, 0x8C010000, 52, 0x100, 0, 52, 32, 1, 40, 2, 1)+struct.pack('<8I', 1, 0x1000, 0x8C010000, 0x8C010000, len(sh), len(sh), 7, 0x1000)+bytes(0x100-84)+bytes(40)+struct.pack('<10I', 0, 3, 0, 0, 0x200, 1, 0, 0, 1, 0)+bytes(0x1000-0x150)+sh)
+# MIPS: a PSP program, every pixel of its screen purple. Its module says which of the system's functions it calls
+base = 0x08804000; psp = bytearray(0x200)
+code = [0x3C084400, 0x3C09FFC0, 0x352900C0, 0x3C0A0002, 0x354A2000, 0xAD090000, 0x25080004, 0x254AFFFF, 0x1540FFFC, 0,
+        0x24040000, 0x240501E0, 0x0C000000 | (base+0x100 >> 2), 0x24060110, 0x3C044400, 0x24050200, 0x24060003, 0x0C000000 | (base+0x108 >> 2), 0x24070001, 0x0C000000 | (base+0x110 >> 2), 0, 0x1000FFFD, 0]
+psp[:4*len(code)] = struct.pack('<%dI' % len(code), *code)
+psp[0x100:0x118] = struct.pack('<2I', 0x03E00008, 0)*3
+psp[0x120:0x12C] = struct.pack('<3I', 0x0E20F177, 0x289D82FE, 0x984C27E7); psp[0x130:0x13B] = b'sceDisplay\0'
+psp[0x140:0x154] = struct.pack('<IHHBBHII', base+0x130, 0, 0x4001, 5, 0, 3, base+0x120, base+0x100)
+psp[0x160:0x194] = struct.pack('<HBB28s5I', 0, 1, 1, b'VeyAmuxTest', base+0x4000, base+0x158, base+0x158, base+0x140, base+0x154)
+put('psp.elf', b'\x7fELF\1\1\1'+bytes(9)+struct.pack('<HHIIIIIHHHHHH', 2, 8, 1, base, 52, 0, 0x10A23001, 52, 32, 1, 40, 0, 0)+struct.pack('<8I', 1, 0x100, base, 0x100+0x160, len(psp), len(psp), 7, 16)+bytes(0x100-84)+bytes(psp))
 put('none.bin', bytes(2352*600)); put('none.cue', b'FILE "none.bin" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n')
 print(len(list(out.iterdir())), 'games')

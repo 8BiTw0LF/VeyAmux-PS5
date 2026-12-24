@@ -12,7 +12,7 @@ It is the console's side of [VeyAmux for Linux](https://github.com/8BiTw0LF/VeyA
 
 ## What it does
 - **Games:** the games installed on the console, with their pictures. Pick one, and it starts.
-- **Retro games:** 47 libretro cores for 45 systems, from the NES to the Saturn, with save states, going on where you left a game,
+- **Retro games:** 50 libretro cores for 48 systems, from the NES to the Nintendo 64, Dreamcast and PSP, with save states, going on where you left a game,
   the picture of an old TV, four controllers, and 60 → 120 fps with frame generation. Two games need no files at all: Mr. Boom and
   2048. **[Add your own games, BIOS files and cores](docs/CORES.md).** No games or BIOS files are included.
 - **Try frame generation:** a drive through a neon street at 30, 40 or 60 fps, with [MihawkGen](https://github.com/mihawk-99/PS5_MihawkGen)

@@ -2,7 +2,8 @@
 //
 // The program calls refresh() once for every refresh of the screen; the core makes its next picture when one is due, so a
 // 60 fps game follows the screen exactly, and the sound is stretched the little it takes (inaudibly) to never run dry. The
-// program takes the newest picture with take(), and the sound output asks audio(). Cores that draw in software only.
+// program takes the newest picture with take(), and the sound output asks audio(). Cores that draw with the graphics chip get
+// Vulkan from core3d.h; OpenGL there is none.
 #pragma once
 #include <atomic>
 #include <condition_variable>
@@ -49,6 +50,7 @@ public:
     std::string message();                             // "saved", "loaded", ... once
     double fps() const { return fps_; }
     std::string coreName();
+    void *(*vulkan)() = nullptr;                       // gives vkGetInstanceProcAddr; none: no cores that draw with the graphics chip
     std::function<void(float, float)> rumble;          // from the core's thread, 0..1
 
     static std::string stem(const std::string &path);  // the file's name without folder and extension
@@ -60,7 +62,7 @@ private:
     void run();
     bool start(std::string &error);
     void command(std::function<void()> f);
-    void picture(const void *data, unsigned w, unsigned h, size_t pitch);
+    void picture(const void *data, unsigned w, unsigned h, size_t pitch, bool rgba = false);
     void sound(const int16_t *data, size_t frames);
     void say(const std::string &text);
 

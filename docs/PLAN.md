@@ -1,6 +1,6 @@
 # VeyAmux PS5: plan og viden
 
-Status 24. december 2026: 0.3 er bygget til PS5, men har ikke kørt på en konsol endnu.
+Status 24. december 2026: 0.3 er bygget til PS5, men har ikke kørt på en konsol endnu. Test tidligst 1. januar 2027.
 
 ## Trin
 1. **Programmet starter på konsollen** (Pro og almindelig): billede i 4K, 60/120 Hz, controller, musik, temaer. *Klar til test.*
@@ -9,7 +9,7 @@ Status 24. december 2026: 0.3 er bygget til PS5, men har ikke kørt på en konso
 4. **Kun kigge:** hjælperen måler et rigtigt spils billedskift (hvor ofte, hvilke buffere, hvilket format) uden at ændre noget.
 5. **Et ekstra billede i ét spil,** offline: først en ren kopi af det forrige billede for at få takten på plads, så MihawkGen. Takten fra XRS Sync (se nedenfor).
 6. **Flere spil,** en profil pr. spil, og valget i VeyAmux' launcher.
-7. **Emulatorer:** 47 kerner er med fra 0.3 (se nedenfor). *Klar til test.*
+7. **Emulatorer:** 50 kerner er med, også N64, Dreamcast og PSP (se nedenfor). *Klar til test.*
 8. Senere: Retro TV, opskalering, medier, Moonlight.
 
 ## Hvorfor ikke et gennemsigtigt vindue
@@ -60,7 +60,14 @@ afleverer sit billede.
 - `tests/cores.sh` kører de **færdige PS5-kerner** på en pc gennem VeyAmux' egen indlæser med små testspil, vi selv har lavet. Det viser
   ikke konsollens egne regler for hukommelse og dens fart.
 - Kerner med ikke-kommerciel licens (Snes9x, Genesis Plus GX, PicoDrive, FBNeo, Opera) følger ikke med; folk kan selv lægge dem ind.
-- **Næste:** kerner, der tegner 3D med grafikchippen (N64, Dreamcast, PSP). De skal tegne i VeyAmux' egen Vulkan.
+- **3D-kerner (24. december 2026):** Mupen64Plus-Next, Flycast og PPSSPP i Mihawks PS5-udgaver. `app/core3d.cpp` giver hver kerne sin
+  egen Vulkan-enhed (PS5-driveren deler selv køen mellem enheder), og `core3d.comp` læser det færdige billede ind i hukommelsen.
+  Alt andet er derfor uændret: gemte spil, gammelt tv, sceneskift og frame generation.
+  - Afprøvet på pc med PS5-kernerne og egne testprogrammer. **Farten på konsollen er ukendt.** Er den for lav, er første skridt mindre
+    opløsning, næste at bruge kernens billede direkte uden om hukommelsen.
+  - Dreamcast: konsollens `shm_open` virker kun uden navn, så Flycast tager sin langsommere hukommelsesvej, som i PS5_RetroArch. Kan
+    gøres hurtigere, når den først kører.
+  - Angrylion (N64) er bygget fra, fordi licensen ikke er afklaret.
 
 ## Faste regler
 - Intet arbejde med selve jailbreaket, ingen spilkopier, ingen firmware eller nøgler i projektet.

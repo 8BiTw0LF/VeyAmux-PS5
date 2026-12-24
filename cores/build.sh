@@ -25,6 +25,8 @@ while IFS='|' read -r name repo rev dir so args; do
     [[ -f $root/cores/patches/$name.patch ]] && { git -C "$src" apply "$root/cores/patches/$name.patch" || { failed+=("$name"); continue; }; }
     if [[ $args == cmake* ]]; then
         read -ra more <<< "${args#cmake}"
+        [[ -f $sdkdir/$name.cmake ]] && more=(-C "$sdkdir/$name.cmake" "${more[@]}")
+        [[ -f $sdkdir/$name.sh ]] && source "$sdkdir/$name.sh"
         cmake -S "$src/$dir" -B "$src/build-ps5" -DCMAKE_SYSTEM_NAME=FreeBSD -DCMAKE_SYSTEM_PROCESSOR=x86_64 -DCMAKE_BUILD_TYPE=Release -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY -DCMAKE_C_COMPILER="$sdkdir/cc" -DCMAKE_CXX_COMPILER="$sdkdir/c++" \
             -DCMAKE_AR="$PS5_CORE_SDK/bin/prospero-ar" -DCMAKE_RANLIB="$PS5_CORE_SDK/bin/prospero-ranlib" "${more[@]}" > "$log" 2>&1 && cmake --build "$src/build-ps5" --target "$(basename "$so" .so)" -j"${JOBS:-3}" >> "$log" 2>&1
     else

@@ -120,6 +120,7 @@ public:
         logTo(Library::pickHome("/app0") + "/veyamux.log");
 #endif
         logLine("VeyAmux %s", VEYAMUX_VERSION);
+        app_.retro.vulkan = [] { return reinterpret_cast<void *>(vkGetInstanceProcAddr); };
         app_.retro.rumble = [](float strong, float weak) { pad_vibrate(strong, weak); };
 #if defined(PS5_HOST_REFERENCE)
         if (std::getenv("VEYAMUX_HZ")) demoRate_ = std::atoi(std::getenv("VEYAMUX_HZ"));

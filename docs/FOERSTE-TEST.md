@@ -10,6 +10,7 @@
    nede for menuen, gem, gå tilbage til det gemte, prøv *Billede: Gammelt tv*, og afslut. Åbn det igen: fortsætter det?
 3. **Dine egne spil:** åbn *Retro-spil* én gang, så laver VeyAmux mapperne i `/data/veyamux`. Læg spil i `games/<system>/` og BIOS i
    `bios/`. Siden viser den præcise mappe og de filnavne, der mangler. Prøv gerne ét spil fra hvert system, du har.
+   Tag **N64, Dreamcast og PSP til sidst**: de tegner med grafikchippen på en ny måde. Er et spil ikke glidende, så skriv hvilket.
 4. **Din egen kerne:** læg en `NAVN_libretro.so`, bygget til PS5, i `/data/veyamux/cores` (se CORES.md).
 5. **120 Hz:** sæt konsollen til 120 Hz, og prøv *40 → 120 fps* på forsiden og *Frame generation* i et retro-spils menu.
    Hvad står der ved "pr. genereret billede" (ms)?

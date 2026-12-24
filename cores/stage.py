@@ -32,4 +32,5 @@ for name, repo, rev, *_ in rows:
     text += [f'{name}_libretro.so', f'    {get("corename") or name}, {get("license") or "see licenses/"+name+".txt"}', f'    by {get("authors").replace("|", ", ")}', f'    source https://github.com/{repo}/tree/{rev}' + (f', with cores/patches/{name}.patch' if patch.exists() else ''), '']
 (app/'cores/SOURCES.txt').write_text('\n'.join(text))
 shutil.copytree(root/'cores/system', app/'system', dirs_exist_ok=True)
+if (root/'cores/out/system').exists(): shutil.copytree(root/'cores/out/system', app/'system', dirs_exist_ok=True)
 print(n, 'cores,', sum(p.stat().st_size for p in (app/'cores').glob('*.so'))//1000000, 'MB')
