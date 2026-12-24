@@ -35,10 +35,13 @@ afleverer sit billede.
 - Bygges hjælperen med et ældre SDK, stopper den straks på 14.42.
 
 ## Emulatorer (libretro)
-- Ikke med endnu. VeyAmux til Linux har libretro-delen, men kerner til Linux kan ikke køre på PS5: hver kerne skal bygges til den.
-- PS5_RetroArch (Mihawk) viser, at det kan lade sig gøre, med 33 kerner. Nogle tegner med Vulkan, resten på processoren.
-- Første skridt: libretro-delen fra VeyAmux til Linux og en enkel kerne (fx NES) gennem VeyAmux' billede, lyd og controller.
-- Kerner med ikke-kommerciel licens (fx Snes9x, Genesis Plus GX, FBNeo) må ikke følge med. BIOS og spil følger aldrig med.
+- **Med fra 0.3.** VeyAmux indlæser selv kernerne (`app/core/`, efter PS5_RetroArch) og viser dem gennem sit eget billede, sin lyd og
+  controllerne: `app/retro.cpp`. Mapper, systemer og BIOS: `app/library.cpp`. Til brugerne: [CORES.md](CORES.md).
+- Kerner bygges med `cores/build.sh` efter `cores/list.txt`, der låser hver enkelt til en bestemt udgave af kildekoden.
+- `tests/cores.sh` kører de **færdige PS5-kerner** på en pc gennem VeyAmux' egen indlæser med små testspil, vi selv har lavet. Det viser
+  ikke konsollens egne regler for hukommelse og dens fart.
+- Kerner med ikke-kommerciel licens (Snes9x, Genesis Plus GX, PicoDrive, FBNeo, Opera) følger ikke med; folk kan selv lægge dem ind.
+- **Næste:** kerner, der tegner 3D med grafikchippen (N64, Dreamcast, PSP). De skal tegne i VeyAmux' egen Vulkan.
 
 ## Faste regler
 - Intet arbejde med selve jailbreaket, ingen spilkopier, ingen firmware eller nøgler i projektet.

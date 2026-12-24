@@ -1,0 +1,48 @@
+# name | GitHub repository | revision | folder of the build file | the core it makes | arguments (cmake ...: built with CMake)
+2048|libretro/libretro-2048|39333f7b13dc4daea7c151d9c38d22b961246343||2048_libretro.so|-f Makefile.libretro
+mrboom|Javanaise/mrboom-libretro|92d4edc59cfb2ee184c34bc7ebbe97eb3dbbefd2||mrboom_libretro.so|
+fceumm|libretro/libretro-fceumm|fb919fb6fa881aaa6279b765d480220579e5c606||fceumm_libretro.so|-f Makefile.libretro
+nestopia|libretro/nestopia|d071ee07c39b5501bb7de5122beae05e11649fc6|libretro|libretro/nestopia_libretro.so|
+mesen|libretro/Mesen|db07fcfce64cb09e95b4c61bff39d94c457eeddb|Libretro|Libretro/mesen_libretro.so|
+gambatte|libretro/gambatte-libretro|c0d68b5558324305da54bd5d1a31af66c4b0bf5a||gambatte_libretro.so|-f Makefile.libretro
+sameboy|libretro/SameBoy|aa158a889a48b538a0302873704a34577c8eb67d|libretro|libretro/sameboy_libretro.so|
+mgba|libretro/mgba|0756cfb071bf1031b60777cfa02efa360a015c32||build-ps5/mgba_libretro.so|cmake -DBUILD_LIBRETRO=ON -DSKIP_LIBRARY=ON -DDISABLE_DEPS=ON -DBUILD_LTO=OFF
+vba_next|libretro/vba-next|3368846492beb2632d8d6b013582abb3b720689e||vba_next_libretro.so|-f Makefile.libretro
+bsnes|libretro/bsnes-libretro|f9344df74b3a6de49996cd4841038443ef595502||bsnes_libretro.so|
+mesen-s|libretro/Mesen-S|9e4fdeb9b336470bc96beb8765b2e79c86a2da1e|Libretro|Libretro/mesen-s_libretro.so|
+melonds|libretro/melonDS|4081e8358e66f1ea11879560be6b813dfeaab75a||melonds_libretro.so|DISABLE_OPENGL=1 JIT_ARCH=
+mednafen_vb|libretro/beetle-vb-libretro|3d8052cfee21bf3987545edc684c37f150155d4f||mednafen_vb_libretro.so|
+pokemini|libretro/PokeMini|132111b76343559860532a1ccc094f93f1ed5650||pokemini_libretro.so|-f Makefile.libretro
+gw|libretro/gw-libretro|864cffd1a73acfecc79c9e9daec9f45d71b44efd||gw_libretro.so|
+clownmdemu|Clownacy/clownmdemu-libretro|a4e557c73258e890fd94542d88c6249d8d98ed75||clownmdemu_libretro.so|
+gearsystem|drhelius/Gearsystem|113f02eb79834a746df4c036dac1b60d92e4c30b|platforms/libretro|platforms/libretro/gearsystem_libretro.so|
+gearcoleco|drhelius/Gearcoleco|b67899a61853a2c2eae04223e24b966ae075c5b4|platforms/libretro|platforms/libretro/gearcoleco_libretro.so|
+mednafen_saturn|libretro/beetle-saturn-libretro|0094b49fc0c01acb6d6636506559ed6c7378ae1f||mednafen_saturn_libretro.so|
+pcsx_rearmed|libretro/pcsx_rearmed|e18c57469424764a191275868fa292da5899cb42||pcsx_rearmed_libretro.so|-f Makefile.libretro DYNAREC=0
+mednafen_psx|libretro/beetle-psx-libretro|81ba9579f02530e8285b0ba859d69d453a0c4bc5||mednafen_psx_libretro.so|HAVE_HW=0 HAVE_LIGHTREC=0
+mednafen_pce_fast|libretro/beetle-pce-fast-libretro|2e08e70fdb558ad865b738d48ffab5b03c4716e7||mednafen_pce_fast_libretro.so|
+mednafen_supergrafx|libretro/beetle-supergrafx-libretro|9c11dcd213a79d57d2c86313971631af801f2cdc||mednafen_supergrafx_libretro.so|
+mednafen_pcfx|libretro/beetle-pcfx-libretro|c1650bad5fbdcc3c3ccd45e29e3983e1ccf16cff||mednafen_pcfx_libretro.so|
+neocd|libretro/neocd_libretro|b1e04c738cb48a1dae0574b8877f6a116d270ca1||neocd_libretro.so|
+mednafen_ngp|libretro/beetle-ngp-libretro|a50d5ac288a81f2104ddf43195a4efdd15c72227||mednafen_ngp_libretro.so|
+mednafen_wswan|libretro/beetle-wswan-libretro|4b01295838ea89e3f1355bbe4cb5cf98aa6108cd||mednafen_wswan_libretro.so|
+stella2014|libretro/stella2014-libretro|7d1361e407e63f29e52892655069e5fb4096e691||stella2014_libretro.so|
+a5200|libretro/a5200|40c6f2f1ad4a3145b328d5baaf010fae6c7e752b||a5200_libretro.so|
+prosystem|libretro/prosystem-libretro|8a88014287c7a01cd568067e5a557d0a2b2a051f||prosystem_libretro.so|
+handy|libretro/libretro-handy|bc55d462f0b2d6b073ea93dc552ebd73cec60fd1||handy_libretro.so|
+virtualjaguar|libretro/virtualjaguar-libretro|972d654ee509c249c094a485f9297b2a05c94bd7||virtualjaguar_libretro.so|
+atari800|libretro/libretro-atari800|6e9be66945185083ad5eb58c19c22383a54b9f41||atari800_libretro.so|
+vecx|libretro/libretro-vecx|dccff5402a16d1ea7c112095a8e42632bf149506||vecx_libretro.so|-f Makefile.libretro HAS_GPU=0
+freeintv|libretro/FreeIntv|73d7dc863e0cadc798c0cdf110901dd0a0ed8c36||freeintv_libretro.so|
+o2em|libretro/libretro-o2em|14629e951febf3ff15d3ecb47cc8b4d010e8f535||o2em_libretro.so|
+potator|libretro/potator|227c5f6f3ce74d32e9002ce24c1420288559a860|platform/libretro|platform/libretro/potator_libretro.so|
+vice_x64|libretro/vice-libretro|cd72607de795d70fee50b77b8ada053c7847ef55||vice_x64_libretro.so|EMUTYPE=x64
+puae|libretro/libretro-uae|cf9ae8b26fdb9a8c81f49cb4cc2345df9e758c53||puae_libretro.so|
+fuse|libretro/fuse-libretro|17dc5532aa29448a764a922a1b99f57d5e308dde||fuse_libretro.so|-f Makefile.libretro
+cap32|libretro/libretro-cap32|53ad3c3757fb8a7db1e77188248414be21ae20a0||cap32_libretro.so|
+bluemsx|libretro/blueMSX-libretro|75de53a3c851e1e951f09add6b59314cdf06b46b||bluemsx_libretro.so|-f Makefile.libretro
+x1|libretro/xmil-libretro|b04001664e6f2620e04bc5408b3decda4a185f54|libretro|libretro/x1_libretro.so|
+np2kai|AZO234/NP2kai|5939e0c6d5985c4c08fc70f289a83290e5d3e6f7|sdl|sdl/np2kai_libretro.so|-f Makefile.libretro NP2KAI_VERSION=rev.22 NP2KAI_HASH=5939e0c
+dosbox_pure|mihawk-99/PS5_DOSBoxPure|6ad3c341308b8e2d2de2cf3bbcbe66aba40e3c06||dosbox_pure_libretro.so|platform=ps5
+prboom|libretro/libretro-prboom|c1024dfe43a3fdef30ab7ed203c16cfde0ae8493||prboom_libretro.so|HAVE_HW_RENDER=0 HAVE_HW_GL=0 HAVE_HW_VULKAN=0
+tyrquake|libretro/tyrquake|cb8e54fc05570d707b7fb9d1cf7bc249e3051cbe||tyrquake_libretro.so|

@@ -1,15 +1,23 @@
 # Første test på konsollen
 
+## Læg det ind
 1. Pak ZIP-filen ud, og læg mappen `PPSA99271` i `/data/homebrew/` på konsollen (FTP eller USB).
-2. ELF-loaderen (port 9021), kstuff og ShadowMountPlus skal køre. Start VeyAmux fra startskærmen.
-3. Prøv i denne rækkefølge, og notér, hvor det stopper:
-   - Kommer startsiden frem? Er bevægelsen glidende?
-   - L1/R1 skifter tema. Fortsætter musikken samme sted i den nye stil?
-   - Sæt konsollen til 120 Hz, og prøv *40 → 120 fps*. På en 60 Hz-skærm vises højst 60 fps.
-   - *Frame generation:* hvad står der ved "pr. genereret billede" (ms), og hvor mange fps?
-   - *Spil:* kommer listen? Er navne og billeder rigtige? Starter et spil, du har installeret?
-   - *Indstillinger → Afslut VeyAmux:* kommer du pænt tilbage til startskærmen?
-4. Går noget galt: tag et billede af skærmen, og hent loggen (klogsrv, port 3232), hvis den kører. Linjer fra VeyAmux begynder med
-   `[VeyAmux]` og `[veyamuxd]`.
+2. ELF-loaderen (port 9021), kstuff og ShadowMountPlus (1.7beta4 eller nyere) skal køre. Start VeyAmux fra startskærmen.
+
+## Prøv i denne rækkefølge, og notér, hvor det stopper
+1. **Startsiden:** kommer den frem? Er bevægelsen glidende? L1/R1 skifter tema; fortsætter musikken samme sted i den nye stil?
+2. **Retro-spil → Mr. Boom** (kræver ingen filer). Det er den vigtigste test: virker billede, lyd og controller? Hold touchpad'en
+   nede for menuen, gem, gå tilbage til det gemte, prøv *Billede: Gammelt tv*, og afslut. Åbn det igen: fortsætter det?
+3. **Dine egne spil:** åbn *Retro-spil* én gang, så laver VeyAmux mapperne i `/data/veyamux`. Læg spil i `games/<system>/` og BIOS i
+   `bios/`. Siden viser den præcise mappe og de filnavne, der mangler. Prøv gerne ét spil fra hvert system, du har.
+4. **Din egen kerne:** læg en `NAVN_libretro.so`, bygget til PS5, i `/data/veyamux/cores` (se CORES.md).
+5. **120 Hz:** sæt konsollen til 120 Hz, og prøv *40 → 120 fps* på forsiden og *Frame generation* i et retro-spils menu.
+   Hvad står der ved "pr. genereret billede" (ms)?
+6. **Spil:** kommer listen over installerede spil? Er navne og billeder rigtige? Starter et af dem?
+7. **Indstillinger → Afslut VeyAmux:** kommer du pænt tilbage til startskærmen?
+
+## Går noget galt
+Hent **`/data/veyamux/veyamux.log`** (eller `/data/homebrew/PPSA99271/veyamux.log`), og tag et billede af skærmen. Lukker VeyAmux ned, så
+hent loggen, *før* du starter det igen: den begynder forfra hver gang. Den sidste linje viser, hvad der var i gang.
 
 Hold konsollen offline imens.

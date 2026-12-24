@@ -61,6 +61,49 @@ T(volume, "Music volume", "Musikkens lydstyrke", "Musiklautstärke", "Volumen de
 T(moving, "Moving background", "Levende baggrund", "Bewegter Hintergrund", "Fondo animado", "Fond animé", "Rörlig bakgrund", "Levende bakgrunn", "Живой фон")
 T(on, "On", "Til", "Ein", "Sí", "Oui", "På", "På", "Вкл.")
 T(off, "Off", "Fra", "Aus", "No", "Non", "Av", "Av", "Выкл.")
+T(retro, "Retro games", "Retro-spil", "Retro-Spiele", "Juegos retro", "Jeux rétro", "Retrospel", "Retrospill", "Ретро-игры")
+T(retroSub, "Your own old games, from cartridge to disc", "Dine egne gamle spil, fra kassette til disc", "Deine eigenen alten Spiele, vom Modul bis zur Disc", "Tus propios juegos antiguos, del cartucho al disco", "Tes propres anciens jeux, de la cartouche au disque", "Dina egna gamla spel, från kassett till skiva", "Dine egne gamle spill, fra kassett til plate", "Ваши старые игры, от картриджа до диска")
+T(putGames, "Put your own games in this folder:", "Læg dine egne spil i denne mappe:", "Lege deine eigenen Spiele in diesen Ordner:", "Pon tus propios juegos en esta carpeta:", "Mets tes propres jeux dans ce dossier :", "Lägg dina egna spel i den här mappen:", "Legg dine egne spill i denne mappen:", "Положите свои игры в эту папку:")
+T(orUsb, "or on a USB drive, in the folder", "eller på et USB-drev, i mappen", "oder auf ein USB-Laufwerk, in den Ordner", "o en una unidad USB, en la carpeta", "ou sur une clé USB, dans le dossier", "eller på ett USB-minne, i mappen", "eller på en USB-disk, i mappen", "или на USB-накопитель, в папку")
+T(needsCore, "This system needs a core that does not come with VeyAmux. Put one of these, built for the PS5, in the cores folder:",
+  "Dette system kræver en kerne, der ikke følger med VeyAmux. Læg en af disse, bygget til PS5, i mappen cores:",
+  "Dieses System braucht einen Core, der nicht mit VeyAmux kommt. Lege einen davon, für die PS5 gebaut, in den Ordner cores:",
+  "Este sistema necesita un núcleo que no viene con VeyAmux. Pon uno de estos, compilado para PS5, en la carpeta cores:",
+  "Ce système a besoin d'un cœur non fourni avec VeyAmux. Mets l'un de ceux-ci, compilé pour la PS5, dans le dossier cores :",
+  "Det här systemet behöver en kärna som inte följer med VeyAmux. Lägg en av dessa, byggd för PS5, i mappen cores:",
+  "Dette systemet trenger en kjerne som ikke følger med VeyAmux. Legg en av disse, bygget for PS5, i mappen cores:",
+  "Этой системе нужно ядро, которого нет в VeyAmux. Положите одно из них, собранное для PS5, в папку cores:")
+T(needsBios, "A BIOS file is missing. Put your own copy in the bios folder, with one of these names:",
+  "Der mangler en BIOS-fil. Læg din egen kopi i mappen bios med et af disse navne:",
+  "Eine BIOS-Datei fehlt. Lege deine eigene Kopie in den Ordner bios, mit einem dieser Namen:",
+  "Falta un archivo BIOS. Pon tu propia copia en la carpeta bios, con uno de estos nombres:",
+  "Il manque un fichier BIOS. Mets ta propre copie dans le dossier bios, avec l'un de ces noms :",
+  "En BIOS-fil saknas. Lägg din egen kopia i mappen bios med ett av dessa namn:",
+  "En BIOS-fil mangler. Legg din egen kopi i mappen bios med ett av disse navnene:",
+  "Не хватает файла BIOS. Положите свою копию в папку bios с одним из этих имён:")
+T(betterBios, "Works without a BIOS, better with:", "Virker uden BIOS, bedre med:", "Läuft ohne BIOS, besser mit:", "Funciona sin BIOS, mejor con:", "Fonctionne sans BIOS, mieux avec :", "Fungerar utan BIOS, bättre med:", "Virker uten BIOS, bedre med:", "Работает без BIOS, лучше с:")
+T(core, "Core", "Kerne", "Core", "Núcleo", "Cœur", "Kärna", "Kjerne", "Ядро")
+T(readingFolders, "Reading your folders …", "Læser dine mapper …", "Deine Ordner werden gelesen …", "Leyendo tus carpetas…", "Lecture de tes dossiers…", "Läser dina mappar …", "Leser mappene dine …", "Чтение папок…")
+T(play, "Play", "Spil", "Spielen", "Jugar", "Jouer", "Spela", "Spill", "Играть")
+T(menuTip, "Hold the touch pad for the menu", "Hold touchpad'en nede for menuen", "Touchpad gedrückt halten: Menü", "Mantén pulsado el panel táctil para el menú", "Maintiens le pavé tactile pour le menu", "Håll in pekplattan för menyn", "Hold inne pekeplaten for menyen", "Удерживайте сенсорную панель для меню")
+T(resume, "Go on playing", "Spil videre", "Weiterspielen", "Seguir jugando", "Continuer à jouer", "Spela vidare", "Spill videre", "Продолжить игру")
+T(saveHere, "Save here", "Gem her", "Hier speichern", "Guardar aquí", "Sauvegarder ici", "Spara här", "Lagre her", "Сохранить здесь")
+T(loadSaved, "Go back to the saved place", "Gå tilbage til det gemte sted", "Zurück zum gespeicherten Punkt", "Volver al punto guardado", "Revenir au point sauvegardé", "Gå tillbaka till det sparade", "Gå tilbake til det lagrede stedet", "Вернуться к сохранению")
+T(restart, "Start the game over", "Start spillet forfra", "Spiel neu starten", "Reiniciar el juego", "Recommencer le jeu", "Starta om spelet", "Start spillet på nytt", "Начать игру заново")
+T(nextDisc, "Next disc", "Næste disc", "Nächste Disc", "Disco siguiente", "Disque suivant", "Nästa skiva", "Neste plate", "Следующий диск")
+T(screen, "Picture", "Billede", "Bild", "Imagen", "Image", "Bild", "Bilde", "Изображение")
+T(sharp, "Sharp", "Skarpt", "Scharf", "Nítida", "Nette", "Skarp", "Skarpt", "Чёткое")
+T(oldTv, "Old TV", "Gammelt tv", "Alter Fernseher", "Tele antigua", "Vieille télé", "Gammal tv", "Gammel TV", "Старый телевизор")
+T(smooth, "Frame generation (120 Hz)", "Frame generation (120 Hz)", "Frame Generation (120 Hz)", "Generación de fotogramas (120 Hz)", "Génération d'images (120 Hz)", "Bildgenerering (120 Hz)", "Bildegenerering (120 Hz)", "Генерация кадров (120 Гц)")
+T(leave, "Quit the game", "Afslut spillet", "Spiel beenden", "Salir del juego", "Quitter le jeu", "Avsluta spelet", "Avslutt spillet", "Выйти из игры")
+T(saved, "Saved", "Gemt", "Gespeichert", "Guardado", "Sauvegardé", "Sparat", "Lagret", "Сохранено")
+T(loaded, "Back at the saved place", "Tilbage ved det gemte sted", "Zurück am gespeicherten Punkt", "De vuelta al punto guardado", "Retour au point sauvegardé", "Tillbaka vid det sparade", "Tilbake ved det lagrede stedet", "Сохранение загружено")
+T(failed, "That did not work", "Det lykkedes ikke", "Das hat nicht geklappt", "No ha funcionado", "Cela n'a pas fonctionné", "Det gick inte", "Det gikk ikke", "Не получилось")
+T(cannotPlay, "The game could not be started", "Spillet kunne ikke startes", "Das Spiel konnte nicht gestartet werden", "No se pudo iniciar el juego", "Le jeu n'a pas pu être lancé", "Spelet kunde inte startas", "Spillet kunne ikke startes", "Не удалось запустить игру")
+T(core3d, "This core draws in 3D with the graphics chip. VeyAmux for PS5 cannot do that yet.", "Denne kerne tegner i 3D med grafikchippen. Det kan VeyAmux til PS5 ikke endnu.", "Dieser Core zeichnet 3D mit dem Grafikchip. Das kann VeyAmux für PS5 noch nicht.",
+  "Este núcleo dibuja en 3D con el chip gráfico. VeyAmux para PS5 aún no puede.", "Ce cœur dessine en 3D avec la puce graphique. VeyAmux pour PS5 ne le peut pas encore.", "Den här kärnan ritar i 3D med grafikkretsen. Det kan VeyAmux för PS5 inte ännu.",
+  "Denne kjernen tegner i 3D med grafikkbrikken. Det kan ikke VeyAmux for PS5 ennå.", "Это ядро рисует 3D на графическом чипе. VeyAmux для PS5 пока так не умеет.")
+T(gameEnded, "The game ended by itself", "Spillet sluttede af sig selv", "Das Spiel wurde von selbst beendet", "El juego terminó solo", "Le jeu s'est arrêté tout seul", "Spelet avslutades av sig självt", "Spillet avsluttet av seg selv", "Игра завершилась сама")
 }  // namespace tr
 #undef T
 

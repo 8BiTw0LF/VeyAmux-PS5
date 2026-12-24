@@ -5,15 +5,19 @@
 #include <vector>
 
 #include "games.h"
+#include "library.h"
+#include "retro.h"
 #include "strings.h"
 #include "theme.h"
 #include "ui.h"
 
+#define VEYAMUX_VERSION "0.3"
+
 namespace vey {
 
-enum class Page { Start, GameList, Demo, Settings };
+enum class Page { Start, GameList, RetroList, Play, Demo, Settings };
 
-struct Settings { int theme = Vice, language = 0, volume = 5; bool music = true, moving = true; };
+struct Settings { int theme = Vice, language = 0, volume = 5; bool music = true, moving = true, tv = false, smooth = true; std::map<std::string, std::string> core; };   // core: the one picked for a system
 
 struct Demo {
     int preset = 0, rate = 30, wanted = 120, shown = 60;     // the game's fps, the fps wanted, and what the screen can show of it
@@ -28,6 +32,9 @@ public:
     Page page = Page::Start;
     Games games;
     Demo demo;
+    Library library;
+    RetroPlayer retro;                                       // the game that runs on Page::Play
+    float playAspect = 4.f / 3; int playLines = 224; bool playPicture = false;     // the picture the program has ready for it
     std::map<std::string, int> coverLayer;             // where a game's picture is; filled by the program
     std::vector<std::string> coversWanted;             // the ones the page would show
     std::string settingsPath;
@@ -37,6 +44,8 @@ public:
 
     void load();
     void input(uint32_t held, uint32_t pressed);
+    void play(const RetroPad *pads, int count, uint32_t raw, float dt);   // the controllers while a retro game runs (raw: player 1's)
+    bool menuOpen() const { return menu_; }
     void update(float dt);
     void draw();
 
@@ -53,7 +62,11 @@ private:
     void hints(const std::vector<Hint> &list, float y);
     void button(const char *glyph, float x, float y, float size);
     void primary(float x, float y, float w, float h, const std::string &text, bool lit);
-    void drawStart(); void drawGames(); void drawDemo(); void drawSettings();
+    void drawStart(); void drawGames(); void drawDemo(); void drawSettings(); void drawRetro(); void drawPlay();
+    std::string cut(std::string text, const Ui::Style &s, float width) const;
+    void startRetro(); void leaveRetro(); void menuPress(int dx, bool ok);
+    std::vector<int> menuItems() const;
+    std::string corePath(const RetroSystem &s) const;
     void tiles(float y);
     float tilesHeight() const;
     void startDemo(int preset);
@@ -63,6 +76,12 @@ private:
     uint32_t repeating_ = 0;
     std::vector<Game> list_;
     Games::State state_ = Games::State::Looking;
+    // retro games
+    std::vector<RetroSystem> systems_;
+    int system_ = 0, file_ = 0, side_ = 0, menuRow_ = 0;       // side_: 0 the systems, 1 the games
+    float systemScroll_ = 0, fileScroll_ = 0, touch_ = 0, select_ = 0, tip_ = 0, note_ = 0;
+    bool menu_ = false, touchUsed_ = false, waitRelease_ = false;
+    std::string noteText_, systemId_;
 };
 
 }  // namespace vey

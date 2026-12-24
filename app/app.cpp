@@ -13,8 +13,6 @@
 #include "pacing.h"
 #include "ui_icons.h"
 
-#define VEYAMUX_VERSION "0.2"
-
 namespace vey {
 
 namespace {
@@ -22,7 +20,8 @@ constexpr float K = 1.2f;                              // VeyAmux's measures on 
 constexpr float W = 1920, H = 1080;
 constexpr uint32_t kDirections = PAD_LEFT | PAD_RIGHT | PAD_UP | PAD_DOWN;
 struct Entry { uint32_t icon; const Text *title, *sub; };
-const Entry kEntries[3] = { { icon::gamepad, &tr::games, &tr::gamesSub }, { icon::sparkles, &tr::gen, &tr::genSub }, { icon::system, &tr::settings, &tr::settingsSub } };
+constexpr int kEntryCount = 4;
+const Entry kEntries[kEntryCount] = { { icon::gamepad, &tr::games, &tr::gamesSub }, { icon::sys_pad8, &tr::retro, &tr::retroSub }, { icon::sparkles, &tr::gen, &tr::genSub }, { icon::system, &tr::settings, &tr::settingsSub } };
 struct Preset { const char *name; int rate, wanted; };
 constexpr int kPresetCount = 4;
 const Preset kPresets[kPresetCount] = { { "30 → 60 fps", 30, 60 }, { "30 → 120 fps", 30, 120 }, { "40 → 120 fps", 40, 120 }, { "60 → 120 fps", 60, 120 } };
@@ -33,19 +32,23 @@ void App::load() {
     std::ifstream f(settingsPath);
     for (std::string key; f >> key;) {
         int v = 0;
+        if (key == "core") { std::string a, b; f >> a >> b; set.core[a] = b; continue; }
         if (!(f >> v)) break;
         if (key == "theme") set.theme = std::clamp(v, 0, ThemeCount - 1);
         else if (key == "language") set.language = std::clamp(v, 0, 7);
         else if (key == "volume") set.volume = std::clamp(v, 0, 10);
         else if (key == "music") set.music = v != 0;
         else if (key == "moving") set.moving = v != 0;
+        else if (key == "tv") set.tv = v != 0;
+        else if (key == "smooth") set.smooth = v != 0;
     }
 }
 void App::save() const {
     if (test) return;
     const std::string part = settingsPath + ".new";
     { std::ofstream f(part);
-      f << "theme " << set.theme << "\nlanguage " << set.language << "\nvolume " << set.volume << "\nmusic " << int(set.music) << "\nmoving " << int(set.moving) << "\n";
+      f << "theme " << set.theme << "\nlanguage " << set.language << "\nvolume " << set.volume << "\nmusic " << int(set.music) << "\nmoving " << int(set.moving) << "\ntv " << int(set.tv) << "\nsmooth " << int(set.smooth) << "\n";
+      for (const auto &c : set.core) f << "core " << c.first << " " << c.second << "\n";
       if (!f.flush()) return; }
     chmod(part.c_str(), 0666);                         // (the console's FTP server is another process)
     std::rename(part.c_str(), settingsPath.c_str());
@@ -53,6 +56,7 @@ void App::save() const {
 
 void App::go(Page p) {
     if (p == Page::GameList) { games.refresh(); picked_ = 0; scroll_ = 0; }
+    if (p == Page::RetroList) { library.scan(); if (page == Page::Start) side_ = 0; }
     if (p == Page::Settings) setting_ = 0;
     page = p; changed = true; glowTime_ = 0;
 }
@@ -74,6 +78,7 @@ void App::input(uint32_t held, uint32_t pressed) {
 
 void App::press(uint32_t b) {
     if (b != PAD_CROSS) glowTime_ = 0;
+    if (page == Page::Play) return;                    // (play() has the controllers)
     if (b == PAD_TRIANGLE && page != Page::Demo) { set.music = !set.music; changed = true; save(); return; }
     if ((b == PAD_L1 || b == PAD_R1) && page != Page::Demo) { theme(b == PAD_L1 ? -1 : 1); return; }
     const int dx = b == PAD_LEFT ? -1 : b == PAD_RIGHT ? 1 : 0, dy = b == PAD_UP ? -1 : b == PAD_DOWN ? 1 : 0;
@@ -81,11 +86,11 @@ void App::press(uint32_t b) {
     case Page::Start: {
         const bool terminal = set.theme == Code;       // its entries lie below each other
         if (row_ == 0 && terminal) {
-            if (dy) { col_ += dy; if (col_ > 2) { row_ = 1; col_ = 0; } col_ = std::max(col_, 0); }
+            if (dy) { col_ += dy; if (col_ >= kEntryCount) { row_ = 1; col_ = 0; } col_ = std::max(col_, 0); }
         } else if (dy > 0 && row_ == 0) row_ = 1;
-        else if (dy < 0 && row_ == 1) { row_ = 0; col_ = terminal ? 2 : std::min(col_, 2); }
-        if (dx && !(row_ == 0 && terminal)) col_ = std::clamp(col_ + dx, 0, row_ == 1 ? kPresetCount - 1 : 2);
-        if (b == PAD_CROSS) { if (row_ == 1) startDemo(col_); else if (col_ == 0) go(Page::GameList); else if (col_ == 1) startDemo(1); else go(Page::Settings); }
+        else if (dy < 0 && row_ == 1) { row_ = 0; col_ = terminal ? kEntryCount - 1 : std::min(col_, kEntryCount - 1); }
+        if (dx && !(row_ == 0 && terminal)) col_ = std::clamp(col_ + dx, 0, row_ == 1 ? kPresetCount - 1 : kEntryCount - 1);
+        if (b == PAD_CROSS) { if (row_ == 1) startDemo(col_); else if (col_ == 0) go(Page::GameList); else if (col_ == 1) go(Page::RetroList); else if (col_ == 2) startDemo(1); else go(Page::Settings); }
         break; }
     case Page::GameList: {
         const int n = int(list_.size());
@@ -96,6 +101,26 @@ void App::press(uint32_t b) {
         if (dy > 0) picked_ = picked_ / kColumns < (n - 1) / kColumns ? std::min(picked_ + kColumns, n - 1) : picked_;
         if (dy < 0 && picked_ >= kColumns) picked_ -= kColumns;
         if (b == PAD_CROSS) { games.start(list_[size_t(picked_)].id); leaving_ = 0; }
+        break; }
+    case Page::Play: break;
+    case Page::RetroList: {
+        if (b == PAD_CIRCLE) { if (side_ == 1) side_ = 0; else go(Page::Start); break; }
+        if (systems_.empty()) break;
+        const RetroSystem &s = systems_[size_t(system_)]; const int n = int(s.games.size());
+        if (side_ == 0) {
+            if (dy) { system_ = std::clamp(system_ + dy, 0, int(systems_.size()) - 1); systemId_ = systems_[size_t(system_)].id; file_ = 0; fileScroll_ = 0; }
+            if ((dx > 0 || b == PAD_CROSS) && n && s.biosFound && !s.cores.empty()) side_ = 1;
+            else if (b == PAD_CROSS) library.scan();
+        } else {
+            if (dy) file_ = std::clamp(file_ + dy, 0, std::max(0, n - 1));
+            if (dx > 0) file_ = std::min(file_ + 10, std::max(0, n - 1));
+            if (dx < 0) side_ = 0;
+            if (b == PAD_CROSS && n) startRetro();
+        }
+        if (b == PAD_SQUARE && s.cores.size() > 1) {   // the next core that plays this system
+            const std::string now = corePath(s); const size_t i = size_t(std::find(s.cores.begin(), s.cores.end(), now) - s.cores.begin());
+            set.core[s.id] = RetroPlayer::stem(s.cores[(i + 1) % s.cores.size()]); save();
+        }
         break; }
     case Page::Demo: {
         if (b == PAD_CIRCLE) { go(Page::Start); break; }
@@ -128,6 +153,27 @@ void App::update(float dt) {
     time += dt; glowTime_ += dt; repeat_ -= dt;
     fade_ = std::max(0.f, fade_ - dt * 3.f);
     coversWanted.clear();
+    if (page == Page::RetroList) {
+        if (library.ready() && !library.looking()) systems_ = library.list();
+        for (int i = 0; i < int(systems_.size()); ++i) if (systems_[size_t(i)].id == systemId_) system_ = i;      // (the order can change when files arrive)
+        system_ = std::clamp(system_, 0, std::max(0, int(systems_.size()) - 1));
+        const auto glide = [&](float &at, int picked, int count, int rows) { const float t = float(std::clamp(picked - rows / 2, 0, std::max(0, count - rows))); at += (t - at) * (1.f - std::exp(-dt * 16.f)); if (std::fabs(t - at) < .003f) at = t; };
+        glide(systemScroll_, system_, int(systems_.size()), 11);
+        if (!systems_.empty()) {
+            const RetroSystem &s = systems_[size_t(system_)];
+            file_ = std::clamp(file_, 0, std::max(0, int(s.games.size()) - 1)); if (s.games.empty() || s.cores.empty() || !s.biosFound) side_ = 0;
+            glide(fileScroll_, file_, int(s.games.size()), 11);
+            if (!s.games.empty() && !s.games[size_t(file_)].picture.empty()) coversWanted.push_back("file:" + s.games[size_t(file_)].picture);
+        }
+        return;
+    }
+    if (page == Page::Play) {
+        note_ -= dt;
+        if (retro.state() == RetroPlayer::State::Running && playPicture && !menu_) tip_ -= dt;
+        const std::string m = retro.message();
+        if (!m.empty()) { note_ = 2.5f; noteText_ = t(m == "saved" ? tr::saved : m == "loaded" ? tr::loaded : tr::failed); if (m == "loaded") { menu_ = false; retro.pause(false); } }
+        return;
+    }
     if (page != Page::GameList) return;
     state_ = games.state(); list_ = games.list();
     picked_ = std::clamp(picked_, 0, std::max(0, int(list_.size()) - 1));
@@ -197,15 +243,15 @@ void App::primary(float x, float y, float w, float h, const std::string &text, b
 
 // ---- the start page
 
-float App::tilesHeight() const { return (set.theme == Vice ? 196.f : set.theme == Code ? 34.f + 58 + 3 * 54 + 10 : set.theme == Inferno ? 268.f : 238.f) * K; }
+float App::tilesHeight() const { return (set.theme == Vice ? 196.f : set.theme == Code ? 34.f + 58 + kEntryCount * 54 + 10 : set.theme == Inferno ? 268.f : 238.f) * K; }
 
 void App::tiles(float y) {
     const Theme &c = th();
     const auto lit = [&](int i) { return row_ == 0 && col_ == i; };
     if (set.theme == Vice) {                           // neon signs of dark glass, each in its own colour
-        static const Color neon[3] = { rgb(0xff4f9a), rgb(0x3fe0d0), rgb(0xffa94d) };
-        const float w = 300 * K, h = 196 * K, gap = 24 * K, r = 18 * K; float x = (W - 3 * w - 2 * gap) / 2;
-        for (int i = 0; i < 3; ++i, x += w + gap) {
+        static const Color neon[kEntryCount] = { rgb(0xff4f9a), rgb(0xb07cff), rgb(0x3fe0d0), rgb(0xffa94d) };
+        const float w = 300 * K, h = 196 * K, gap = 24 * K, r = 18 * K; float x = (W - kEntryCount * w - (kEntryCount - 1) * gap) / 2;
+        for (int i = 0; i < kEntryCount; ++i, x += w + gap) {
             const bool on = lit(i); const float pulse = on ? .75f + .10f * std::sin(glowTime_ * 3.f) : .30f;
             ui.glow(x, y, w, h, neon[i].alpha(pulse), r, on ? 22 : 12, 4);
             ui.fill(x, y, w, h, rgb(0x0d0716, .86f), r); ui.shape(FillDown, x, y, w, h, neon[i].alpha(on ? .20f : .05f), neon[i].alpha(on ? .30f : .10f), r); ui.line(x, y, w, h, on ? mix(neon[i], rgb(0xffffff), .25f) : neon[i], r, on ? 4 : 2.6f);
@@ -220,15 +266,15 @@ void App::tiles(float y) {
         ui.text("veyamux", W / 2, y + 11, { Mono, 16, c.label }, Align::Center);
         float q = x + 26; q += ui.text("$ ", q, y + 34 * K + 17, { MonoBold, 29, c.accent }); q += ui.text(t(tr::headline), q, y + 34 * K + 17, { MonoBold, 29, c.heading });
         if (!set.moving || std::fmod(time, 1.06f) < .53f) ui.fill(q + 12, y + 34 * K + 19, 16, 32, c.accent);
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < kEntryCount; ++i) {
             const float ry = y + (34 + 58 + float(i) * 54) * K, rh = 54 * K; const bool on = lit(i); const Color ink = on ? c.accentInk : c.heading;
             if (on) ui.fill(x + 2, ry, w - 4, rh, c.accent); else if (i % 2 == 0) ui.fill(x + 2, ry, w - 4, rh, c.accent.alpha(.07f));
             ui.text("[" + std::to_string(i + 1) + "]", x + 26, ry + 18, { MonoBold, 22, on ? c.accentInk : c.accent2 }); ui.icon(kEntries[i].icon, x + 88, ry + 17, 31, on ? c.accentInk : c.accent);
             ui.fit(t(*kEntries[i].title), x + 138, ry + 18, 340, { MonoBold, 22, ink }); ui.fit(t(*kEntries[i].sub), x + 500, ry + 20, w - 530, { Mono, 18, on ? c.accentInk : c.label });
         }
     } else if (set.theme == Inferno) {                 // banners that glow from below
-        const float w = 268 * K, h = 268 * K, gap = 30 * K; float x = (W - 3 * w - 2 * gap) / 2;
-        for (int i = 0; i < 3; ++i, x += w + gap) {
+        const float w = 268 * K, h = 268 * K, gap = 30 * K; float x = (W - kEntryCount * w - (kEntryCount - 1) * gap) / 2;
+        for (int i = 0; i < kEntryCount; ++i, x += w + gap) {
             const bool on = lit(i);
             if (on) ui.glow(x, y, w, h, c.accent2.alpha(.45f + .08f * std::sin(glowTime_ * 3.f)), 0, 26, 4);
             ui.shape(FillDown, x, y, w, h * .55f, rgb(0x0d0504, .95f), rgb(0x1a0806, .95f)); ui.shape(FillDown, x, y + h * .55f, w, h * .45f, rgb(0x1a0806, .95f), on ? rgb(0xa3260c, .95f) : rgb(0x4a120a, .95f));
@@ -237,8 +283,8 @@ void App::tiles(float y) {
             ui.fill(x + w / 2 - 32, y + 194, 64, 2.4f, c.accent2); ui.wrap(t(*kEntries[i].sub), x + w / 2, y + 212, w - 48, { Body, 19, rgb(0xf0d3c3) }, Align::Center, 3);
         }
     } else {                                           // cartridges
-        const float w = 276 * K, h = 238 * K, gap = 34 * K; float x = (W - 3 * w - 2 * gap) / 2;
-        for (int i = 0; i < 3; ++i, x += w + gap) {
+        const float w = 276 * K, h = 238 * K, gap = 34 * K; float x = (W - kEntryCount * w - (kEntryCount - 1) * gap) / 2;
+        for (int i = 0; i < kEntryCount; ++i, x += w + gap) {
             const bool on = lit(i); const float cy = y - (on ? 9 : 0); const Color black = rgb(0x1c1c1c);
             ui.fill(x + 8, y + 10, w, h - 17, rgb(0x302a20, .28f));
             ui.fill(x, cy, w, h - 17, rgb(0x565656)); ui.fill(x + 3, cy + 3, w - 6, 4, rgb(0xffffff, .3f)); ui.line(x, cy, w, h - 17, on ? c.accent : black, 0, on ? 4 : 2.5f);
@@ -324,6 +370,196 @@ void App::drawGames() {
     hints({ { "×", t(tr::start) }, { "□", t(tr::again) }, { "○", t(tr::back) } }, H - 58);
 }
 
+// ---- retro games
+
+std::string App::cut(std::string text, const Ui::Style &s, float width) const {
+    if (ui.width(text, s) <= width) return text;
+    while (!text.empty() && ui.width(text + "…", s) > width) { while (!text.empty() && (uint8_t(text.back()) & 0xC0) == 0x80) text.pop_back(); if (!text.empty()) text.pop_back(); }
+    return text + "…";
+}
+
+std::string App::corePath(const RetroSystem &s) const {
+    const auto c = set.core.find(s.id);
+    if (c != set.core.end()) for (const std::string &p : s.cores) if (RetroPlayer::stem(p) == c->second) return p;
+    return s.cores.empty() ? "" : s.cores[0];
+}
+
+void App::startRetro() {
+    const RetroSystem &s = systems_[size_t(system_)];
+    const std::string core = corePath(s), home = library.home();
+    if (core.empty()) return;
+    const RetroFile &f = s.games[size_t(file_)];
+    RetroGame g; g.core = core; g.rom = f.path; g.title = f.name;
+    g.systemDir = home + "/bios"; g.saveDir = home + "/saves/" + s.id; g.stateDir = home + "/states/" + s.id; g.optionsDir = home + "/options"; g.tempDir = home + "/temp";
+    for (const std::string &d : { g.saveDir, g.stateDir }) { mkdir(d.c_str(), 0777); chmod(d.c_str(), 0777); }
+    menu_ = false; tip_ = 5; note_ = 0; touch_ = select_ = 0; touchUsed_ = false; waitRelease_ = true; playPicture = false;
+    retro.open(g);
+    go(Page::Play);
+}
+void App::leaveRetro() { retro.close(); menu_ = false; playPicture = false; repeat_ = .3f; go(Page::RetroList); }
+
+enum { MenuResume, MenuSave, MenuLoad, MenuReset, MenuDisc, MenuScreen, MenuSmooth, MenuLeave };
+std::vector<int> App::menuItems() const {
+    std::vector<int> m{ MenuResume, MenuSave, MenuLoad, MenuReset };
+    if (retro.discs() > 1) m.push_back(MenuDisc);
+    m.push_back(MenuScreen); if (refresh > 100) m.push_back(MenuSmooth); m.push_back(MenuLeave);
+    return m;
+}
+void App::menuPress(int dx, bool ok) {
+    const int item = menuItems()[size_t(menuRow_)];
+    const auto resume = [&] { menu_ = false; waitRelease_ = true; retro.pause(false); };
+    if (item == MenuScreen && (dx || ok)) { set.tv = !set.tv; save(); }
+    if (item == MenuSmooth && (dx || ok)) { set.smooth = !set.smooth; save(); }
+    if (!ok) return;
+    if (item == MenuResume) resume();
+    else if (item == MenuSave) retro.saveState();
+    else if (item == MenuLoad) retro.loadState();
+    else if (item == MenuReset) { retro.reset(); resume(); }
+    else if (item == MenuDisc) { retro.nextDisc(); resume(); }
+    else if (item == MenuLeave) leaveRetro();
+}
+
+// The controllers while a game runs. The touch pad is Select when it is pressed briefly and the menu when it is held; L3 and R3
+// together open the menu too. In the menu they steer the menu.
+void App::play(const RetroPad *pads, int count, uint32_t raw, float dt) {
+    const uint32_t direction = raw & kDirections;
+    static uint32_t before = 0; const uint32_t pressed = raw & ~before; before = raw;
+    uint32_t fresh = pressed;
+    if (direction != repeating_) { repeating_ = direction; repeat_ = .38f; } else if (direction && repeat_ <= 0) { fresh |= direction; repeat_ = .10f; }
+    if (retro.state() != RetroPlayer::State::Running) {      // loading, or it did not start
+        if (retro.state() == RetroPlayer::State::Failed && (pressed & (PAD_CROSS | PAD_CIRCLE))) leaveRetro();
+        return;
+    }
+    if (menu_) {
+        const int n = int(menuItems().size());
+        if (fresh & PAD_UP) menuRow_ = (menuRow_ + n - 1) % n;
+        if (fresh & PAD_DOWN) menuRow_ = (menuRow_ + 1) % n;
+        menuRow_ = std::min(menuRow_, n - 1);
+        if (pressed & (PAD_CIRCLE | PAD_TOUCH_PAD | PAD_OPTIONS)) { menu_ = false; waitRelease_ = true; touchUsed_ = true; retro.pause(false); }
+        else if (pressed & PAD_CROSS) menuPress(0, true);
+        else if (fresh & (PAD_LEFT | PAD_RIGHT)) menuPress(fresh & PAD_LEFT ? -1 : 1, false);
+        return;
+    }
+    bool open = (raw & (PAD_L3 | PAD_R3)) == (PAD_L3 | PAD_R3);
+    if (raw & PAD_TOUCH_PAD) { touch_ += dt; if (touch_ > .45f && !touchUsed_) open = true; }
+    else { if (touch_ > 0 && !touchUsed_) select_ = .12f; touch_ = 0; touchUsed_ = false; }
+    if (open) { menu_ = true; menuRow_ = 0; touchUsed_ = true; touch_ = 0; retro.pause(true); return; }
+    RetroPad p[4];
+    for (int i = 0; i < std::min(count, 4); ++i) p[i] = pads[i];
+    if (waitRelease_) { if (raw & ~uint32_t(PAD_TOUCH_PAD)) p[0] = {}; else waitRelease_ = false; }    // (the press that chose the game is not for the game)
+    if (select_ > 0) { select_ -= dt; p[0].buttons |= 1u << 2; }
+    retro.pads(p, 4);
+}
+
+void App::drawRetro() {
+    const Theme &c = th();
+    backdrop(.62f); top();
+    ui.text(t(tr::retro), 96, 108, { c.head, 44 * c.headScale, c.heading, c.bg.alpha(.8f), 3, c.headCaps });
+    const float y0 = 190, h = 770, lw = 560, lx = 96, rx = lx + lw + 28, rw = W - 96 - rx, rowH = 66;
+    const Color edge = set.theme == Retro ? rgb(0) : c.accent.alpha(.35f);
+    for (const auto &b : { std::pair{ lx, lw }, std::pair{ rx, rw } }) { ui.fill(b.first, y0, b.second, h, c.surfaceDeep.alpha(.93f), 22 * c.round); ui.line(b.first, y0, b.second, h, edge, 22 * c.round, 1.6f); }
+    if (systems_.empty()) { ui.fit(t(tr::readingFolders), W / 2, y0 + h / 2 - 20, 900, { c.strong, 32, c.heading }, Align::Center); hints({ { "○", t(tr::back) } }, H - 62); return; }
+    // rows of a list; those at its edges fade away
+    const auto shade = [&](float y) { return std::clamp(std::min((y - (y0 - 26)) / 34, (y0 + h - 40 - y) / 34), 0.f, 1.f); };
+    const auto mark = [&](float x, float y, float w, bool on, float a) { if (on) { ui.fill(x, y, w, rowH - 8, c.accent.alpha(.22f * a), 13 * c.round); ui.line(x, y, w, rowH - 8, c.accent.alpha(a), 13 * c.round, 2.4f); } else { ui.fill(x, y, w, rowH - 8, c.accent.alpha(.10f * a), 13 * c.round); } };
+    const auto picture = [](const RetroSystem &s) { const std::string &i = s.id;
+        return i == "gb" || i == "gbc" || i == "gba" || i == "gamegear" || i == "ngp" || i == "wonderswan" || i == "atarilynx" || i == "pokemini" ? icon::sys_handheld : i == "nds" ? icon::sys_dual : i == "arcade" ? icon::sys_cabinet : i == "vb" ? icon::sys_visor : i == "snes" ? icon::sys_pad16
+            : i == "megadrive" || i == "32x" ? icon::sys_pad6 : i == "saturn" || i == "psx" || i == "megacd" || i == "pcenginecd" || i == "neogeocd" || i == "3do" ? icon::sys_disc : i == "atari2600" || i == "atari5200" || i == "atari7800" || i == "coleco" || i == "vectrex" ? icon::sys_stick
+            : i == "c64" || i == "amiga" || i == "zxspectrum" || i == "amstradcpc" || i == "msx" || i == "dos" || i == "atari800" ? icon::sys_floppy : i == "nes" || i == "mastersystem" ? icon::sys_pad8 : icon::sys_cart; };
+    for (int i = std::max(0, int(systemScroll_) - 1); i < std::min(int(systems_.size()), int(systemScroll_) + 13); ++i) {
+        const RetroSystem &s = systems_[size_t(i)]; const float y = y0 + 22 + (float(i) - systemScroll_) * rowH, a = shade(y);
+        if (a <= 0 || y > y0 + h - rowH) continue;
+        const bool on = i == system_, live = !s.games.empty(); const float k = a * (live ? 1.f : .55f);
+        if (on) mark(lx + 14, y, lw - 28, side_ == 0, a);
+        ui.icon(picture(s), lx + 34, y + 13, 32, (on ? c.accent2 : c.label).alpha(k));
+        const Ui::Style st{ on ? c.strong : c.body, 24, (live ? c.text : c.label).alpha(k) };
+        ui.text(cut(s.name, st, lw - 190), lx + 86, y + 12, st);
+        if (live) ui.text(std::to_string(s.games.size()), lx + lw - 40, y + 14, { c.strong, 21, c.accent2.alpha(a) }, Align::Right);
+    }
+    const RetroSystem &s = systems_[size_t(system_)];
+    const std::string home = library.home();
+    const std::string corePicked = corePath(s); std::string coreName = RetroPlayer::stem(corePicked); if (const size_t p = coreName.rfind("_libretro"); p != std::string::npos) coreName.resize(p);
+    if (s.games.empty() || s.cores.empty() || !s.biosFound) {     // what is missing, and exactly where it goes
+        float y = y0 + 54; const float x = rx + 54, w = rw - 108;
+        ui.icon(picture(s), x, y, 64, c.accent2); ui.text(cut(s.name, { c.strong, 36, c.heading }, w - 90), x + 86, y + 8, { c.strong, 36, c.heading }); y += 108;
+        const Ui::Style body{ c.body, 23, c.text }, code{ Mono, 21, c.accent2 }, dim{ c.body, 20, c.label };
+        const auto part = [&](uint32_t ic, const char *text, const std::string &names, const std::string &where) {
+            ui.icon(ic, x, y + 2, 34, c.label);
+            y += ui.wrap(text, x + 52, y, w - 52, body, Align::Left) + 10; y += ui.wrap(names, x + 52, y, w - 52, code, Align::Left, 4) + 8;
+            if (!where.empty()) y += ui.wrap(where, x + 52, y, w - 52, dim, Align::Left, 2);
+            y += 34; };
+        if (s.cores.empty()) { std::string n; for (const std::string &k : s.wantedCores) n += (n.empty() ? "" : "   ") + k + "_libretro.so"; part(icon::system, t(tr::needsCore), n, home + "/cores"); }
+        if (!s.biosFound) part(icon::save, t(tr::needsBios), s.bios, home + "/bios");
+        if (s.games.empty()) part(icon::folder, t(tr::putGames), s.folder, std::string(t(tr::orUsb)) + " veyamux/games/" + s.id);
+        if (!s.optional.empty() && !s.cores.empty()) part(icon::save, t(tr::betterBios), s.optional, home + "/bios");
+        hints({ { "×", t(tr::again) }, { "○", t(tr::back) } }, H - 62); return;
+    } else {
+        const RetroFile &f = s.games[size_t(file_)]; const auto cover = coverLayer.find("file:" + f.picture); const bool pictured = !f.picture.empty() && cover != coverLayer.end();
+        const float pw = pictured ? 330.f : 0.f, w = rw - 28 - (pictured ? pw + 40 : 0);
+        for (int i = std::max(0, int(fileScroll_) - 1); i < std::min(int(s.games.size()), int(fileScroll_) + 13); ++i) {
+            const float y = y0 + 22 + (float(i) - fileScroll_) * rowH, a = shade(y);
+            if (a <= 0 || y > y0 + h - rowH) continue;
+            const bool on = i == file_ && side_ == 1;
+            if (on) mark(rx + 14, y, w, true, a);
+            const Ui::Style st{ on ? c.strong : c.body, 24, (on ? c.heading : c.text).alpha(a) };
+            ui.text(cut(s.games[size_t(i)].name, st, w - 48), rx + 38, y + 12, st);
+        }
+        if (pictured) { const float x = rx + rw - pw - 26, y = y0 + 40; ui.picture(Cover, x, y, pw, pw, float(cover->second)); }
+    }
+    std::vector<Hint> l{ { "×", t(side_ == 1 ? tr::play : tr::choose) } };
+    const std::string coreText = std::string(t(tr::core)) + ": " + coreName;
+    if (s.cores.size() > 1) l.push_back({ "□", coreText.c_str() });
+    l.push_back({ "○", t(tr::back) });
+    hints(l, H - 62);
+}
+
+void App::drawPlay() {
+    const Theme &c = th();
+    ui.fill(0, 0, W, H, rgb(0));
+    const RetroPlayer::State st = retro.state();
+    if (st == RetroPlayer::State::Failed) {
+        backdrop(.62f); top();
+        const std::string e = retro.error(); const bool ended = e == "ended", d3 = e == "3d";
+        const float w = 1100, x = (W - w) / 2; const Ui::Style s{ c.body, 24, c.text };
+        const std::string why = d3 ? t(tr::core3d) : ended ? "" : e;
+        const float th = why.empty() ? 0 : ui.wrap(why, 0, 0, w - 120, s, Align::Center, 6, true), h = 300 + th, y = (H - h) / 2;
+        ui.fill(x, y, w, h, c.surfaceDeep.alpha(.94f), 22 * c.round); ui.line(x, y, w, h, c.accent.alpha(.45f), 22 * c.round, 1.6f);
+        ui.icon(icon::sys_cart, W / 2 - 40, y + 36, 80, c.accent2);
+        ui.fit(t(ended ? tr::gameEnded : tr::cannotPlay), W / 2, y + 136, w - 80, { c.strong, 32, c.heading }, Align::Center);
+        if (!why.empty()) ui.wrap(why, W / 2, y + 194, w - 120, s, Align::Center, 6);
+        if (!ended) ui.fit(library.home() + "/veyamux.log", W / 2, y + h - 62, w - 80, { Mono, 18, c.label }, Align::Center);
+        hints({ { "×", t(tr::back) } }, H - 62);
+        return;
+    }
+    if (playPicture) {
+        float w = H * playAspect, h = H;
+        if (w > W) { w = W; h = W / playAspect; }
+        const float x = (W - w) / 2, y = (H - h) / 2;
+        if (set.tv) ui.tube(x, y, w, h, float(playLines > 300 ? playLines / 2 : playLines), menu_ ? .35f : 1.f);
+        else ui.picture(PictureB, x, y, w, h, 0);
+        if (menu_ && !set.tv) ui.fill(0, 0, W, H, rgb(0, .62f));
+    } else ui.fit(t(tr::starting), W / 2, H / 2 - 20, 1200, { c.strong, 32, c.heading }, Align::Center);
+    const auto plate = [&](const std::string &text, float a) { const Ui::Style s{ c.strong, 24, c.text.alpha(a) }; const float w = ui.width(text, s) + 64; ui.fill((W - w) / 2, H - 120, w, 60, rgb(0x08070c, .8f * a), 30 * c.round); ui.text(text, W / 2, H - 106, s, Align::Center); };
+    if (menu_) {
+        const std::vector<int> items = menuItems(); const float w = 780, rowH = 74, h = float(items.size()) * rowH + 130, x = (W - w) / 2, y = (H - h) / 2 - 20;
+        ui.fill(x, y, w, h, c.surfaceDeep.alpha(.95f), 22 * c.round); ui.line(x, y, w, h, set.theme == Retro ? rgb(0) : c.accent.alpha(.5f), 22 * c.round, 1.8f);
+        std::string title; if (!systems_.empty() && size_t(file_) < systems_[size_t(system_)].games.size()) title = systems_[size_t(system_)].games[size_t(file_)].name;
+        ui.fit(title, W / 2, y + 26, w - 80, { c.strong, 28, c.heading }, Align::Center); ui.fit(retro.coreName(), W / 2, y + 66, w - 80, { c.body, 18, c.label }, Align::Center);
+        const struct { uint32_t icon; const Text *name; } looks[] = { { icon::play, &tr::resume }, { icon::save, &tr::saveHere }, { icon::back, &tr::loadSaved }, { icon::reset, &tr::restart }, { icon::sys_disc, &tr::nextDisc }, { icon::tv, &tr::screen }, { icon::sparkles, &tr::smooth }, { icon::close, &tr::leave } };
+        for (int i = 0; i < int(items.size()); ++i) {
+            const auto &l = looks[items[size_t(i)]]; const float ry = y + 108 + float(i) * rowH; const bool on = i == menuRow_;
+            if (on) { ui.fill(x + 16, ry + 4, w - 32, rowH - 8, c.accent.alpha(.22f), 13 * c.round); ui.line(x + 16, ry + 4, w - 32, rowH - 8, c.accent, 13 * c.round, 2.4f); }
+            const std::string value = items[size_t(i)] == MenuScreen ? t(set.tv ? tr::oldTv : tr::sharp) : items[size_t(i)] == MenuSmooth ? t(set.smooth ? tr::on : tr::off) : items[size_t(i)] == MenuDisc ? std::to_string(retro.disc() + 1) + " / " + std::to_string(retro.discs()) : "";
+            ui.icon(l.icon, x + 42, ry + 21, 32, on ? c.accent2 : c.label); ui.fit(t(*l.name), x + 96, ry + 21, value.empty() ? w - 140 : w - 400, { on ? c.strong : c.body, 24, c.text });
+            if (!value.empty()) ui.fit(value, x + w - 160, ry + 21, 250, { c.strong, 23, on ? c.heading : c.label }, Align::Center);
+        }
+        ui.fill(W / 2 - 330, H - 74, 660, 52, rgb(0x08070c, .8f), 26 * c.round);
+        hints({ { "×", t(tr::choose) }, { "○", t(tr::resume) } }, H - 62);
+        if (note_ > 0) { const Ui::Style s{ c.strong, 24, c.accent2 }; ui.text(noteText_, W / 2, y - 48, s, Align::Center); }
+    } else if (note_ > 0) plate(noteText_, std::min(1.f, note_ * 2));
+    else if (tip_ > 0 && playPicture) plate(t(tr::menuTip), std::min(1.f, tip_ * 2));
+}
+
 // ---- the frame generation demo
 
 void App::drawDemo() {
@@ -386,7 +622,7 @@ void App::drawSettings() {
 
 void App::draw() {
     ui.begin();
-    switch (page) { case Page::Start: drawStart(); break; case Page::GameList: drawGames(); break; case Page::Demo: drawDemo(); break; case Page::Settings: drawSettings(); break; }
+    switch (page) { case Page::Start: drawStart(); break; case Page::GameList: drawGames(); break; case Page::RetroList: drawRetro(); break; case Page::Play: drawPlay(); break; case Page::Demo: drawDemo(); break; case Page::Settings: drawSettings(); break; }
     if (leaving_ > 0) ui.fill(0, 0, W, H, rgb(0, std::clamp(leaving_ * .8f, 0.f, .6f)));
 }
 

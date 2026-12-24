@@ -68,6 +68,10 @@ const Ui::Glyph *Ui::find(Font font, uint32_t cp, Font *used) const {
     return it == faces_[font].glyphs.end() ? nullptr : &it->second;
 }
 
+void Ui::tube(float x, float y, float w, float h, float lines, float light) {
+    quads_.push_back({ { x, y, w, h }, { 0, 0, 1, 1 }, { light, light, light, 1 }, { 0, 0, 0, 0 }, { 0, lines, 0, float(Tube) } });
+}
+
 void Ui::icon(uint32_t id, float x, float y, float size, Color c) {
     const auto it = faces_[Icons].glyphs.find(id);
     if (it == faces_[Icons].glyphs.end()) return;

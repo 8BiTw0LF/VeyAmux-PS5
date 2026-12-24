@@ -66,6 +66,9 @@ if $platform_has_localeconv && [[ " ${radv_link_flags[*]} " != *" --defsym=local
     printf '{\n    local:\n        localeconv;\n};\n' > "$work/link/localeconv-local.map"
     radv_link_flags+=(--defsym=localeconv=ps5_localeconv --version-script "$work/link/localeconv-local.map")
 fi
+# The parts of libc++ the cores ask for (app/core/imports.inc) use these two, which no module gives a title. (VeyAmux)
+printf '{\n    local:\n        isatty;\n        pathconf;\n};\n' > "$work/link/veyamux-local.map"
+radv_link_flags+=(--defsym=isatty=ps5_isatty --defsym=pathconf=ps5_core_pathconf --version-script "$work/link/veyamux-local.map")
 # Mesa names every optional entry point through a weak reference. The newest LLD leaves the ones nothing defines out of the
 # import list; LLD 18 to 20 keep them, and the console's import table has no such thing. So the link is made twice: the
 # second time those names are bound to nothing (0), which is what their callers test for. (VeyAmux)

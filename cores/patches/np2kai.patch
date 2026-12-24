@@ -1,0 +1,15 @@
+diff --git a/sdl/Makefile.common b/sdl/Makefile.common
+index d667b73..c02a707 100644
+--- a/sdl/Makefile.common
++++ b/sdl/Makefile.common
+@@ -76,7 +76,9 @@ SOURCES_C :=	$(NP2_PATH)/calendar.c \
+ 	$(wildcard $(NP2_PATH)/lio/*.c) \
+ 	$(wildcard $(NP2_PATH)/mem/*.c) \
+ 	$(wildcard $(NP2_PATH)/sdl/*.c) \
+-	$(NP2_PATH)/sound/adpcmc.c \
++	$(NP2_PATH)/sound/adpcmc.c \
++	$(NP2_PATH)/sound/ymzadpcmc.c \
++	$(NP2_PATH)/sound/ymzadpcmg.c \
+ 	$(NP2_PATH)/sound/adpcmg.c \
+ 	$(NP2_PATH)/sound/beepc.c \
+ 	$(NP2_PATH)/sound/beepg.c \

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# The compiler for a libretro core on the PS5: takes the command line a core's Makefile writes for Linux (platform=unix) and
+# makes the shared file VeyAmux loads. `c++` is the same for C++. Needs PS5_CORE_SDK (the payload SDK) and PS5_CORE_WORK (a
+# folder for the runtime object); cores/build.sh sets both.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)
+driver=prospero-clang; [[ ${0##*/} == c++ ]] && driver=prospero-clang++
+link=false; out=()
+for a in "$@"; do
+    case $a in
+        -shared) link=true; out+=("$a") ;;
+        # what the console has no use for, or has in its own libraries
+        -lm | -lrt | -lpthread | -ldl | -lutil | -lGL | -lc | -lstdc++ | -lgcc* | -pthread | -static-libgcc | -static-libstdc++ | -march=* | -mtune=* | -s | -ggdb | -g) ;;
+        -Wl,*no-undefined* | -Wl,-z,defs | -Wl,--gc-sections | -Wl,-s | -Wl,--as-needed) ;;
+        -D_POSIX_C_SOURCE* | -D_XOPEN_SOURCE* | -ansi) ;;      # (they hide the console's own types from its headers)
+        -DHAVE_CDROM* | -flto* | -fuse-linker-plugin | -fwhole-program | -fipa-*) ;;
+        *) out+=("$a") ;;
+    esac
+done
+if $link; then
+    out+=(-nostdlib -nodefaultlibs -Wl,-z,undefs -Wl,--build-id=sha1 -Wl,-T,"$here/core.ld" "$PS5_CORE_WORK/core_runtime.o" -lkernel_web -lSceLibcInternal -lScePosixForWebKit)
+fi
+# The console's headers hide its own types when a source file asks for plain POSIX, and then do not compile themselves: they
+# are asked first.
+asm=false; for a in "$@"; do [[ $a == *.S || $a == *.s ]] && asm=true; done
+$asm || out=(-include sys/cdefs.h "${out[@]}")
+exec "$PS5_CORE_SDK/bin/$driver" -fPIC -fno-omit-frame-pointer -mno-sse4a -fno-stack-protector -Wno-everything -idirafter "$here/include" "${out[@]}" -fno-stack-protector

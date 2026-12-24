@@ -1,16 +1,20 @@
 <p align="center"><img src="ps5/sce_sys/icon0.png" width="160" alt="VeyAmux for PS5"></p>
 <h1 align="center">VeyAmux for PS5</h1>
 
-VeyAmux as a homebrew title for the PlayStation 5: a launcher for the games on the console, and VeyAmux's frame generation.
+VeyAmux as a homebrew title for the PlayStation 5: a launcher for the games on the console, your own retro games, and
+VeyAmux's frame generation.
 It is the console's side of [VeyAmux for Linux](https://github.com/8BiTw0LF/VeyAmux). For the base PS5 and the PS5 Pro.
 
-> **Status: 0.2, not yet run on a console.** The title is built for the PS5, and all its pages, the music, the helper and the
-> frame generation run on a PC with the same code. What a console says to it is the next step ([the plan](docs/PLAN.md), in Danish).
+> **Status: 0.3, not yet run on a console.** The title is built for the PS5, and all its pages, the music, the helper, the frame
+> generation and the PS5's own core files run on a PC with the same code. What a console says to it is the next step ([the plan](docs/PLAN.md), in Danish).
 
 <p align="center"><img src="docs/images/themes.jpg" width="860" alt="The start page in its four themes: Vice, a rainy neon street; Code, falling katakana; Inferno, a hall with a river of lava; Retro, a beige console with cartridges"></p>
 
 ## What it does
 - **Games:** the games installed on the console, with their pictures. Pick one, and it starts.
+- **Retro games:** 47 libretro cores for 45 systems, from the NES to the Saturn, with save states, going on where you left a game,
+  the picture of an old TV, four controllers, and 60 → 120 fps with frame generation. Two games need no files at all: Mr. Boom and
+  2048. **[Add your own games, BIOS files and cores](docs/CORES.md).** No games or BIOS files are included.
 - **Try frame generation:** a drive through a neon street at 30, 40 or 60 fps, with [MihawkGen](https://github.com/mihawk-99/PS5_MihawkGen)
   making the frames in between, up to 120 fps. Compare side by side, or in slow motion, and see what a frame costs.
 - **Four themes** with moving backgrounds, each with its own style of the music, and **eight languages**.
@@ -18,6 +22,8 @@ It is the console's side of [VeyAmux for Linux](https://github.com/8BiTw0LF/VeyA
 <p align="center"><img src="docs/images/demo.jpg" width="860" alt="The frame generation demo: 40 fps on the left, 120 fps with VeyAmux on the right"></p>
 
 Frame generation in the console's own games is planned, not there yet.
+
+<p align="center"><img src="docs/images/retro.jpg" width="860" alt="Retro games: the systems on the left, a system's games on the right"></p>
 
 ## What it needs
 A PS5 that already runs homebrew: kstuff, an ELF loader on port 9021, and ShadowMountPlus (or another way to show titles from
@@ -35,15 +41,19 @@ up PS5_Vulkan, PS5_Mesa and PS5_PayloadSDK):
 ```sh
 ps5/tools/build.sh                                       # the title: dist/PPSA99271
 PS5_PAYLOAD_SDK=<ps5-payload-dev/sdk> helper/build.sh    # the helper: dist/veyamuxd.elf
-tools/package.sh                                         # both in one ZIP
+cores/build.sh all                                       # the libretro cores: cores/out
+tools/package.sh                                         # everything in one ZIP
 tools/host.sh build && tools/host.sh shot page.png 30    # the same pages on this PC, without a console
 tests/run.sh                                             # the music, the helper and what it refuses
+tests/cores.sh                                           # the PS5's cores, run on this PC through VeyAmux's own loader
 ```
 
 | Folder | |
 |---|---|
 | `examples/veyamux/` | the program: Vulkan, the pad, the backgrounds, the demo |
 | `app/` | the pages, drawing, music, the games list, texts. Nothing of the console in it |
+| `app/core/` | loading a core inside the title, and the functions it may use |
+| `cores/` | which cores, at which revisions, and the compiler for them |
 | `helper/` | `veyamuxd`, the payload that lists and starts games, and what the two say to each other |
 | `framegen/` | MihawkGen |
 | `shaders/glsl/veyamux/` | the backgrounds (from VeyAmux for Linux), the interface, the demo's street |
@@ -51,7 +61,7 @@ tests/run.sh                                             # the music, the helper
 
 ## Licence and thanks
 VeyAmux is **GPL-3.0-or-later** (`LICENSE`); the foundation is MIT (`LICENSE-foundation.md`). The tune "Nexus 3" is by 8BiTw0LF.
-Built on the work of **Mihawk** (PS5 Vulkan Template, PS5_Vulkan, PS5_Mesa, MihawkGen), **Sascha Willems** (Vulkan examples), the
+Built on the work of **Mihawk** (PS5 Vulkan Template, PS5_Vulkan, PS5_Mesa, MihawkGen, and the core loader from PS5_RetroArch), the **libretro** project and every core's authors, **Sascha Willems** (Vulkan examples), the
 **Mesa** developers (RADV), **John Törnblom** and ps5-payload-dev (the payload SDK) and **Sean Barrett** (stb). Fonts: Inter,
 Cinzel, Press Start 2P (OFL 1.1), DejaVu Sans Mono. Every asset and its licence: `ps5/ASSETS.md`.
 

@@ -47,6 +47,14 @@ class VulkanExample : public VulkanExampleBase {
     int demoMade_ = -1;
     double demoRate_ = 60;
     VkQueryPool timer_ = VK_NULL_HANDLE;
+    // a retro game: its newest picture as the core made it, and the last three enlarged by a whole number
+    RetroPlayer::Frame game_;
+    Picture small_, large_[3], between_;
+    std::array<vks::Buffer, maxConcurrentFrames> gameStaging_;
+    fg_context *gameGen_ = nullptr;
+    bool gameGenTried_ = false;
+    int64_t gameCount_ = 0;
+    uint32_t enlarged_ = 1;
     std::array<bool, maxConcurrentFrames> timed_{};
 
 public:
@@ -61,6 +69,10 @@ public:
     ~VulkanExample() override {
         if (sound_) audio_stop();
         if (!device) return;
+        app_.retro.close();
+        fg_context_destroy(gameGen_);
+        for (Picture *p : { &small_, &large_[0], &large_[1], &large_[2], &between_ }) gpu_.destroy(*p);
+        for (vks::Buffer &b : gameStaging_) b.destroy();
         fg_context_destroy(gen_);
         vkDestroyQueryPool(device, timer_, nullptr);
         for (Picture *p : { &atlas_, &logos_, &covers_, &back_, &dark_, &real_[0], &real_[1], &real_[2], &made_ }) gpu_.destroy(*p);
@@ -98,11 +110,25 @@ public:
         app_.games.helper = PS5_APP_ROOT "/veyamuxd.elf";
         app_.test = ps5.frameBudget > 0;
         app_.load();
+        app_.library.titleRoot = PS5_APP_ROOT;
+#if defined(PS5_HOST_REFERENCE)
+        app_.library.roots = { PS5_APP_ROOT "/data/veyamux", PS5_APP_ROOT "/usb0/veyamux" };
+        logTo(Library::pickHome(PS5_APP_ROOT, PS5_APP_ROOT "/data/veyamux") + "/veyamux.log");
+#else
+        logTo(Library::pickHome("/app0") + "/veyamux.log");
+#endif
+        logLine("VeyAmux %s", VEYAMUX_VERSION);
+        app_.retro.rumble = [](float strong, float weak) { pad_vibrate(strong, weak); };
 #if defined(PS5_HOST_REFERENCE)
         if (std::getenv("VEYAMUX_HZ")) demoRate_ = std::atoi(std::getenv("VEYAMUX_HZ"));
 #endif
         const std::string m[Music::kStyles] = { a + "nexus3.ogg", a + "nexus3-code.ogg", a + "nexus3-inferno.ogg", a + "nexus3-retro.ogg" };
-        if (!app_.test && music_.load(m)) { applySettings(); sound_ = audio_start([](int16_t *f, int n, void *u) { static_cast<Music *>(u)->fill(f, n); }, &music_); }
+        if (!app_.test && music_.load(m)) { applySettings(); sound_ = audio_start([](int16_t *f, int n, void *u) {
+            auto *self = static_cast<VulkanExample *>(u);
+            self->music_.fill(f, n);
+            static int16_t game[2 * 1024]; if (n > 1024) return;
+            self->app_.retro.audio(game, n);
+            for (int i = 0; i < 2 * n; ++i) f[i] = int16_t(std::clamp(int(f[i]) + int(game[i]), -32768, 32767)); }, this); }
         applySettings();
         prepared = true;
     }
@@ -125,7 +151,7 @@ public:
 
 private:
     void applySettings() {
-        music_.setStyle(app_.set.theme); music_.setPlaying(app_.set.music && app_.page != Page::Demo); music_.setVolume(0.04f + 0.056f * float(app_.set.volume));
+        music_.setStyle(app_.set.theme); music_.setPlaying(app_.set.music && app_.page != Page::Demo && app_.page != Page::Play); music_.setVolume(0.04f + 0.056f * float(app_.set.volume));
         const Theme &t = kThemes[app_.set.theme];
         pad_light_bar(t.light[0], t.light[1], t.light[2]);
     }
@@ -135,7 +161,7 @@ private:
         uint32_t held = p.held, pressed = p.pressed;
         if (app_.test) {                                // test-run.txt: "press veyamux <frame> <button>"
             static const std::pair<const char *, uint32_t> names[] = { { "left", PAD_LEFT }, { "right", PAD_RIGHT }, { "up", PAD_UP }, { "down", PAD_DOWN }, { "cross", PAD_CROSS }, { "circle", PAD_CIRCLE },
-                { "square", PAD_SQUARE }, { "triangle", PAD_TRIANGLE }, { "options", PAD_OPTIONS }, { "l1", PAD_L1 }, { "r1", PAD_R1 } };
+                { "square", PAD_SQUARE }, { "triangle", PAD_TRIANGLE }, { "options", PAD_OPTIONS }, { "l1", PAD_L1 }, { "r1", PAD_R1 }, { "touch", PAD_TOUCH_PAD }, { "menu", PAD_L3 | PAD_R3 } };
             held = pressed = 0;
             for (const Ps5Press &s : ps5Presses) if (s.frame == ps5.framesDrawn) for (const auto &n : names) if (s.action == n.first) pressed |= n.second;
         } else {                                        // the stick steers too
@@ -144,7 +170,27 @@ private:
             if (p.left_y < -0.6f) held |= PAD_UP;
             if (p.left_y > 0.6f) held |= PAD_DOWN;
         }
+        if (app_.page == Page::Play) { play(app_.test ? pressed : held); return; }
         app_.input(held, pressed);
+    }
+
+    // the controllers for a retro game, in libretro's order (B Y Select Start up down left right A X L R L2 R2 L3 R3)
+    static RetroPad retroPad(const struct pad &p) {
+        static const uint32_t order[16] = { PAD_CROSS, PAD_SQUARE, 0, PAD_OPTIONS, PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_CIRCLE, PAD_TRIANGLE, PAD_L1, PAD_R1, 0, 0, PAD_L3, PAD_R3 };
+        RetroPad r; r.lx = p.left_x; r.ly = p.left_y; r.rx = p.right_x; r.ry = p.right_y;
+        for (int i = 0; i < 16; ++i) if (order[i] && (p.held & order[i])) r.buttons |= 1u << i;
+        if (p.l2 > 0.3f) r.buttons |= 1u << 12;
+        if (p.r2 > 0.3f) r.buttons |= 1u << 13;
+        return r;
+    }
+    void play(uint32_t held) {
+        RetroPad pads[4];
+        struct pad first = ps5_pad();
+        if (app_.test) first.held = held;
+        pads[0] = retroPad(first);
+        for (int i = 1; i < 4; ++i) { struct pad p{}; if (pad_player(i, &p)) pads[i] = retroPad(p); }
+        app_.play(pads, 4, app_.menuOpen() ? held : first.held, std::min(frameTimer, 0.1f));
+        app_.retro.refresh(demoRate_);
     }
 
     // the display's rate from the frames that came through: 60 or 120, taken over when it has held for a second
@@ -332,12 +378,83 @@ private:
         write(uiSet_[currentBuffer], 5, *plain, smooth_); write(uiSet_[currentBuffer], 6, *shown, smooth_);
     }
 
+    // ---- a retro game's picture. A 60 fps game on a 120 Hz screen gets a generated picture before every real one
+    void closeGamePictures() {
+        if (!small_.image) return;
+        vkDeviceWaitIdle(device);
+        fg_context_destroy(gameGen_); gameGen_ = nullptr; gameGenTried_ = false;
+        for (Picture *p : { &small_, &large_[0], &large_[1], &large_[2], &between_ }) gpu_.destroy(*p);
+    }
+    bool openGamePictures(uint32_t w, uint32_t h) {
+        if (small_.image && small_.width == w && small_.height == h) return true;
+        closeGamePictures();
+        enlarged_ = std::clamp(1100u / std::max(h, 1u), 1u, 8u); while (enlarged_ > 1 && w * enlarged_ > 4096) --enlarged_;
+        const VkImageUsageFlags use = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        bool ok = gpu_.make(small_, w, h, VK_FORMAT_R8G8B8A8_UNORM, use | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+        for (Picture &p : large_) ok = ok && gpu_.make(p, w * enlarged_, h * enlarged_, VK_FORMAT_R8G8B8A8_UNORM, use);
+        ok = ok && gpu_.make(between_, w * enlarged_, h * enlarged_, VK_FORMAT_R8G8B8A8_UNORM, use | VK_IMAGE_USAGE_STORAGE_BIT);
+        gameCount_ = 0;
+        if (!ok) closeGamePictures();
+        return ok;
+    }
+    bool gameGenerator() {
+        if (gameGenTried_) return gameGen_ != nullptr;
+        gameGenTried_ = true;
+        fg_create_info ci{}; ci.device = device; ci.physical_device = physicalDevice; ci.width = large_[0].width; ci.height = large_[0].height; ci.slots = maxConcurrentFrames; ci.output_format = VK_FORMAT_R8G8B8A8_UNORM;
+        if (enlarged_ > 1) { ci.source_width = small_.width; ci.source_height = small_.height; }
+        char error[256] = "";
+        std::ifstream f(getAssetPath() + "network.fgw", std::ios::binary);
+        const std::vector<char> net{ std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>() };
+        if (net.empty() || fg_context_create(&ci, &gameGen_, error, sizeof(error)) != VK_SUCCESS || fg_context_load_network(gameGen_, net.data(), net.size(), error, sizeof(error)) != VK_SUCCESS) {
+            logLine("frame generation for the game: %s", net.empty() ? "network.fgw is missing" : error);
+            fg_context_destroy(gameGen_); gameGen_ = nullptr;
+        }
+        return gameGen_ != nullptr;
+    }
+    void gamePicture(VkCommandBuffer cmd) {
+        const RetroPlayer::State state = app_.retro.state();
+        if (state != RetroPlayer::State::Running) { app_.playPicture = false; if (state != RetroPlayer::State::Failed) game_.number = 0; return; }
+        const bool fresh = app_.retro.take(game_, !app_.menuOpen());
+        if (fresh && game_.w > 0 && openGamePictures(uint32_t(game_.w), uint32_t(game_.h))) {
+            vks::Buffer &staging = gameStaging_[currentBuffer];
+            if (staging.size < game_.rgba.size()) {
+                staging.destroy(); staging = {};
+                VK_CHECK_RESULT(vulkanDevice->createBuffer(VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &staging, game_.rgba.size()));
+                VK_CHECK_RESULT(staging.map());
+            }
+            std::memcpy(staging.mapped, game_.rgba.data(), game_.rgba.size());
+            Gpu::to(cmd, small_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, true);
+            VkBufferImageCopy r{}; r.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }; r.imageExtent = { small_.width, small_.height, 1 };
+            vkCmdCopyBufferToImage(cmd, staging.buffer, small_.image, small_.layout, 1, &r);
+            Gpu::to(cmd, small_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+            Picture &to = large_[++gameCount_ % 3];
+            Gpu::to(cmd, to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, true);
+            VkImageBlit b{}; b.srcSubresource = b.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+            b.srcOffsets[1] = { int32_t(small_.width), int32_t(small_.height), 1 }; b.dstOffsets[1] = { int32_t(to.width), int32_t(to.height), 1 };
+            vkCmdBlitImage(cmd, small_.image, small_.layout, to.image, to.layout, 1, &b, VK_FILTER_NEAREST);
+            Gpu::to(cmd, to, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            app_.playAspect = game_.aspect; app_.playLines = game_.h; app_.playPicture = true;
+        }
+        if (!app_.playPicture || gameCount_ < 1) return;
+        Picture *shown = &large_[gameCount_ % 3];
+        // the refresh a new picture arrives at shows the one half way to it, the next refresh the picture itself
+        if (fresh && app_.set.smooth && gameCount_ > 1 && !app_.menuOpen() && demoRate_ > 1.9 * app_.retro.fps() && gameGenerator()) {
+            Gpu::to(cmd, between_, VK_IMAGE_LAYOUT_GENERAL, true);
+            fg_frame_pair pair{}; pair.prev_color = large_[(gameCount_ - 1) % 3].view; pair.next_color = shown->view; pair.t = 0.5f; pair.crisp = enlarged_ > 1;
+            fg_record_generate(gameGen_, cmd, currentBuffer, FG_METHOD_NEURAL, &pair, between_.view);
+            Gpu::to(cmd, between_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            shown = &between_;
+        }
+        write(uiSet_[currentBuffer], 6, *shown, smooth_);
+    }
+
     void record() {
         VkCommandBuffer cmd = drawCmdBuffers[currentBuffer];
         const VkCommandBufferBeginInfo begin = vks::initializers::commandBufferBeginInfo();
         VK_CHECK_RESULT(vkBeginCommandBuffer(cmd, &begin));
         updateCovers(cmd);
         if (app_.page == Page::Demo) demo(cmd);
+        else if (app_.page == Page::Play && app_.retro.state() != RetroPlayer::State::Failed) gamePicture(cmd);
         else if (app_.set.moving || app_.backdropStale) { scene(cmd, uint32_t(app_.set.theme), back_, app_.time); app_.backdropStale = false; }
         app_.draw();
         const std::vector<Quad> &list = app_.ui.quads();

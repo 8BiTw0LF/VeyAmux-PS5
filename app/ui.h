@@ -14,7 +14,7 @@ constexpr Color rgb(uint32_t v, float a = 1.f) { return { float(v >> 16 & 255) /
 Color mix(Color a, Color b, float t);
 
 struct Quad { float rect[4], uv[4], c0[4], c1[4], p[4]; };   // ui.glsl
-enum Kind { TextKind, FillDown, FillRight, Line, Glow, Cover, Logo, Backdrop, PictureA, PictureB };
+enum Kind { TextKind, FillDown, FillRight, Line, Glow, Cover, Logo, Backdrop, PictureA, PictureB, Tube };
 enum Font { Body, Bold, Mono, MonoBold, Capitals, Pixel, Icons, FontCount };
 enum class Align { Left, Center, Right };
 
@@ -29,6 +29,7 @@ public:
     void line(float x, float y, float w, float h, Color c, float radius, float width) { shape(Line, x, y, w, h, c, c, radius, width); }
     void glow(float x, float y, float w, float h, Color c, float radius, float soft, float width = 3) { shape(Glow, x, y, w, h, c, c, radius, width, soft); }
     void picture(Kind kind, float x, float y, float w, float h, float layer, Color tint = {}, float radius = 0, const float *uv = nullptr);
+    void tube(float x, float y, float w, float h, float lines, float light);   // picture B on an old television
     void icon(uint32_t id, float x, float y, float size, Color c);
 
     struct Style { Font font = Body; float size = 24; Color color; Color outline{ 0, 0, 0, 0 }; float outlineWidth = 0; bool caps = false; };

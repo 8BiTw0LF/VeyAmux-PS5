@@ -129,12 +129,19 @@ void Games::run() {
             state_ = ok ? State::Ready : State::NoHelper;
             if (ok) games_ = std::move(games);
         } else if (job.kind == 1) {
-            if (!ask("ICON " + job.id, head, &body) || head.compare(0, 3, "OK ") != 0 || body.empty()) continue;
+            if (job.id.compare(0, 5, "file:") == 0) {  // (a picture people put beside their own game)
+                std::ifstream f(job.id.substr(5), std::ios::binary);
+                body.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+                if (body.empty() || body.size() > VEYD_MAX_BODY) continue;
+            } else if (!ask("ICON " + job.id, head, &body) || head.compare(0, 3, "OK ") != 0 || body.empty()) continue;
             int w = 0, h = 0, n = 0;
             uint8_t *px = stbi_load_from_memory(body.data(), int(body.size()), &w, &h, &n, 4);
             if (!px || w < 1 || h < 1) { stbi_image_free(px); continue; }
             Picture p{ job.id, kPicture, std::vector<uint8_t>(size_t(kPicture) * kPicture * 4) };
-            for (int y = 0; y < kPicture; ++y) for (int x = 0; x < kPicture; ++x) std::memcpy(&p.rgba[size_t(y * kPicture + x) * 4], px + (size_t(y * h / kPicture) * size_t(w) + size_t(x * w / kPicture)) * 4, 4);
+            // (a game's own picture is square and fills it; the ones people add keep their shape)
+            const bool own = job.id.compare(0, 5, "file:") == 0;
+            const int pw = own && w < h ? std::max(1, kPicture * w / h) : kPicture, ph = own && h < w ? std::max(1, kPicture * h / w) : kPicture, px0 = (kPicture - pw) / 2, py0 = own ? 0 : (kPicture - ph) / 2;
+            for (int y = 0; y < ph; ++y) for (int x = 0; x < pw; ++x) std::memcpy(&p.rgba[size_t((y + py0) * kPicture + x + px0) * 4], px + (size_t(y * h / ph) * size_t(w) + size_t(x * w / pw)) * 4, 4);
             stbi_image_free(px);
             std::lock_guard l(m_);
             pictures_.push_back(std::move(p));

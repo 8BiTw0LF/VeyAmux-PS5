@@ -9,7 +9,7 @@ if [[ ${1:-} == build ]]; then
     ninja -C "$build" ps5-samples-host
     exit
 fi
-app="$build/app"; mkdir -p "$app"; ln -sfn "$root/title/assets" "$app/assets"; ln -sfn "$root/shaders" "$app/shaders"
+app="$build/app"; mkdir -p "$app"; ln -sfn "$root/title/assets" "$app/assets"; ln -sfn "$root/shaders" "$app/shaders"; ln -sfn "$root/cores/system" "$app/system"
 printf 'frames %s\nscreenshot\nsamples veyamux\n%s\n' "$3" "${4:-}" > "$app/test-run.txt"; rm -f "$app/screenshots/veyamux.ppm"
 "$build/ps5-samples-host" > "$build/run.log" 2>&1 || { tail -5 "$build/run.log"; exit 1; }
 grep -E "missing|frame generation|rror" "$build/run.log" || true
