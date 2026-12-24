@@ -10,9 +10,10 @@
 #include <sys/stat.h>
 
 #include "../ps5/src/platform.h"
+#include "pacing.h"
 #include "ui_icons.h"
 
-#define VEYAMUX_VERSION "0.1"
+#define VEYAMUX_VERSION "0.2"
 
 namespace vey {
 
@@ -22,8 +23,9 @@ constexpr float W = 1920, H = 1080;
 constexpr uint32_t kDirections = PAD_LEFT | PAD_RIGHT | PAD_UP | PAD_DOWN;
 struct Entry { uint32_t icon; const Text *title, *sub; };
 const Entry kEntries[3] = { { icon::gamepad, &tr::games, &tr::gamesSub }, { icon::sparkles, &tr::gen, &tr::genSub }, { icon::system, &tr::settings, &tr::settingsSub } };
-struct Preset { const char *name; bool sixty; int factor; };
-const Preset kPresets[3] = { { "30 → 60 fps", false, 2 }, { "30 → 120 fps", false, 4 }, { "60 → 120 fps", true, 2 } };
+struct Preset { const char *name; int rate, wanted; };
+constexpr int kPresetCount = 4;
+const Preset kPresets[kPresetCount] = { { "30 → 60 fps", 30, 60 }, { "30 → 120 fps", 30, 120 }, { "40 → 120 fps", 40, 120 }, { "60 → 120 fps", 60, 120 } };
 constexpr int kColumns = 6;
 }
 
@@ -55,7 +57,7 @@ void App::go(Page p) {
     page = p; changed = true; glowTime_ = 0;
 }
 void App::startDemo(int preset) {
-    demo.sixty = kPresets[preset].sixty; demo.factor = kPresets[preset].factor; demo.compare = true; demo.slow = false; demo.restart = true; demo.ms = 0; option_ = 0;
+    demo.rate = kPresets[preset].rate; demo.wanted = kPresets[preset].wanted; demo.compare = true; demo.slow = false; demo.restart = true; demo.ms = 0; option_ = 0;
     go(Page::Demo);
 }
 void App::theme(int step) { set.theme = (set.theme + step + ThemeCount) % ThemeCount; fade_ = 1; backdropStale = true; changed = true; save(); }
@@ -81,8 +83,8 @@ void App::press(uint32_t b) {
         if (row_ == 0 && terminal) {
             if (dy) { col_ += dy; if (col_ > 2) { row_ = 1; col_ = 0; } col_ = std::max(col_, 0); }
         } else if (dy > 0 && row_ == 0) row_ = 1;
-        else if (dy < 0 && row_ == 1) { row_ = 0; if (terminal) col_ = 2; }
-        if (dx && !(row_ == 0 && terminal)) col_ = std::clamp(col_ + dx, 0, 2);
+        else if (dy < 0 && row_ == 1) { row_ = 0; col_ = terminal ? 2 : std::min(col_, 2); }
+        if (dx && !(row_ == 0 && terminal)) col_ = std::clamp(col_ + dx, 0, row_ == 1 ? kPresetCount - 1 : 2);
         if (b == PAD_CROSS) { if (row_ == 1) startDemo(col_); else if (col_ == 0) go(Page::GameList); else if (col_ == 1) startDemo(1); else go(Page::Settings); }
         break; }
     case Page::GameList: {
@@ -100,8 +102,8 @@ void App::press(uint32_t b) {
         option_ = std::clamp(option_ + dx, 0, 3);
         const int step = b == PAD_CROSS || dy < 0 ? 1 : dy > 0 ? -1 : 0;
         if (!step) break;
-        if (option_ == 0) { demo.sixty = !demo.sixty; demo.restart = true; }
-        else if (option_ == 1) { const int most = std::max(1, int(refresh) / demo.rate()); demo.factor = (std::min(demo.factor, most) - 1 + step + most) % most + 1; }
+        if (option_ == 0) { static const int rates[3] = { 30, 40, 60 }; const int now = int(std::find(rates, rates + 3, demo.rate) - rates); demo.rate = rates[(now + step + 3) % 3]; demo.restart = true; }
+        else if (option_ == 1) { const std::vector<int> out = outputRates(demo.rate, int(refresh)); const int n = int(out.size()), now = int(std::find(out.begin(), out.end(), outputRate(demo.wanted, demo.rate, int(refresh))) - out.begin()); demo.wanted = out[size_t((now + step + n) % n)]; }
         else if (option_ == 2) demo.compare = !demo.compare;
         else { demo.slow = !demo.slow; demo.restart = true; }
         break; }
@@ -266,7 +268,7 @@ void App::drawStart() {
     if (set.theme != Retro) ui.icon(icon::waves, W / 2 - tw / 2 - 40, y - 1, 28, c.text);
     ui.text(t(tr::tryTitle), W / 2, y, try1, Align::Center); y += 40;
     ui.wrap(t(tr::trySub), W / 2, y, 960, try2, Align::Center); y += tryH + 22;
-    for (int i = 0; i < 3; ++i) primary(W / 2 - 330 + float(i) * 226, y, 208, 50, kPresets[i].name, row_ == 1 && col_ == i);
+    for (int i = 0; i < kPresetCount; ++i) primary(W / 2 - 443 + float(i) * 226, y, 208, 50, kPresets[i].name, row_ == 1 && col_ == i);
 
     // the dock: the themes, and what the pad does
     const float dw = 1010, dh = 112, dx = (W - dw) / 2, dy = H - dh - 18;
@@ -341,11 +343,12 @@ void App::drawDemo() {
     if (demo.compare) {
         const float half[4] = { 0, 0, .5f, 1 };
         ui.picture(PictureA, 0, 0, W / 2, H, 0, {}, 0, half); ui.fill(W / 2 - 1.5f, 0, 3, H, white.alpha(.85f));
-        tag(48, t(tr::without), std::to_string(demo.rate()) + " fps", false, Align::Left);
+        tag(48, t(tr::without), std::to_string(demo.rate) + " fps", false, Align::Left);
     }
     tag(W - 48, t(tr::with), std::to_string(demo.shown) + " fps", true, Align::Right);
     // the controls
-    const struct { const Text *name; std::string value; } o[4] = { { &tr::gameRate, std::to_string(demo.rate()) + " fps" }, { &tr::factor, std::to_string(demo.shown / demo.rate()) + "×" },
+    const std::string factor = std::to_string(demo.shown / demo.rate) + (demo.shown % demo.rate ? ".5×" : "×");   // (40 fps on 60 Hz)
+    const struct { const Text *name; std::string value; } o[4] = { { &tr::gameRate, std::to_string(demo.rate) + " fps" }, { &tr::factor, factor },
         { &tr::split, t(demo.compare ? tr::on : tr::off) }, { &tr::slow, t(demo.slow ? tr::on : tr::off) } };
     const float w = 268, gap = 16, x0 = (W - 4 * w - 3 * gap) / 2, y = H - 178;
     ui.fill(x0 - 24, y - 20, 4 * w + 3 * gap + 48, 184, glass, 22 * c.round);

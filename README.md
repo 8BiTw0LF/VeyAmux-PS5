@@ -4,18 +4,18 @@
 VeyAmux as a homebrew title for the PlayStation 5: a launcher for the games on the console, and VeyAmux's frame generation.
 It is the console's side of [VeyAmux for Linux](https://github.com/8BiTw0LF/VeyAmux). For the base PS5 and the PS5 Pro.
 
-> **Status: 0.1, not yet run on a console.** The title is built for the PS5, and all its pages, the music, the helper and the
+> **Status: 0.2, not yet run on a console.** The title is built for the PS5, and all its pages, the music, the helper and the
 > frame generation run on a PC with the same code. What a console says to it is the next step ([the plan](docs/PLAN.md), in Danish).
 
 <p align="center"><img src="docs/images/themes.jpg" width="860" alt="The start page in its four themes: Vice, a rainy neon street; Code, falling katakana; Inferno, a hall with a river of lava; Retro, a beige console with cartridges"></p>
 
 ## What it does
 - **Games:** the games installed on the console, with their pictures. Pick one, and it starts.
-- **Try frame generation:** a drive through a neon street at 30 or 60 fps, with [MihawkGen](https://github.com/mihawk-99/PS5_MihawkGen)
+- **Try frame generation:** a drive through a neon street at 30, 40 or 60 fps, with [MihawkGen](https://github.com/mihawk-99/PS5_MihawkGen)
   making the frames in between, up to 120 fps. Compare side by side, or in slow motion, and see what a frame costs.
 - **Four themes** with moving backgrounds, each with its own style of the music, and **eight languages**.
 
-<p align="center"><img src="docs/images/demo.jpg" width="860" alt="The frame generation demo: 30 fps on the left, 60 fps with VeyAmux on the right"></p>
+<p align="center"><img src="docs/images/demo.jpg" width="860" alt="The frame generation demo: 40 fps on the left, 120 fps with VeyAmux on the right"></p>
 
 Frame generation in the console's own games is planned, not there yet.
 

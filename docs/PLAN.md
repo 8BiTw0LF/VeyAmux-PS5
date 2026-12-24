@@ -1,15 +1,16 @@
 # VeyAmux PS5: plan og viden
 
-Status 23. december 2026: 0.1 er bygget til PS5, men har ikke kørt på en konsol endnu.
+Status 24. december 2026: 0.2 er bygget til PS5, men har ikke kørt på en konsol endnu.
 
 ## Trin
 1. **Programmet starter på konsollen** (Pro og almindelig): billede i 4K, 60/120 Hz, controller, musik, temaer. *Klar til test.*
-2. **Demoen:** MihawkGen i 4K. Mål tiden pr. billede på begge modeller (tallet står øverst til højre). *Klar til test.*
+2. **Demoen:** MihawkGen i 4K, 30, 40 og 60 fps. Mål tiden pr. billede på begge modeller (tallet står øverst til højre). *Klar til test.*
 3. **Spil:** hjælperen finder spillene, og det valgte starter. *Klar til test; stierne til navne og billeder er ikke bekræftet på en konsol.*
 4. **Kun kigge:** hjælperen måler et rigtigt spils billedskift (hvor ofte, hvilke buffere, hvilket format) uden at ændre noget.
 5. **Et ekstra billede i ét spil,** offline: først en ren kopi af det forrige billede for at få takten på plads, så MihawkGen.
 6. **Flere spil,** en profil pr. spil, og valget i VeyAmux' launcher.
-7. Senere: Retro TV, opskalering, medier, Moonlight.
+7. **Emulatorer** (se nedenfor).
+8. Senere: Retro TV, opskalering, medier, Moonlight.
 
 ## Hvorfor ikke et gennemsigtigt vindue
 Et vindue ovenpå kan hverken læse spillets billeder eller bestemme, hvornår de vises. Frame generation skal ind, hvor spillet
@@ -32,6 +33,12 @@ afleverer sit billede.
 ## Firmware
 - Titlen kalder ikke kernen. Hjælperen bygges med ps5-payload-dev/sdk fra 23. december 2026 (dfcd88c), det første med 14.40/14.42.
 - Bygges hjælperen med et ældre SDK, stopper den straks på 14.42.
+
+## Emulatorer (libretro)
+- Ikke med endnu. VeyAmux til Linux har libretro-delen, men kerner til Linux kan ikke køre på PS5: hver kerne skal bygges til den.
+- PS5_RetroArch (Mihawk) viser, at det kan lade sig gøre, med 33 kerner. Nogle tegner med Vulkan, resten på processoren.
+- Første skridt: libretro-delen fra VeyAmux til Linux og en enkel kerne (fx NES) gennem VeyAmux' billede, lyd og controller.
+- Kerner med ikke-kommerciel licens (fx Snes9x, Genesis Plus GX, FBNeo) må ikke følge med. BIOS og spil følger aldrig med.
 
 ## Faste regler
 - Intet arbejde med selve jailbreaket, ingen spilkopier, ingen firmware eller nøgler i projektet.

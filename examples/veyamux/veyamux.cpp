@@ -98,6 +98,9 @@ public:
         app_.games.helper = PS5_APP_ROOT "/veyamuxd.elf";
         app_.test = ps5.frameBudget > 0;
         app_.load();
+#if defined(PS5_HOST_REFERENCE)
+        if (std::getenv("VEYAMUX_HZ")) demoRate_ = std::atoi(std::getenv("VEYAMUX_HZ"));
+#endif
         const std::string m[Music::kStyles] = { a + "nexus3.ogg", a + "nexus3-code.ogg", a + "nexus3-inferno.ogg", a + "nexus3-retro.ogg" };
         if (!app_.test && music_.load(m)) { applySettings(); sound_ = audio_start([](int16_t *f, int n, void *u) { static_cast<Music *>(u)->fill(f, n); }, &music_); }
         applySettings();
@@ -301,7 +304,7 @@ private:
         d.ok = openDemo();
         if (!d.ok) return;
         if (d.restart) { d.restart = false; demoReal_ = -1; }
-        const int rate = d.rate(), refresh = int(demoRate_);
+        const int rate = d.rate, refresh = int(demoRate_);
         const double speed = d.slow ? 0.25 : 1.0;
         const auto draw = [&](int64_t n) { scene(cmd, ThemeCount, real_[n % 3], float(std::fmod(double(n) / rate * speed, 600.0))); };
         if (demoReal_ < 0) { demoStep_ = 0; demoReal_ = 1; demoMade_ = -1;   // two frames to begin with (each needs uniforms of its own: one now, one next time)
@@ -310,15 +313,14 @@ private:
         }
         // this refresh lies `part` of the way from real frame n - 1 to n (n is the newest): one real frame behind the game
         ++demoStep_;
-        const int64_t at = demoStep_ * rate, n = at / refresh + 1; const int64_t left = at % refresh;
+        const int out = outputRate(d.wanted, rate, refresh); const Moment m = moment(demoStep_, rate, refresh, out); const int64_t n = m.newest; const int k = m.part;
         if (n != demoReal_) { draw(n); demoReal_ = n; demoMade_ = -1; }
-        const int steps = std::min(d.factor, std::max(1, refresh / rate)), k = int(left * steps / refresh);
         Picture *plain = n > 1 ? &real_[(n - 1) % 3] : &dark_, *shown = plain;   // (before the first frame: black)
-        if (k > 0 && steps > 1 && n > 1) {
+        if (k > 0 && n > 1) {
             if (demoMade_ != k) {
                 demoMade_ = k;
                 Gpu::to(cmd, made_, VK_IMAGE_LAYOUT_GENERAL, true);
-                fg_frame_pair pair{}; pair.prev_color = real_[(n - 1) % 3].view; pair.next_color = real_[n % 3].view; pair.t = float(k) / float(steps);
+                fg_frame_pair pair{}; pair.prev_color = real_[(n - 1) % 3].view; pair.next_color = real_[n % 3].view; pair.t = m.t;
                 if (timer_) { vkCmdResetQueryPool(cmd, timer_, currentBuffer * 2, 2); vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, timer_, currentBuffer * 2); }
                 fg_record_generate(gen_, cmd, currentBuffer, FG_METHOD_NEURAL, &pair, made_.view);
                 if (timer_) { vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, timer_, currentBuffer * 2 + 1); timed_[currentBuffer] = true; }
@@ -326,7 +328,7 @@ private:
             }
             shown = &made_;
         }
-        d.shown = steps * rate;
+        d.shown = out;
         write(uiSet_[currentBuffer], 5, *plain, smooth_); write(uiSet_[currentBuffer], 6, *shown, smooth_);
     }
 

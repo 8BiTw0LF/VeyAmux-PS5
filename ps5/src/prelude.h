@@ -63,6 +63,7 @@
 #include "../../app/app.h"
 #include "../../app/gpu.h"
 #include "../../app/music.h"
+#include "../../app/pacing.h"
 #include "../../framegen/include/framegen.h"
 
 // The UI module's glue and, through it, the kit's headers (ps5/ui/, when the

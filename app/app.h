@@ -16,10 +16,9 @@ enum class Page { Start, GameList, Demo, Settings };
 struct Settings { int theme = Vice, language = 0, volume = 5; bool music = true, moving = true; };
 
 struct Demo {
-    int preset = 0, factor = 4, shown = 60;            // factor: frames for each of the game's (as many as the screen shows)
-    bool sixty = false, compare = true, slow = false, ok = true, restart = true;
+    int preset = 0, rate = 30, wanted = 120, shown = 60;     // the game's fps, the fps wanted, and what the screen can show of it
+    bool compare = true, slow = false, ok = true, restart = true;
     float ms = 0;                                      // the graphics chip's time for a generated frame
-    int rate() const { return sixty ? 60 : 30; }
 };
 
 class App {
