@@ -1,6 +1,6 @@
 # VeyAmux PS5: plan og viden
 
-Status 24. december 2026: 0.2 er bygget til PS5, men har ikke kørt på en konsol endnu.
+Status 24. december 2026: 0.3 er bygget til PS5, men har ikke kørt på en konsol endnu.
 
 ## Trin
 1. **Programmet starter på konsollen** (Pro og almindelig): billede i 4K, 60/120 Hz, controller, musik, temaer. *Klar til test.*
@@ -9,7 +9,7 @@ Status 24. december 2026: 0.2 er bygget til PS5, men har ikke kørt på en konso
 4. **Kun kigge:** hjælperen måler et rigtigt spils billedskift (hvor ofte, hvilke buffere, hvilket format) uden at ændre noget.
 5. **Et ekstra billede i ét spil,** offline: først en ren kopi af det forrige billede for at få takten på plads, så MihawkGen.
 6. **Flere spil,** en profil pr. spil, og valget i VeyAmux' launcher.
-7. **Emulatorer** (se nedenfor).
+7. **Emulatorer:** 47 kerner er med fra 0.3 (se nedenfor). *Klar til test.*
 8. Senere: Retro TV, opskalering, medier, Moonlight.
 
 ## Hvorfor ikke et gennemsigtigt vindue
