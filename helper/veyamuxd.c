@@ -17,6 +17,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stddef.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #ifndef VEYD_HOST
 #include <sys/sysctl.h>
@@ -143,7 +145,7 @@ static int go_inside(pid_t shell, uint64_t *page) {
     return 0;
 }
 static void watch(unsigned ms) {
-    static int state, still, probe_said; static unsigned since = 1000, playing; static char front[32]; static pid_t shell; static uint64_t page; static uint32_t beats, seen;
+    static int state, still, probe_said, drew, step_said; static unsigned since = 1000, playing; static char front[32]; static pid_t shell; static uint64_t page; static uint32_t beats, seen;
     if (watching < 0 || !watched[0]) { state = 0; return; }
     if ((since += ms) >= 1000) { since = 0; if (!running(front, sizeof(front))) front[0] = 0; }
     if (strncmp(front, watched, VEYD_TITLE) != 0) { if (state == 2) { record("%s has ended", watched); watched[0] = 0; } state = 0; playing = 0; held(0, 0); return; }
@@ -152,7 +154,7 @@ static void watch(unsigned ms) {
         if ((playing += ms) < 12000) return;
         shell = process("SceShellUI"); char name[256]; game_name(watched, name, sizeof(name)); record("---- %s (%s), firmware %08x, interface %d", watched, name, kernel_get_fw_version(), (int)shell);
         const int e = shell > 0 ? go_inside(shell, &page) : 23; if (e) { sorry(e); state = 3; return; }
-        look_ahead(shell); state = 2; still = 0; beats = seen = 0; probe_said = 0; return;
+        look_ahead(shell); state = 2; still = 0; beats = seen = 0; probe_said = 0; drew = 0; step_said = 0; return;
     }
     struct inside s; if (!inside_look(shell, page, &s)) { record("the page cannot be read"); sorry(24); state = 3; return; }
     if (s.beats == beats) { if ((still += (int)ms) > 5000) { record("it stands still at %u: handle %d, %08x", (unsigned)s.beats, (int)s.handle, (unsigned)s.error); sorry(25); state = 3; } return; }
@@ -165,6 +167,15 @@ static void watch(unsigned ms) {
         record("everything for the menu: %s", (s.found & 0x1fff) == 0x1fff ? "yes" : "something is missing (above)"); }
     if (s.buttons && !seen) { seen = 1; record("the controller is read: handle %08x, buttons %08x", (unsigned)s.handle, (unsigned)s.buttons); }
     if (!seen && beats > 40 && s.handle < 0) { record("no controller there: %08x", (unsigned)s.error); sorry(26); state = 3; return; }
+    /* the window over the game: lift the interface's "main thread only" guard (one byte, from here), then ask our thread to draw */
+    if (s.probed && !drew && (s.found & 0x1fff) == 0x1fff && s.guard) {
+        drew = 1; const intptr_t pg = (intptr_t)(s.guard & ~(uint64_t)0x3fff); const int old = kernel_get_vmem_protection(shell, pg, 0x4000);
+        const int mp = kernel_mprotect(shell, pg, 0x4000, PROT_READ | PROT_WRITE | PROT_EXEC); uint8_t ret = 0xc3; const int wr = kernel_proc_copyin(shell, &ret, (intptr_t)s.guard, 1);
+        if (old > 0) kernel_mprotect(shell, pg, 0x4000, old);
+        uint32_t one = 1; kernel_proc_copyin(shell, &one, (intptr_t)(page + offsetof(struct inside, guard_off)), 4); kernel_proc_copyin(shell, &one, (intptr_t)(page + offsetof(struct inside, want_draw)), 4);
+        record("window: guard lifted (mprotect %d, write %d), asked our thread to draw", mp, wr);
+    }
+    if (drew && s.draw_step != step_said) { step_said = s.draw_step; record("window: %s (step %d)", s.drawn ? "drawn" : "drawing", s.draw_step); }
     if (held((s.buttons & PAD_TOUCH) != 0, ms)) { record("touch pad held for 3 seconds"); toast(heard[watching]); }
 }
 #else

@@ -12,7 +12,7 @@
 #include <sys/types.h>
 
 #define INSIDE_MAGIC 0x56455931u
-#define INSIDE_VERSION 2u                            /* up it when the injected code changes, so a running older one is replaced */
+#define INSIDE_VERSION 4u                            /* up it when the injected code changes, so a running older one is replaced */
 struct inside {                                     /* the page both sides see */
     uint32_t magic, version, beats, buttons, error;          /* beats: grows as long as the thread lives; buttons: 0 while a system menu is up */
     int32_t handle, user, created, quiet;           /* created: pthread_create's answer; quiet: 1 stops the reading */
@@ -38,8 +38,19 @@ struct inside {                                     /* the page both sides see *
     void *(*method_from)(void *, const char *, int);
     void *(*compile)(void *);
     void *(*property_from)(void *, const char *);
-    char pui_dll[96], appsys_dll[96], core_dll[96];
-    char text[640];                                   // the class and method names, NUL between, filled on this side (inside.c sets the order)
+    void *(*property_get)(void *);                    // mono_property_get_get_method
+    void *(*property_set)(void *);                    // mono_property_get_set_method
+    void *(*runtime_invoke)(void *, void *, void **, void **);
+    void *(*string_new)(void *, const char *);
+    void *(*object_new)(void *, void *);
+    void (*object_init)(void *);
+    void *(*object_unbox)(void *);
+    // drawing: a window over the game. want_draw asks for it; guard_off says the "main thread" check is lifted; drawn/draw_step report back
+    int32_t want_draw, guard_off, drawn, draw_step;
+    void *saved_domain, *saved_pui, *saved_appsys;    // from the probe, for the draw
+    float win_x, win_y, col_r, col_g, col_b, col_a;   // the title's place and colour (set on this side: no float constants in the injected code)
+    char pui_dll[96], appsys_dll[96], core_dll[96];   // where the interface's own assemblies live
+    char text[768];                                   // the class and method names, NUL between, filled on this side (inside.c sets the order)
 };
 /* 0, or where it stopped (the numbers are in inside.c); page: where struct inside is in that process. */
 int inside_enter(pid_t shell, uint64_t *page, int *detail, int probe);   // probe: also read what a menu needs
