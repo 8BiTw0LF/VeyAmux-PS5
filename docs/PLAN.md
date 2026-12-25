@@ -1,6 +1,6 @@
 # VeyAmux PS5: plan og viden
 
-Status 25. december 2026: 0.3 er klar til den første test. Jailbreaket virker på brugerens PS5; VeyAmux har ikke kørt på en konsol endnu.
+Status 25. december 2026: 0.3 er klar til den første test; VeyAmux har ikke kørt på en konsol endnu.
 
 ## Trin
 1. **Programmet starter på konsollen** (Pro og almindelig): billede i 4K, 60/120 Hz, controller, musik, temaer. *Klar til test.*
@@ -9,7 +9,7 @@ Status 25. december 2026: 0.3 er klar til den første test. Jailbreaket virker p
 4. **Kun kigge:** hjælperen måler et rigtigt spils billedskift (hvor ofte, hvilke buffere, hvilket format) uden at ændre noget.
 5. **Et ekstra billede i ét spil,** offline: først en ren kopi af det forrige billede for at få takten på plads, så MihawkGen. Takten fra XRS Sync (se nedenfor).
 6. **Flere spil,** en profil pr. spil, og valget i VeyAmux' launcher.
-7. **Emulatorer:** 50 kerner er med, også N64, Dreamcast og PSP (se nedenfor). *Klar til test.*
+7. **Emulatorer:** 48 kerner er med, også N64, Dreamcast og PSP (se nedenfor). *Klar til test.*
 8. Senere: Retro TV, opskalering, medier, Moonlight.
 
 ## Hvorfor ikke et gennemsigtigt vindue

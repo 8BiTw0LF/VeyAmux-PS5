@@ -36,9 +36,9 @@ All that may be given on freely; `cores/SOURCES.txt` in the title's folder has e
 | Saturn, PlayStation | Beetle Saturn, PCSX ReARMed, Beetle PSX |
 | PC Engine and CD, SuperGrafx, PC-FX | Beetle PCE Fast, Beetle SuperGrafx, Beetle PC-FX |
 | Neo Geo CD, Neo Geo Pocket, WonderSwan, Supervision | NeoCD, Beetle NeoPop, Beetle Cygne, Potator |
-| Atari 2600, 5200, 7800, 8-bit, Lynx, Jaguar | Stella 2014, a5200, ProSystem, Atari800, Handy, Virtual Jaguar |
+| Atari 2600, 5200, 7800, 8-bit, Lynx | Stella 2014, a5200, ProSystem, Atari800, Handy |
 | ColecoVision, Intellivision, Vectrex, Odyssey² | Gearcoleco, FreeIntv, vecx, O2EM |
-| C64, Amiga, ZX Spectrum, Amstrad CPC, MSX, Sharp X1, PC-98, DOS | VICE, PUAE, Fuse, Caprice32, blueMSX, X Millennium, NP2kai, DOSBox Pure |
+| Amiga, ZX Spectrum, Amstrad CPC, MSX, Sharp X1, PC-98, DOS | PUAE, Fuse, Caprice32, blueMSX, X Millennium, NP2kai, DOSBox Pure |
 | Doom, Quake | PrBoom, TyrQuake |
 | No files needed | Mr. Boom, 2048 |
 
@@ -46,6 +46,7 @@ For Doom without buying anything: [Freedoom](https://freedoom.github.io) is a fr
 
 **Not included**, because their licences forbid commercial use or giving them on this way: Snes9x, Genesis Plus GX, PicoDrive,
 FinalBurn Neo, MAME 2003-Plus, Opera (3DO). VeyAmux knows them: put one built for the PS5 in `cores/`, and it is used for its systems.
+The same goes for **VICE** (Commodore 64) and **Virtual Jaguar**: their licences are free, but the makers' own system files are built into them.
 
 ## Nintendo 64, Dreamcast and PSP
 These three draw with the graphics chip. Games: `games/n64/` (`.z64`, `.n64`, `.v64`), `games/dreamcast/` (`.chd`, `.gdi`, `.cdi`),

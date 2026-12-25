@@ -1,8 +1,8 @@
 # Første test på konsollen
 
 ## Læg det ind
-**Nemmest:** læg `VeyAmux-PS5-0.3.zip` (uden at pakke den ud) på et USB-drev i konsollen, og send `VeyAmux-Installer.elf` til
-ELF-loaderen på port 9021. Beskeder på skærmen fortæller, hvordan det går. Send den igen, når der er en nyere pakke; dine indstillinger
+**Nemmest:** send `VeyAmux-Installer.elf` til ELF-loaderen på port 9021. Den henter selv den nyeste udgivelse fra GitHub. Uden net: læg
+`VeyAmux-PS5-0.3.zip` (uden at pakke den ud) på et USB-drev i konsollen først. Beskeder på skærmen fortæller, hvordan det går. Send den igen, når der er en nyere pakke; dine indstillinger
 og spil bliver. Virker den ikke, så hent `/data/veyamux/installer.log`, og gør det i hånden:
 
 1. Pak ZIP-filen ud, og læg mappen `PPSA99271` i `/data/homebrew/` på konsollen (FTP eller USB).

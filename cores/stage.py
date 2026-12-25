@@ -13,8 +13,11 @@ text = ['The libretro cores that come with VeyAmux for PS5', '',
         'Every core is its authors\' own program under its own licence (licenses/NAME.txt). They were built, unchanged unless a patch is',
         'named, with cores/build.sh of https://github.com/8BiTw0LF/VeyAmux-PS5; "source" is the exact revision. You may replace any of',
         'them: put your own NAME_libretro.so in the folder veyamux/cores.', '']
+# (built and tested, but not given on: they hold the maker's own system files, which only the maker may give away)
+firmware = {'vice_x64': 'Commodore', 'virtualjaguar': 'Atari'}
 n = 0
 for name, repo, rev, *_ in rows:
+    if name in firmware: print('left out, holds system files from', firmware[name]+':', name); continue
     so = root/f'cores/out/{name}_libretro.so'
     if not so.exists(): print('not built:', name); continue
     assert name not in never, name

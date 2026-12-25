@@ -12,7 +12,7 @@ It is the console's side of [VeyAmux for Linux](https://github.com/8BiTw0LF/VeyA
 
 ## What it does
 - **Games:** the games installed on the console, with their pictures. Pick one, and it starts.
-- **Retro games:** 50 libretro cores for 48 systems, from the NES to the Nintendo 64, Dreamcast and PSP, with save states, going on where you left a game,
+- **Retro games:** 48 libretro cores for 46 systems, from the NES to the Nintendo 64, Dreamcast and PSP, with save states, going on where you left a game,
   the picture of an old TV, four controllers, and 60 → 120 fps with frame generation. Two games need no files at all: Mr. Boom and
   2048. **[Add your own games, BIOS files and cores](docs/CORES.md).** No games or BIOS files are included.
 - **Try frame generation:** a drive through a neon street at 30, 40 or 60 fps, with [MihawkGen](https://github.com/mihawk-99/PS5_MihawkGen)
@@ -35,8 +35,8 @@ only games the console itself will start. Use it offline: a modified console can
 `nc -q0 <the PS5's address> 9021 < VeyAmux-Installer.elf`. Messages on the screen say how it goes. It installs VeyAmux, or updates it and
 keeps your settings and files:
 1. A `VeyAmux-PS5-*.zip` on a USB drive (or in `/data`) that is newer than what you have is installed without touching the network.
-2. Otherwise it fetches the newest release of this repository over HTTPS and installs it only if its checksum is right. This needs the
-   repository to be public and a release with `VeyAmux-PS5-<version>.zip` attached.
+2. Otherwise it fetches the newest release of this repository over HTTPS and installs it only if its checksum is right. A release
+   has `VeyAmux-PS5-<version>.zip` attached.
 
 Its log is `/data/veyamux/installer.log`.
 

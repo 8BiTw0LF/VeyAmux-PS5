@@ -4,3 +4,4 @@ klog/
 .deps/
 imgui.ini
 cores/out/
+/FNT*.TMP
