@@ -44,6 +44,7 @@ jobs:
           path: |
             PS5_Vulkan
             PS5_PayloadSDK
+            PS5_Mesa
             sdk-inst
             veyamux-ps5/.deps
           key: tools-${{ hashFiles('veyamux-ps5/ci/tools.sh', 'veyamux-ps5/ps5/tools/setup-sdk.sh', 'veyamux-ps5/installer/net.sh') }}
@@ -62,6 +63,7 @@ jobs:
           path: |
             PS5_Vulkan
             PS5_PayloadSDK
+            PS5_Mesa
             sdk-inst
             veyamux-ps5/.deps
           key: ${{ steps.tools.outputs.cache-primary-key }}

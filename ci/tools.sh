@@ -16,7 +16,8 @@ if [[ ! -f $v/.deps/native/radv-release/PROVENANCE.txt ]]; then
     [[ -f $z ]] || curl -fsSL --retry 3 -o "$z" https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz
     (cd "$v" && bash tools/setup-native-dependencies.sh)
     (cd "$v" && make > make.log 2>&1) || true; [[ -x $v/build/host/ps5-native-tool && -f $v/runtime/libc.prx ]] || { tail -40 "$v/make.log"; exit 1; }
-    get PS5_Mesa https://github.com/mihawk-99/PS5_Mesa.git
+    mesa=$(sed -n 's/^mesa_revision=${PS5_MESA_REVISION:-\(.*\)}$/\1/p' "$v/tools/build-radv.sh"); m=$parent/PS5_Mesa
+    git init -q "$m"; git -C "$m" remote add origin https://github.com/mihawk-99/PS5_Mesa.git 2> /dev/null || true; git -C "$m" fetch -q --depth 1 origin "$mesa"
     (cd "$v" && bash tools/build-radv.sh release) || { tail -40 "$v"/.deps/work/*.log; exit 1; }
-    rm -rf "$v/.deps/work" "$parent/PS5_Mesa"        # (what is left is what a title is linked with)
+    rm -rf "$v/.deps/work"                           # (what is left is what a title is linked with, and its licences)
 fi
