@@ -31,7 +31,16 @@ A PS5 that already runs homebrew: kstuff, an ELF loader on port 9021, and Shadow
 only games the console itself will start. Use it offline: a modified console can be banned from PSN.
 
 ## Install
-Copy the folder `PPSA99271` to `/data/homebrew/` on the console and start VeyAmux from the home screen. Its helper,
+**With the installer:** send [`VeyAmux-Installer.elf`](VeyAmux-Installer.elf) to the ELF loader (port 9021), with your payload sender or
+`nc -q0 <the PS5's address> 9021 < VeyAmux-Installer.elf`. Messages on the screen say how it goes. It installs VeyAmux, or updates it and
+keeps your settings and files:
+1. A `VeyAmux-PS5-*.zip` on a USB drive (or in `/data`) that is newer than what you have is installed without touching the network.
+2. Otherwise it fetches the newest release of this repository over HTTPS and installs it only if its checksum is right. This needs the
+   repository to be public and a release with `VeyAmux-PS5-<version>.zip` attached.
+
+Its log is `/data/veyamux/installer.log`.
+
+**By hand:** copy the folder `PPSA99271` to `/data/homebrew/` on the console and start VeyAmux from the home screen. Its helper,
 `veyamuxd.elf`, lies in the same folder: VeyAmux sends it to the ELF loader by itself when you open *Games*.
 
 ## Build
@@ -41,6 +50,7 @@ up PS5_Vulkan, PS5_Mesa and PS5_PayloadSDK):
 ```sh
 ps5/tools/build.sh                                       # the title: dist/PPSA99271
 PS5_PAYLOAD_SDK=<ps5-payload-dev/sdk> helper/build.sh    # the helper: dist/veyamuxd.elf
+PS5_PAYLOAD_SDK=<ps5-payload-dev/sdk> installer/build.sh # the installer: VeyAmux-Installer.elf
 cores/build.sh all                                       # the libretro cores: cores/out
 tools/package.sh                                         # everything in one ZIP
 tools/host.sh build && tools/host.sh shot page.png 30    # the same pages on this PC, without a console
@@ -55,6 +65,7 @@ tests/cores.sh                                           # the PS5's cores, run 
 | `app/core/` | loading a core inside the title, and the functions it may use |
 | `cores/` | which cores, at which revisions, and the compiler for them |
 | `helper/` | `veyamuxd`, the payload that lists and starts games, and what the two say to each other |
+| `installer/` | `VeyAmux-Installer.elf`, the payload that installs and updates VeyAmux |
 | `framegen/` | MihawkGen |
 | `shaders/glsl/veyamux/` | the backgrounds (from VeyAmux for Linux), the interface, the demo's street |
 | `base/`, `external/`, `ps5/` | the foundation: Mihawk's PS5 Vulkan Template, on Sascha Willems' Vulkan examples |
@@ -62,7 +73,7 @@ tests/cores.sh                                           # the PS5's cores, run 
 ## Licence and thanks
 VeyAmux is **GPL-3.0-or-later** (`LICENSE`); the foundation is MIT (`LICENSE-foundation.md`). The tune "Nexus 3" is by 8BiTw0LF.
 Built on the work of **Mihawk** (PS5 Vulkan Template, PS5_Vulkan, PS5_Mesa, MihawkGen, and the core loader from PS5_RetroArch), the **libretro** project and every core's authors, **Sascha Willems** (Vulkan examples), the
-**Mesa** developers (RADV), **John Törnblom** and ps5-payload-dev (the payload SDK) and **Sean Barrett** (stb). Fonts: Inter,
+**Mesa** developers (RADV), **John Törnblom** and ps5-payload-dev (the payload SDK) **Rich Geldreich** (miniz, MIT) and **Sean Barrett** (stb). Fonts: Inter,
 Cinzel, Press Start 2P (OFL 1.1), DejaVu Sans Mono. Every asset and its licence: `ps5/ASSETS.md`.
 
 Not made or endorsed by Sony Interactive Entertainment. "PlayStation" and "PS5" are its trademarks.

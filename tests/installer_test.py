@@ -1,0 +1,72 @@
+"""The installer against a folder made like the console's: new, over an older one, from a drive and from a release, and what it must refuse."""
+import hashlib, http.server, json, os, shutil, subprocess, sys, threading, zipfile
+work = sys.argv[1]; exe = work+'/installer'; root = work+'/ps5'; bad = 0
+T = 'PPSA99271/'; home = root+'/data/homebrew/'+T; usb = root+'/mnt/usb1/'
+def check(ok, what):
+    global bad; print('ok  ' if ok else 'FAIL', what); bad += not ok
+def fresh():
+    shutil.rmtree(root, ignore_errors=True); os.makedirs(usb); os.makedirs(root+'/data')
+def package(path, version, build, files=None, stamp=True):
+    f = {T+'eboot.bin': b'EB'+version.encode()*50000, T+'sce_sys/param.json': b'{}', T+'assets/a.png': os.urandom(300000), 'FOERSTE-TEST.md': b'guide'}
+    if stamp: f[T+'version.txt'] = f'{version} {build}\n'.encode()
+    f.update(files or {})
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr(T, b'')
+        for n, d in f.items():
+            if d is not None: z.writestr(n, d)
+    return f
+def run(api='http://127.0.0.1:9/none', **env):
+    p = subprocess.run([exe, root, api], capture_output=True, text=True, env={**os.environ, **env}); return p.returncode, p.stdout+p.stderr
+def same(f): return all(open(home+n[len(T):], 'rb').read() == d for n, d in f.items() if n.startswith(T) and d is not None)
+def read(p): return open(home+p).read()
+def clean(): return os.listdir(root+'/data/veyamux/temp/installer') == ['lock']
+
+fresh(); r, o = run(); check(r == 1 and 'GitHub could not be reached' in o and not os.path.exists(home), 'no drive and no network: says so, writes nothing')
+f = package(usb+'VeyAmux-PS5-0.3.zip', '0.3', 100, {T+'old.dat': b'x', T+'cores/a_libretro.so': b'core'}); r, o = run()
+check(r == 0 and same(f) and 'Version 0.3 is installed.' in o and clean(), 'a new console, from a drive')
+check(not os.path.exists(root+'/data/homebrew/FOERSTE-TEST.md') and os.access(home+'eboot.bin', os.X_OK) and 'GitHub' not in o, 'only the folder, runnable, and no network')
+r, o = run(); check(r == 0 and 'No newer version could be found' in o, 'the same package again: nothing to do')
+open(home+'settings.txt', 'w').write('mine'); os.makedirs(home+'veyamux/saves'); open(home+'veyamux/saves/s', 'w').write('save'); inode = os.stat(home).st_ino
+f = package(usb+'VeyAmux-PS5-0.3 (1).zip', '0.3', 200); r, o = run()
+check(r == 0 and same(f) and not os.path.exists(home+'old.dat'), 'a newer build of the same version; what it no longer has is gone')
+check(read('settings.txt') == 'mine' and read('veyamux/saves/s') == 'save' and os.stat(home).st_ino == inode, "people's own files and the folder itself stay")
+package(usb+'VeyAmux-PS5-0.10.zip', '0.10', 1); package(usb+'VeyAmux-PS5-0.9.zip', '0.9', 999); r, o = run(); check(r == 0 and read('installed.txt').startswith('0.10 '), '0.10 is newer than 0.9')
+r, o = run(VEYI_LANG='1'); check('Der blev ikke fundet en nyere' in o, 'in Danish')
+package(usb+'VeyAmux-PS5-0.11.zip', '0.11', 1); r, o = run(VEYI_RUNNING='1'); check(r == 1 and 'Close VeyAmux first' in o and read('installed.txt').startswith('0.10 '), 'not while VeyAmux runs')
+
+def refuse(what, files=None, cut=None, flip=False, **k):
+    fresh(); f = package(usb+'VeyAmux-PS5-0.4.zip', '0.4', 5, files, **k); p = usb+'VeyAmux-PS5-0.4.zip'; d = bytearray(open(p, 'rb').read())
+    if cut: d = d[:cut]
+    if flip:
+        i = zipfile.ZipFile(p).getinfo(T+'assets/a.png'); d[i.header_offset+5000] ^= 0xff
+    open(p, 'wb').write(d); r, o = run(); left = [x for b, _, n in os.walk(root) for x in n if x not in ('lock', 'installer.log', 'VeyAmux-PS5-0.4.zip')]
+    check(r == 1 and 'damaged' in o and not left, what)
+refuse('a path out of the folder', {T+'../../evil': b'x'}); refuse('a backslash path', {T+'..\\evil': b'x'}); refuse('a double slash', {T+'a//b': b'x'})
+refuse('half a file', cut=100000); refuse('a changed byte', flip=True); refuse('no program in it', {T+'eboot.bin': None}); refuse('no param.json', {T+'sce_sys/param.json': None}); refuse('a version that is not one', {T+'version.txt': b'new\n'})
+fresh(); z = zipfile.ZipFile(usb+'VeyAmux-PS5-0.4.zip', 'w'); i = zipfile.ZipInfo(T+'link'); i.create_system = 3; i.external_attr = 0o120777 << 16; z.writestr(i, '/data'); z.writestr(T+'eboot.bin', 'x'); z.writestr(T+'sce_sys/param.json', '{}'); z.close()
+r, o = run(); check(r == 1 and 'damaged' in o and not os.path.exists(home), 'a link')
+fresh(); f = package(usb+'VeyAmux-PS5-0.3.zip', '0.3', 0, stamp=False); r, o = run(); check(r == 0 and same(f), 'an older package that only has its version in its name')
+
+class Web(http.server.BaseHTTPRequestHandler):
+    release = None; data = b''; got = []
+    def do_GET(self):
+        Web.got.append(self.path)
+        if self.path == '/moved': self.send_response(302); self.send_header('Location', '/file'); self.end_headers(); return
+        b = Web.data if self.path == '/file' else json.dumps(Web.release).encode() if Web.release else None
+        self.send_response(200 if b is not None else 404); self.end_headers(); self.wfile.write(b or b'{}')
+    def log_message(self, *a): pass
+s = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Web); threading.Thread(target=s.serve_forever, daemon=True).start(); base = f'http://127.0.0.1:{s.server_port}'
+def release(version, digest=None, build=9):
+    p = work+'/rel.zip'; f = package(p, version, build); Web.data = open(p, 'rb').read(); Web.got = []
+    a = [{'name': 'VeyAmux-Installer.elf', 'digest': 'sha256:'+'0'*64, 'browser_download_url': base+'/wrong'},
+         {'url': base, 'name': f'VeyAmux-PS5-{version}.zip', 'label': None, 'uploader': {'login': 'x'}, 'digest': digest or 'sha256:'+hashlib.sha256(Web.data).hexdigest(), 'browser_download_url': base+'/moved'}]
+    Web.release = {'tag_name': 'v'+version, 'name': 'VeyAmux '+version, 'assets': a, 'body': 'the "name" of'}; return f
+fresh(); r, o = run(base); check(r == 1 and 'No package found' in o, 'GitHub shows no release: says what to do')
+f = release('0.5'); r, o = run(base); check(r == 0 and same(f) and 'Downloading version 0.5' in o and clean(), 'the newest release, downloaded, checked and installed')
+r, o = run(base); check(r == 0 and 'already have the newest' in o and Web.got.count('/file') == 1, 'and not downloaded twice')
+release('0.4'); r, o = run(base); check(r == 0 and '/file' not in Web.got, 'an older release is left alone')
+release('0.6', 'sha256:'+'1'*64); r, o = run(base); check(r == 1 and 'damaged' in o and read('installed.txt').startswith('0.5 ') and clean(), 'a wrong checksum is refused, and the old version stays')
+f = package(usb+'VeyAmux-PS5-0.7.zip', '0.7', 1); release('0.8'); r, o = run(base); check(r == 0 and same(f) and not Web.got, 'a newer package on a drive: the network is not touched')
+# stopped halfway: the list is gone, so the next run puts it all in place again
+os.remove(home+'installed.txt'); os.remove(home+'assets/a.png'); os.makedirs(root+'/data/veyamux/temp/installer/new/x'); r, o = run(); check(r == 0 and same(f) and clean(), 'goes on after a stop halfway')
+sys.exit(bad != 0)

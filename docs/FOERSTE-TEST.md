@@ -1,6 +1,10 @@
 # Første test på konsollen
 
 ## Læg det ind
+**Nemmest:** læg `VeyAmux-PS5-0.3.zip` (uden at pakke den ud) på et USB-drev i konsollen, og send `VeyAmux-Installer.elf` til
+ELF-loaderen på port 9021. Beskeder på skærmen fortæller, hvordan det går. Send den igen, når der er en nyere pakke; dine indstillinger
+og spil bliver. Virker den ikke, så hent `/data/veyamux/installer.log`, og gør det i hånden:
+
 1. Pak ZIP-filen ud, og læg mappen `PPSA99271` i `/data/homebrew/` på konsollen (FTP eller USB).
 2. ELF-loaderen (port 9021), kstuff og ShadowMountPlus skal køre. På firmware 14.00-14.42: ShadowMountPlus **1.7beta13 eller nyere**, og en
    kstuff, der er lavet til netop din firmware. Start VeyAmux fra startskærmen.
