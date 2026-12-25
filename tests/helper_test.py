@@ -38,4 +38,6 @@ for r in (b'ICON PPSA00002\n', b'ICON ../../../\n', b'ICON\n', b'LAUNCH ../secre
 s = socket.create_connection(('127.0.0.1', 9271)); s.sendall(b'LI'); s.close(); check(ask(b'HELLO\n').startswith(b'OK 0 veyamuxd'), 'a caller that hangs up does no harm')
 ask(b'LAUNCH PPSA00001\n'); time.sleep(1.2); log = open(work+'/log').read()
 check('would start PPSA00001' in log and log.count('would start') == 1 and 'runtime error' not in log and 'ERROR' not in log, 'the picked game starts, once'); check(p.poll() is None, 'it still runs')
+check(all(ask(b'WATCH '+w+b'\n') == b'OK 0\n' for w in (b'0', b'7', b'OFF')) and all(ask(b'WATCH'+w+b'\n')[:3] == b'ERR' for w in (b' 8', b' 12', b' -1', b'')), 'the touch pad test: on, off and nothing else')
+check(ask(b'STOP\n') == b'OK 0\n' and p.wait(3) == 0, 'it ends when a newer one is to take over')
 p.kill(); sys.exit(bad != 0)

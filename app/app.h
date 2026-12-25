@@ -11,13 +11,13 @@
 #include "theme.h"
 #include "ui.h"
 
-#define VEYAMUX_VERSION "0.3"
+#define VEYAMUX_VERSION "0.3.1"
 
 namespace vey {
 
 enum class Page { Start, GameList, RetroList, Play, Demo, Settings };
 
-struct Settings { int theme = Vice, language = 0, volume = 5; bool music = true, moving = true, tv = false, smooth = true; std::map<std::string, std::string> core; };   // core: the one picked for a system
+struct Settings { int theme = Vice, language = 0, volume = 5; bool music = true, moving = true, tv = false, smooth = true, touchTest = false; std::map<std::string, std::string> core; };   // core: the one picked for a system
 
 struct Demo {
     int preset = 0, rate = 30, wanted = 120, shown = 60;     // the game's fps, the fps wanted, and what the screen can show of it

@@ -2,7 +2,7 @@
 
 ## Læg det ind
 **Nemmest:** send `VeyAmux-Installer.elf` til ELF-loaderen på port 9021. Den henter selv den nyeste udgivelse fra GitHub. Uden net: læg
-`VeyAmux-PS5-0.3.zip` (uden at pakke den ud) på et USB-drev i konsollen først. Beskeder på skærmen fortæller, hvordan det går. Send den igen, når der er en nyere pakke; dine indstillinger
+`VeyAmux-PS5-0.3.1.zip` (uden at pakke den ud) på et USB-drev i konsollen først. Beskeder på skærmen fortæller, hvordan det går. Send den igen, når der er en nyere pakke; dine indstillinger
 og spil bliver. Virker den ikke, så hent `/data/veyamux/installer.log`, og gør det i hånden:
 
 1. Pak ZIP-filen ud, og læg mappen `PPSA99271` i `/data/homebrew/` på konsollen (FTP eller USB).
@@ -20,7 +20,9 @@ og spil bliver. Virker den ikke, så hent `/data/veyamux/installer.log`, og gør
 5. **120 Hz:** sæt konsollen til 120 Hz, og prøv *40 → 120 fps* på forsiden og *Frame generation* i et retro-spils menu.
    Hvad står der ved "pr. genereret billede" (ms)?
 6. **Spil:** kommer listen over installerede spil? Er navne og billeder rigtige? Starter et af dem?
-7. **Indstillinger → Afslut VeyAmux:** kommer du pænt tilbage til startskærmen?
+7. **Touchpad i PS5-spil:** slå *Indstillinger → Test af touchpad i PS5-spil* til, start et spil fra *Spil*, og hold touchpad'en nede i 3
+   sekunder. Kommer der en besked? Virker controlleren stadig i spillet? Send `/data/veyamux/games.log`. Menuen selv er ikke lavet endnu.
+8. **Indstillinger → Afslut VeyAmux:** kommer du pænt tilbage til startskærmen?
 
 ## Går noget galt
 Hent **`/data/veyamux/veyamux.log`** (eller `/data/homebrew/PPSA99271/veyamux/veyamux.log`), og tag et billede af skærmen. Den sidste

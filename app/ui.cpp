@@ -111,17 +111,24 @@ void Ui::fit(std::string_view t, float x, float y, float room, Style s, Align al
 }
 
 float Ui::wrap(std::string_view t, float x, float y, float room, const Style &s, Align align, int maxLines, bool measure) {
-    std::vector<std::string> lines(1);
-    size_t at = 0;
-    while (at < t.size()) {
-        size_t end = t.find_first_of(" \n", at);
-        if (end == std::string_view::npos) end = t.size();
-        const std::string word(t.substr(at, end - at));
-        const std::string longer = lines.back().empty() ? word : lines.back() + " " + word;
-        if (!lines.back().empty() && width(longer, s) > room) lines.push_back(word); else lines.back() = longer;
-        if (end < t.size() && t[end] == '\n') lines.emplace_back();
-        at = end + 1;
-    }
+    const auto broken = [&](float width_) {
+        std::vector<std::string> lines(1);
+        size_t at = 0;
+        while (at < t.size()) {
+            size_t end = t.find_first_of(" \n", at);
+            if (end == std::string_view::npos) end = t.size();
+            const std::string word(t.substr(at, end - at));
+            const std::string longer = lines.back().empty() ? word : lines.back() + " " + word;
+            if (!lines.back().empty() && width(longer, s) > width_) lines.push_back(word); else lines.back() = longer;
+            if (end < t.size() && t[end] == '\n') lines.emplace_back();
+            at = end + 1;
+        }
+        return lines;
+    };
+    std::vector<std::string> lines = broken(room);
+    // centred lines are made about equally long, so that no single word is left on the last one
+    if (align == Align::Center && lines.size() > 1 && lines.size() < 5 && (maxLines == 0 || int(lines.size()) <= maxLines))
+        for (float narrow = room * .95f; narrow > room * .5f; narrow -= room * .05f) { auto tried = broken(narrow); if (tried.size() != lines.size()) break; lines = std::move(tried); }
     if (maxLines > 0 && int(lines.size()) > maxLines) { lines.resize(size_t(maxLines)); lines.back() += "…"; }
     if (!measure) for (size_t i = 0; i < lines.size(); ++i) text(lines[i], x, y + float(i) * lineHeight(s), s, align);
     return float(lines.size()) * lineHeight(s);

@@ -27,6 +27,7 @@ public:
     void want(const std::string &id);                          // fetch this game's picture (once)
     void forget(const std::string &id);                       // its picture is gone: want() fetches it again
     bool take(Picture &out);                                   // a picture that has arrived
+    std::atomic<int> watch{ -1 };                              // the touch pad test in the game that starts: the language to answer in, -1 off
     void start(const std::string &id);
     enum class Launch { None, Asked, Accepted, Refused };
     Launch launch(std::string *why = nullptr);

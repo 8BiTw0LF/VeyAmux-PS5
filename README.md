@@ -5,8 +5,8 @@ VeyAmux as a homebrew title for the PlayStation 5: a launcher for the games on t
 VeyAmux's frame generation.
 It is the console's side of [VeyAmux for Linux](https://github.com/8BiTw0LF/VeyAmux). For the base PS5 and the PS5 Pro.
 
-> **Status: 0.3, not yet run on a console.** The title is built for the PS5, and all its pages, the music, the helper, the frame
-> generation and the PS5's own core files run on a PC with the same code. What a console says to it is the next step ([the plan](docs/PLAN.md), in Danish).
+> **Status: 0.3.1, early.** It runs on a PS5 Pro with firmware 14.42: the pages, the picture and Mr. Boom. Most cores and the base PS5
+> have not been tried on a console yet ([the plan](docs/PLAN.md), in Danish).
 
 <p align="center"><img src="docs/images/themes.jpg" width="860" alt="The start page in its four themes: Vice, a rainy neon street; Code, falling katakana; Inferno, a hall with a river of lava; Retro, a beige console with cartridges"></p>
 

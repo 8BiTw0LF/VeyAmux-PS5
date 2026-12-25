@@ -95,6 +95,7 @@ T(screen, "Picture", "Billede", "Bild", "Imagen", "Image", "Bild", "Bilde", "И�
 T(sharp, "Sharp", "Skarpt", "Scharf", "Nítida", "Nette", "Skarp", "Skarpt", "Чёткое")
 T(oldTv, "Old TV", "Gammelt tv", "Alter Fernseher", "Tele antigua", "Vieille télé", "Gammal tv", "Gammel TV", "Старый телевизор")
 T(smooth, "Frame generation (120 Hz)", "Frame generation (120 Hz)", "Frame Generation (120 Hz)", "Generación de fotogramas (120 Hz)", "Génération d'images (120 Hz)", "Bildgenerering (120 Hz)", "Bildegenerering (120 Hz)", "Генерация кадров (120 Гц)")
+T(touchTest, "Touch pad test in PS5 games", "Test af touchpad i PS5-spil", "Touchpad-Test in PS5-Spielen", "Prueba del panel táctil en juegos de PS5", "Test du pavé tactile dans les jeux PS5", "Test av pekplattan i PS5-spel", "Test av pekeplaten i PS5-spill", "Проверка сенсорной панели в играх PS5")
 T(leave, "Quit the game", "Afslut spillet", "Spiel beenden", "Salir del juego", "Quitter le jeu", "Avsluta spelet", "Avslutt spillet", "Выйти из игры")
 T(saved, "Saved", "Gemt", "Gespeichert", "Guardado", "Sauvegardé", "Sparat", "Lagret", "Сохранено")
 T(loaded, "Back at the saved place", "Tilbage ved det gemte sted", "Zurück am gespeicherten Punkt", "De vuelta al punto guardado", "Retour au point sauvegardé", "Tillbaka vid det sparade", "Tilbake ved det lagrede stedet", "Сохранение загружено")

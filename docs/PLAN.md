@@ -1,11 +1,14 @@
 # VeyAmux PS5: plan og viden
 
-Status 25. december 2026: 0.3 er klar til den første test; VeyAmux har ikke kørt på en konsol endnu.
+Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billedet og Mr. Boom er bekræftet.
 
 ## Trin
 1. **Programmet starter på konsollen** (Pro og almindelig): billede i 4K, 60/120 Hz, controller, musik, temaer. *Klar til test.*
 2. **Demoen:** MihawkGen i 4K, 30, 40 og 60 fps. Mål tiden pr. billede på begge modeller (tallet står øverst til højre). *Klar til test.*
 3. **Spil:** hjælperen finder spillene, og det valgte starter. *Klar til test; stierne til navne og billeder er ikke bekræftet på en konsol.*
+3b. **VeyAmux' menu i PS5-spil** (touchpad'en holdt i 3 sekunder, som i retro-spil):
+   - Hjælperen læser controlleren ved siden af spillet uden at røre det: *Indstillinger → Test af touchpad i PS5-spil*. Log: `/data/veyamux/games.log`. *Klar til test.*
+   - Derefter skal menuen tegnes ind i spillets eget billede, og spillet må ikke mærke knapperne imens. Det kræver trin 4 og samme krog som trin 5.
 4. **Kun kigge:** hjælperen måler et rigtigt spils billedskift (hvor ofte, hvilke buffere, hvilket format) uden at ændre noget.
 5. **Et ekstra billede i ét spil,** offline: først en ren kopi af det forrige billede for at få takten på plads, så MihawkGen. Takten fra XRS Sync (se nedenfor).
 6. **Flere spil,** en profil pr. spil, og valget i VeyAmux' launcher.

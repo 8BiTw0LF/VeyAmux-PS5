@@ -42,6 +42,8 @@ for name, file, weight in fonts:
 icons = sorted(p.stem for p in (src/'icons').glob('*.svg') if not p.stem.startswith('logo')); glyphs = []
 for i, n in enumerate(icons):
     png = cairosvg.svg2png(url=str(src/'icons'/f'{n}.svg'), output_width=96*UP, output_height=96*UP); a = np.array(Image.open(io.BytesIO(png)).convert('RGBA'))[..., 3]
+    if n != 'play':                       # in the middle of its square, however it was drawn (play leans right, as it should)
+        ys, xs = np.where(a > 127); a = np.roll(a, (round((a.shape[0]-1-ys.min()-ys.max())/2), round((a.shape[1]-1-xs.min()-xs.max())/2)), (0, 1))
     c = field(a); cells.append(c); glyphs.append((0xE000+i, len(cells)-1, -PAD/96, -PAD/96, c.shape[1]/96, c.shape[0]/96, 1.0))
 tables.append(('icons', 0, 0, glyphs))
 # shelves, tallest first

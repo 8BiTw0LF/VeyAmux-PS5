@@ -128,6 +128,7 @@ void Games::run() {
         std::string head;
         std::vector<uint8_t> body;
         if (job.kind == 0) {
+            if (ask("HELLO", head, nullptr) && head.find("veyamuxd " VEYD_VERSION) == std::string::npos) { logLine("helper: %s is an older one", head.c_str()); ask("STOP", head, nullptr); wake(); }
             const bool ok = (ask("LIST", head, &body) || (wake() && ask("LIST", head, &body))) && head.compare(0, 3, "OK ") == 0;
             std::vector<Game> games = parseGames(std::string(body.begin(), body.end()));
             std::lock_guard l(m_);
@@ -152,6 +153,8 @@ void Games::run() {
             std::lock_guard l(m_);
             pictures_.push_back(std::move(p));
         } else {
+            const int test = watch;
+            ask(test < 0 ? "WATCH OFF" : "WATCH " + std::to_string(test), head, nullptr);   // (an older helper that still runs does not know it)
             const bool answered = ask("LAUNCH " + job.id, head, nullptr);
             std::lock_guard l(m_);
             launch_ = answered && head.compare(0, 2, "OK") == 0 ? Launch::Accepted : Launch::Refused;

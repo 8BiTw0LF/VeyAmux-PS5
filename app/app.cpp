@@ -41,13 +41,14 @@ void App::load() {
         else if (key == "moving") set.moving = v != 0;
         else if (key == "tv") set.tv = v != 0;
         else if (key == "smooth") set.smooth = v != 0;
+        else if (key == "touchtest") set.touchTest = v != 0;
     }
 }
 void App::save() const {
     if (test) return;
     const std::string part = settingsPath + ".new";
     { std::ofstream f(part);
-      f << "theme " << set.theme << "\nlanguage " << set.language << "\nvolume " << set.volume << "\nmusic " << int(set.music) << "\nmoving " << int(set.moving) << "\ntv " << int(set.tv) << "\nsmooth " << int(set.smooth) << "\n";
+      f << "theme " << set.theme << "\nlanguage " << set.language << "\nvolume " << set.volume << "\nmusic " << int(set.music) << "\nmoving " << int(set.moving) << "\ntv " << int(set.tv) << "\nsmooth " << int(set.smooth) << "\ntouchtest " << int(set.touchTest) << "\n";
       for (const auto &c : set.core) f << "core " << c.first << " " << c.second << "\n";
       if (!f.flush()) return; }
     chmod(part.c_str(), 0666);                         // (the console's FTP server is another process)
@@ -100,7 +101,7 @@ void App::press(uint32_t b) {
         if (dx) picked_ = std::clamp(picked_ + dx, 0, n - 1);
         if (dy > 0) picked_ = picked_ / kColumns < (n - 1) / kColumns ? std::min(picked_ + kColumns, n - 1) : picked_;
         if (dy < 0 && picked_ >= kColumns) picked_ -= kColumns;
-        if (b == PAD_CROSS) { games.start(list_[size_t(picked_)].id); leaving_ = 0; }
+        if (b == PAD_CROSS) { games.watch = set.touchTest ? set.language : -1; games.start(list_[size_t(picked_)].id); leaving_ = 0; }
         break; }
     case Page::Play: break;
     case Page::RetroList: {
@@ -134,14 +135,15 @@ void App::press(uint32_t b) {
         break; }
     case Page::Settings:
         if (b == PAD_CIRCLE) { go(Page::Start); break; }
-        setting_ = std::clamp(setting_ + dy, 0, 5);
-        if (b == PAD_CROSS && setting_ == 5) { quit = true; break; }
+        setting_ = std::clamp(setting_ + dy, 0, 6);
+        if (b == PAD_CROSS && setting_ == 6) { quit = true; break; }
         if (const int step = dx ? dx : b == PAD_CROSS ? 1 : 0) {
             if (setting_ == 0) { theme(step); break; }
             if (setting_ == 1) set.language = (set.language + step + 8) % 8;
             else if (setting_ == 2) set.music = !set.music;
             else if (setting_ == 3) set.volume = b == PAD_CROSS ? (set.volume + 1) % 11 : std::clamp(set.volume + step, 0, 10);
             else if (setting_ == 4) { set.moving = !set.moving; backdropStale = true; }
+            else if (setting_ == 5) set.touchTest = !set.touchTest;
             else break;
             changed = true; save();
         }
@@ -215,7 +217,10 @@ void App::button(const char *glyph, float x, float y, float size) {
     const float w = wide ? size * 1.5f : size;
     ui.fill(x, y, w, size, rgb(0x101014, .75f), wide ? size * .3f : size / 2);
     ui.line(x, y, w, size, c.text.alpha(.55f), wide ? size * .3f : size / 2, 1.6f);
-    ui.text(glyph, x + w / 2, y + size / 2 - (wide ? size * .34f : size * .46f), { wide ? Bold : MonoBold, size * (wide ? .54f : .74f), c.text }, Align::Center);
+    if (wide) { ui.text(glyph, x + w / 2, y + size / 2 - size * .3375f, { Bold, size * .54f, c.text }, Align::Center); return; }
+    // the four symbols are pictures around the button's middle: a font's lie on its baseline, each at a height of its own
+    const std::string g = glyph; const float s = size * .74f;
+    ui.icon(g == "×" ? icon::button_cross : g == "○" ? icon::button_circle : g == "□" ? icon::button_square : icon::button_triangle, x + (size - s) / 2, y + (size - s) / 2, s, c.text);
 }
 
 void App::hints(const std::vector<Hint> &list, float y) {
@@ -603,18 +608,19 @@ void App::drawDemo() {
 void App::drawSettings() {
     const Theme &c = th();
     backdrop(.55f); top();
-    const float w = 1040, rowH = 88, x = (W - w) / 2, h = 6 * rowH + 48, y = 226;
-    ui.text(t(tr::settings), x + 4, 142, { c.head, 44 * c.headScale, c.heading, c.bg.alpha(.8f), 3, c.headCaps });
+    const float w = 1040, rowH = 88, x = (W - w) / 2, h = 7 * rowH + 48, y = 196;
+    ui.text(t(tr::settings), x + 4, 116, { c.head, 44 * c.headScale, c.heading, c.bg.alpha(.8f), 3, c.headCaps });
     ui.fill(x, y, w, h, c.surfaceDeep.alpha(.94f), 22 * c.round); ui.line(x, y, w, h, set.theme == Retro ? rgb(0) : c.accent.alpha(.4f), 22 * c.round, 1.8f);
-    const struct { uint32_t icon; const Text *name; std::string value; } rows[6] = { { icon::sparkles, &tr::theme, th().title }, { icon::home, &tr::language, kLanguageNames[set.language] }, { set.music ? icon::music : icon::music_off, &tr::music, t(set.music ? tr::on : tr::off) },
-        { icon::volume, &tr::volume, "" }, { icon::waves, &tr::moving, t(set.moving ? tr::on : tr::off) }, { icon::power, &tr::quit, "" } };
-    for (int i = 0; i < 6; ++i) {
+    const struct { uint32_t icon; const Text *name; std::string value; } rows[7] = { { icon::sparkles, &tr::theme, th().title }, { icon::globe, &tr::language, kLanguageNames[set.language] }, { set.music ? icon::music : icon::music_off, &tr::music, t(set.music ? tr::on : tr::off) },
+        { icon::volume, &tr::volume, "" }, { icon::waves, &tr::moving, t(set.moving ? tr::on : tr::off) },
+        { icon::gamepad, &tr::touchTest, t(set.touchTest ? tr::on : tr::off) }, { icon::power, &tr::quit, "" } };
+    for (int i = 0; i < 7; ++i) {
         const float ry = y + 24 + float(i) * rowH; const bool on = setting_ == i;
         if (on) { ui.fill(x + 16, ry + 5, w - 32, rowH - 10, c.accent.alpha(.20f), 14 * c.round); ui.line(x + 16, ry + 5, w - 32, rowH - 10, c.accent, 14 * c.round, 2.4f); }
         ui.icon(rows[i].icon, x + 44, ry + 27, 34, on ? c.accent2 : c.label); ui.fit(t(*rows[i].name), x + 102, ry + 28, 480, { on ? c.strong : c.body, 25, c.text });
         const float vx = x + w - 230;
         if (i == 3) { for (int k = 0; k < 10; ++k) ui.fill(vx - 124 + float(k) * 26, ry + 31, 20, 26, k < set.volume ? mix(c.g0, c.g1, float(k) / 9) : c.text.alpha(.13f), 5 * c.round); }
-        else if (i < 5) { ui.fit(rows[i].value, vx, ry + 28, 260, { c.strong, 25, on ? c.heading : c.label }, Align::Center); if (on) { ui.text("‹", vx - 168, ry + 24, { Bold, 32, c.accent2 }); ui.text("›", vx + 156, ry + 24, { Bold, 32, c.accent2 }); } }
+        else if (i < 6) { ui.fit(rows[i].value, vx, ry + 28, 260, { c.strong, 25, on ? c.heading : c.label }, Align::Center); if (on) { ui.text("‹", vx - 168, ry + 24, { Bold, 32, c.accent2 }); ui.text("›", vx + 156, ry + 24, { Bold, 32, c.accent2 }); } }
     }
     ui.text("VeyAmux " VEYAMUX_VERSION " · GPL-3.0 · Nexus 3: 8BiTw0LF · MihawkGen, PS5 Vulkan: Mihawk · Mesa RADV", W / 2, y + h + 30, { c.body, 18, c.label, c.bg.alpha(.8f), 2 }, Align::Center);
     hints({ { "×", t(tr::choose) }, { "○", t(tr::back) } }, H - 78);
