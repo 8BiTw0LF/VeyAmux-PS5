@@ -17,8 +17,42 @@
 #define INSIDE __attribute__((section("vey_inside"), noinline, used, no_stack_protector))
 extern const unsigned char __start_vey_inside[], __stop_vey_inside[];
 
+/* What drawing a menu needs, looked up in the interface's own Mono world. Nothing is created or changed here; the pointers come
+ * from inside.h, the strings too. A bit per thing in s->found, and the "main thread only" guard's code so this side can see it. */
+/* What drawing a menu needs, looked up in the interface's own Mono world. Nothing is created or changed. Every name comes from
+ * s->text (NUL between, the order set on this side), because a string written in here would not be copied into the other process.
+ * A bit per thing in s->found, and the "main thread only" guard's code so this side can see it. */
+INSIDE static void inside_probe(struct inside *s) {
+    s->probed = 1; s->found = 0;
+    const char *t[16]; int n = 0; const char *p = s->text, *end = s->text + sizeof(s->text);
+    while (n < 16 && p < end) { t[n++] = p; while (p < end && *p) ++p; ++p; }   /* 0 appsys-ns 1 LayerManager 2 FindContainerSceneByPath 3 ui2-ns 4 Scene 5 Widget 6 Label 7 ImageBox 8 UIFont 9 pui-ns 10 Application 11 UIColor 12 core-ns 13 Diagnostics 14 CheckRunningOnMainThread */
+    if (n < 15) return;
+    void *d = s->root_domain ? s->root_domain() : (void *)0; if (!d) return;
+    s->found |= 1u; s->thread_attach(d);
+    void *pui = 0, *app = 0, *core = 0, *a;
+    if ((a = s->assembly_open(d, s->pui_dll))) pui = s->assembly_image(a);
+    if ((a = s->assembly_open(d, s->appsys_dll))) app = s->assembly_image(a);
+    if ((a = s->assembly_open(d, s->core_dll))) core = s->assembly_image(a);
+    s->found |= pui ? 2u : 0u; s->found |= app ? 4u : 0u; s->found |= core ? 8u : 0u;
+    if (app) { void *c = s->class_from(app, t[0], t[1]); if (c && s->method_from(c, t[2], 1)) s->found |= 16u; }
+    if (pui) {
+        if (s->class_from(pui, t[3], t[4])) s->found |= 32u;
+        if (s->class_from(pui, t[3], t[5])) s->found |= 64u;
+        if (s->class_from(pui, t[3], t[6])) s->found |= 128u;
+        if (s->class_from(pui, t[3], t[7])) s->found |= 256u;
+        if (s->class_from(pui, t[3], t[8])) s->found |= 512u;
+        if (s->class_from(pui, t[9], t[10])) s->found |= 1024u;
+        if (s->class_from(pui, t[9], t[11])) s->found |= 2048u;
+    }
+    if (core) {
+        void *c = s->class_from(core, t[12], t[13]), *m = c ? s->method_from(c, t[14], 0) : (void *)0;
+        void *code = m ? s->compile(m) : (void *)0;
+        if (code) { s->found |= 4096u; s->guard = (uint64_t)code; for (int i = 0; i < 16; ++i) s->guard_bytes[i] = ((volatile uint8_t *)code)[i]; }
+    }
+}
 INSIDE static void *inside_loop(void *argument) {
     struct inside *const s = argument; uint32_t bad = 0, turns = 0;
+    if (s->probe) inside_probe(s);
     for (;;) {                                      /* it must never return: that can take the console's interface down */
         ++s->beats;
         if (s->quiet) { s->buttons = 0; s->rest(1000000); continue; }
@@ -62,12 +96,23 @@ static int debug_mode(void) {
     return 0;
 }
 
-int inside_enter(pid_t shell, uint64_t *page, int *detail) {
+int inside_enter(pid_t shell, uint64_t *page, int *detail, int probe) {
     static const char *const kernel[] = { "libkernel_sys.sprx", "libkernel.sprx", "libkernel_web.sprx", NULL }, *const pads[] = { "libScePad.sprx", NULL }, *const users[] = { "libSceUserService.sprx", NULL };
     struct inside s; memset(&s, 0, sizeof(s)); s.magic = INSIDE_MAGIC; s.handle = s.user = -1; s.created = -777; *detail = 0;
     s.user_of = (void *)function(shell, users, "sceUserServiceGetForegroundUser");
     s.open = (void *)function(shell, pads, "scePadOpen"); s.handle_of = (void *)function(shell, pads, "scePadGetHandle"); s.read = (void *)function(shell, pads, "scePadReadState"); s.close = (void *)function(shell, pads, "scePadClose");
     s.rest = (void *)function(shell, kernel, "sceKernelUsleep"); s.thread = (void *)function(shell, kernel, "pthread_create");
+    static const char *const mono[] = { "libmonosgen-2.0.sprx", "libmonosgen-2.0.0.sprx", NULL };
+    s.root_domain = (void *)function(shell, mono, "mono_get_root_domain"); s.thread_attach = (void *)function(shell, mono, "mono_thread_attach"); s.domain = (void *)function(shell, mono, "mono_domain_get");
+    s.assembly_open = (void *)function(shell, mono, "mono_domain_assembly_open"); s.assembly_image = (void *)function(shell, mono, "mono_assembly_get_image");
+    s.class_from = (void *)function(shell, mono, "mono_class_from_name"); s.method_from = (void *)function(shell, mono, "mono_class_get_method_from_name");
+    s.compile = (void *)function(shell, mono, "mono_compile_method"); s.property_from = (void *)function(shell, mono, "mono_class_get_property_from_name");
+    s.probe = probe && s.root_domain && s.class_from && s.compile;
+    snprintf(s.pui_dll, sizeof(s.pui_dll), "%s", "/system_ex/common_ex/lib/Sce.PlayStation.PUI.dll");
+    snprintf(s.appsys_dll, sizeof(s.appsys_dll), "%s", "/system_ex/common_ex/lib/Sce.Vsh.ShellUI.AppSystem.dll");
+    snprintf(s.core_dll, sizeof(s.core_dll), "%s", "/system_ex/common_ex/lib/Sce.PlayStation.Core.dll");
+    { static const char *const names[] = { "Sce.Vsh.ShellUI.AppSystem", "LayerManager", "FindContainerSceneByPath", "Sce.PlayStation.PUI.UI2", "Scene", "Widget", "Label", "ImageBox", "UIFont", "Sce.PlayStation.PUI", "Application", "UIColor", "Sce.PlayStation.Core.Runtime", "Diagnostics", "CheckRunningOnMainThread" };
+      size_t at = 0; for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) { const size_t l = strlen(names[i]) + 1; if (at + l <= sizeof(s.text)) { memcpy(s.text + at, names[i], l); at += l; } } }
     if (!s.user_of || !s.open || !s.handle_of || !s.read || !s.close || !s.rest || !s.thread) {      /* nothing has been touched yet */
         *detail = (s.user_of ? 0 : 1) + (s.open ? 0 : 2) + (s.handle_of ? 0 : 4) + (s.read ? 0 : 8) + (s.close ? 0 : 16) + (s.rest ? 0 : 32) + (s.thread ? 0 : 64); return 1;
     }

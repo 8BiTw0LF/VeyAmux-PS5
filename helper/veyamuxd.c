@@ -136,13 +136,13 @@ static int go_inside(pid_t shell, uint64_t *page) {
     if (pid == shell && pid) { record("the page is gone"); return 21; }
     static const char *const others[] = { "/system_tmp/padoverlay_shellui.pid", "/system_tmp/commonfps_shellui.stage" };
     for (int i = 0; i < 2; ++i) if ((f = fopen(others[i], "r"))) { long other = 0; const int n = fscanf(f, "%ld", &other); fclose(f); if (n == 1 && other == shell) { record("another overlay is there: %s", others[i]); return 22; } }
-    const int e = inside_enter(shell, page, &detail); record("into the interface (%d): step %d, %08x", (int)shell, e, (unsigned)detail);
+    const int e = inside_enter(shell, page, &detail, 1); record("into the interface (%d): step %d, %08x", (int)shell, e, (unsigned)detail);
     if (e) return e;
     if ((f = fopen(NOTE_OF_PAGE, "w"))) { fprintf(f, "%ld %llx\n", (long)shell, (unsigned long long)*page); fclose(f); }
     return 0;
 }
 static void watch(unsigned ms) {
-    static int state, still; static unsigned since = 1000, playing; static char front[32]; static pid_t shell; static uint64_t page; static uint32_t beats, seen;
+    static int state, still, probe_said; static unsigned since = 1000, playing; static char front[32]; static pid_t shell; static uint64_t page; static uint32_t beats, seen;
     if (watching < 0 || !watched[0]) { state = 0; return; }
     if ((since += ms) >= 1000) { since = 0; if (!running(front, sizeof(front))) front[0] = 0; }
     if (strncmp(front, watched, VEYD_TITLE) != 0) { if (state == 2) { record("%s has ended", watched); watched[0] = 0; } state = 0; playing = 0; held(0, 0); return; }
@@ -151,11 +151,17 @@ static void watch(unsigned ms) {
         if ((playing += ms) < 12000) return;
         shell = process("SceShellUI"); char name[256]; game_name(watched, name, sizeof(name)); record("---- %s (%s), firmware %08x, interface %d", watched, name, kernel_get_fw_version(), (int)shell);
         const int e = shell > 0 ? go_inside(shell, &page) : 23; if (e) { sorry(e); state = 3; return; }
-        look_ahead(shell); state = 2; still = 0; beats = seen = 0; return;
+        look_ahead(shell); state = 2; still = 0; beats = seen = 0; probe_said = 0; return;
     }
     struct inside s; if (!inside_look(shell, page, &s)) { record("the page cannot be read"); sorry(24); state = 3; return; }
     if (s.beats == beats) { if ((still += (int)ms) > 5000) { record("it stands still at %u: handle %d, %08x", (unsigned)s.beats, (int)s.handle, (unsigned)s.error); sorry(25); state = 3; } return; }
     beats = s.beats; still = 0;
+    if (s.probed && !probe_said) { probe_said = 1;
+        record("menu check: %s%s%s%s%s%s%s%s%s%s%s%s%s", s.found & 1 ? "domain " : "no-domain ", s.found & 2 ? "pui " : "NO-pui ", s.found & 4 ? "appsys " : "NO-appsys ", s.found & 8 ? "core " : "NO-core ",
+            s.found & 16 ? "scene-finder " : "NO-scene-finder ", s.found & 32 ? "Scene " : "NO-Scene ", s.found & 64 ? "Widget " : "NO-Widget ", s.found & 128 ? "Label " : "NO-Label ", s.found & 256 ? "ImageBox " : "NO-ImageBox ",
+            s.found & 512 ? "UIFont " : "NO-UIFont ", s.found & 1024 ? "Application " : "NO-Application ", s.found & 2048 ? "UIColor " : "NO-UIColor ", s.found & 4096 ? "guard" : "NO-guard");
+        if (s.found & 4096) record("the main-thread guard is at %llx: %02x %02x %02x %02x %02x %02x", (unsigned long long)s.guard, s.guard_bytes[0], s.guard_bytes[1], s.guard_bytes[2], s.guard_bytes[3], s.guard_bytes[4], s.guard_bytes[5]);
+        record("everything for the menu: %s", (s.found & 0x1fff) == 0x1fff ? "yes" : "something is missing (above)"); }
     if (s.buttons && !seen) { seen = 1; record("the controller is read: handle %08x, buttons %08x", (unsigned)s.handle, (unsigned)s.buttons); }
     if (!seen && beats > 40 && s.handle < 0) { record("no controller there: %08x", (unsigned)s.error); sorry(26); state = 3; return; }
     if (held((s.buttons & PAD_TOUCH) != 0, ms)) { record("touch pad held for 3 seconds"); toast(heard[watching]); }

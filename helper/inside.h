@@ -23,7 +23,23 @@ struct inside {                                     /* the page both sides see *
     int (*rest)(uint32_t);
     int (*thread)(void *, const void *, void *(*)(void *), void *);
     uint64_t id;
+    /* reading the interface to see what drawing a menu needs: filled in once, nothing is changed (inside_loop) */
+    int32_t probe, probed;                            // probe: do it; probed: done
+    uint32_t found;                                   // one bit a thing found (inside.c lists them)
+    uint64_t guard;                                   // the "main thread only" check's code, 0 if not found
+    uint8_t guard_bytes[16];
+    void *(*root_domain)(void);
+    void *(*thread_attach)(void *);
+    void *(*domain)(void);
+    void *(*assembly_open)(void *, const char *);
+    void *(*assembly_image)(void *);
+    void *(*class_from)(void *, const char *, const char *);
+    void *(*method_from)(void *, const char *, int);
+    void *(*compile)(void *);
+    void *(*property_from)(void *, const char *);
+    char pui_dll[96], appsys_dll[96], core_dll[96];
+    char text[640];                                   // the class and method names, NUL between, filled on this side (inside.c sets the order)
 };
 /* 0, or where it stopped (the numbers are in inside.c); page: where struct inside is in that process. */
-int inside_enter(pid_t shell, uint64_t *page, int *detail);
+int inside_enter(pid_t shell, uint64_t *page, int *detail, int probe);   // probe: also read what a menu needs
 int inside_look(pid_t shell, uint64_t page, struct inside *out);   /* 1: it is ours and was read */

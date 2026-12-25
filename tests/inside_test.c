@@ -64,14 +64,14 @@ int main(void) {
     c = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0); c->user = 1; c->refuse = 1; setvbuf(stdout, NULL, _IOLBF, 0);
     const pid_t p = fork(); if (p == 0) { pthread_t t; for (int i = 0; i < 2; ++i) pthread_create(&t, NULL, work, NULL); work(NULL); }
     usleep(200000); uint64_t at = 0; int detail = 0; struct inside s;
-    gone = 1; uint64_t before = c->work; check(inside_enter(p, &at, &detail) == 1 && detail == 2 && auth == 5, "a console without the function: stopped before anything is touched"); gone = 0;
-    const int e = inside_enter(p, &at, &detail); check(e == 0 && at && auth == 5, "the thread is started"); if (e) { printf("step %d %08x\n", e, (unsigned)detail); kill(p, SIGKILL); return 1; }
+    gone = 1; uint64_t before = c->work; check(inside_enter(p, &at, &detail, 0) == 1 && detail == 2 && auth == 5, "a console without the function: stopped before anything is touched"); gone = 0;
+    const int e = inside_enter(p, &at, &detail, 0); check(e == 0 && at && auth == 5, "the thread is started"); if (e) { printf("step %d %08x\n", e, (unsigned)detail); kill(p, SIGKILL); return 1; }
     s = now(p, at); check(s.beats > 3 && s.handle == 9 && s.buttons == 0, "refused to open the controller, it takes the open one");
     c->buttons = 0x100000; check(now(p, at).buttons == 0x100000, "the touch pad is seen"); c->buttons = 0x80100000; check(now(p, at).buttons == 0, "but not under a system menu");
     c->buttons = 1; c->refuse = 0; c->fail = 1; usleep(1500000); check(now(p, at).buttons == 0 && c->closed, "a controller that is gone is let go"); c->fail = 0; usleep(200000); s = now(p, at); check(s.handle == 7 && s.buttons == 1, "and taken again");
     c->user = 2; for (int i = 0; i < 40 && s.user != 2; ++i) s = now(p, at); check(s.user == 2, "another player's controller");
     before = c->work; usleep(300000); int st; check(c->work > before + 20 && c->wrong == 0 && waitpid(p, &st, WNOHANG) == 0, "the process itself goes on, unharmed");
-    int fine = 1; for (int i = 0; i < 25; ++i) { uint64_t more = 0; fine &= inside_enter(p, &more, &detail) == 0 && more != at; } usleep(300000); before = c->work; usleep(200000);
+    int fine = 1; for (int i = 0; i < 25; ++i) { uint64_t more = 0; fine &= inside_enter(p, &more, &detail, 0) == 0 && more != at; } usleep(300000); before = c->work; usleep(200000);
     check(fine && c->work > before && c->wrong == 0 && waitpid(p, &st, WNOHANG) == 0, "stopped at 25 more moments, and always right again");
     kill(p, SIGKILL); return bad != 0;
 }
