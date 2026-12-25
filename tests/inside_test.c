@@ -36,6 +36,10 @@ intptr_t kernel_dynlib_dlsym(pid_t p, uint32_t h, const char *n) {
     return 0;
 }
 static uint64_t auth = 5; uint64_t kernel_get_ucred_authid(pid_t p) { (void)p; return auth; } int32_t kernel_set_ucred_authid(pid_t p, uint64_t a) { (void)p; auth = a; return 0; }
+int kernel_get_targetid(uint8_t *t) { *t = 0x82; return 0; } int kernel_set_targetid(uint8_t t) { (void)t; return 0; }
+int kernel_get_utokflags(uint8_t *u) { *u = 0x01; return 0; } int kernel_set_utokflags(uint8_t u) { (void)u; return 0; }
+int kernel_get_secflags(uint32_t *s) { *s = 0x14; return 0; } int kernel_set_secflags(uint32_t s) { (void)s; return 0; }
+int kernel_get_qaflags(uint8_t q[16]) { memset(q, 0, 16); q[1] = 0x03; q[2] = 0x01; return 0; } int kernel_set_qaflags(const uint8_t *q) { (void)q; return 0; }
 int kernel_proc_copyout(pid_t p, intptr_t a, void *to, size_t n) { struct iovec l = { to, n }, r = { (void *)a, n }; return process_vm_readv(p, &l, 1, &r, 1, 0) == (ssize_t)n ? 0 : -1; }
 
 /* ---- pt.c for Linux */

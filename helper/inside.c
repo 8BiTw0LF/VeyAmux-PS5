@@ -50,6 +50,18 @@ static intptr_t function(pid_t pid, const char *const *libraries, const char *na
     return 0;
 }
 
+/* From firmware 7.00 up, ptrace is refused until these kernel flags are set (ps5-payload-dev/elfldr, enable_debug_mode, by John
+ * Tornblom, GPL-3.0). An ELF loader built for 14.00+ has usually set them already; this does no harm if so. Done once. */
+static int debug_mode(void) {
+    uint8_t target = 0, utok = 0, qa[16]; uint32_t sec = 0;
+    if (kernel_get_targetid(&target) || kernel_get_secflags(&sec) || kernel_get_utokflags(&utok) || kernel_get_qaflags(qa)) return -1;
+    if (target != 0x82 && kernel_set_targetid(0x82)) return -2;
+    if ((utok & 0x01) != 0x01 && kernel_set_utokflags((uint8_t)(utok | 0x01))) return -3;
+    if ((sec & 0x14) != 0x14 && kernel_set_secflags(sec | 0x14)) return -4;
+    if (((qa[1] & 0x03) != 0x03 || (qa[2] & 0x01) != 0x01)) { qa[1] |= 0x03; qa[2] |= 0x01; if (kernel_set_qaflags(qa)) return -5; }
+    return 0;
+}
+
 int inside_enter(pid_t shell, uint64_t *page, int *detail) {
     static const char *const kernel[] = { "libkernel_sys.sprx", "libkernel.sprx", "libkernel_web.sprx", NULL }, *const pads[] = { "libScePad.sprx", NULL }, *const users[] = { "libSceUserService.sprx", NULL };
     struct inside s; memset(&s, 0, sizeof(s)); s.magic = INSIDE_MAGIC; s.handle = s.user = -1; s.created = -777; *detail = 0;
@@ -61,6 +73,7 @@ int inside_enter(pid_t shell, uint64_t *page, int *detail) {
     }
     const size_t size = (size_t)(__stop_vey_inside - __start_vey_inside), room = (size + 0x3fff) & ~(size_t)0x3fff;
     const pid_t self = getpid(); const uint64_t before = kernel_get_ucred_authid(self); int at = 2;
+    static int debug_done; if (!debug_done) { const int d = debug_mode(); if (d) { *detail = d; return 14; } debug_done = 1; }   /* ptrace needs the kernel in debug mode (14.xx) */
     if (!before || kernel_set_ucred_authid(self, 0x4800000000010003ull) != 0) return 2;
     if (pt_attach(shell) != 0) { kernel_set_ucred_authid(self, before); return 3; }
     do {

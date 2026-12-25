@@ -8,3 +8,7 @@ uint64_t kernel_get_ucred_authid(pid_t);
 int32_t kernel_set_ucred_authid(pid_t, uint64_t);
 int kernel_mprotect(pid_t, intptr_t, size_t, int);
 int kernel_proc_copyout(pid_t, intptr_t, void *, size_t);
+int kernel_get_targetid(uint8_t *); int kernel_set_targetid(uint8_t);
+int kernel_get_utokflags(uint8_t *); int kernel_set_utokflags(uint8_t);
+int kernel_get_secflags(uint32_t *); int kernel_set_secflags(uint32_t);
+int kernel_get_qaflags(uint8_t *); int kernel_set_qaflags(const uint8_t *);
