@@ -1,4 +1,5 @@
 #include "app.h"
+#include "../installer/progress.h"
 
 #include <algorithm>
 #include <cmath>
@@ -42,13 +43,14 @@ void App::load() {
         else if (key == "tv") set.tv = v != 0;
         else if (key == "smooth") set.smooth = v != 0;
         else if (key == "touchtest") set.touchTest = v != 0;
+        else if (key == "tests") set.tests = v != 0;
     }
 }
 void App::save() const {
     if (test) return;
     const std::string part = settingsPath + ".new";
     { std::ofstream f(part);
-      f << "theme " << set.theme << "\nlanguage " << set.language << "\nvolume " << set.volume << "\nmusic " << int(set.music) << "\nmoving " << int(set.moving) << "\ntv " << int(set.tv) << "\nsmooth " << int(set.smooth) << "\ntouchtest " << int(set.touchTest) << "\n";
+      f << "theme " << set.theme << "\nlanguage " << set.language << "\nvolume " << set.volume << "\nmusic " << int(set.music) << "\nmoving " << int(set.moving) << "\ntv " << int(set.tv) << "\nsmooth " << int(set.smooth) << "\ntouchtest " << int(set.touchTest) << "\ntests " << int(set.tests) << "\n";
       for (const auto &c : set.core) f << "core " << c.first << " " << c.second << "\n";
       if (!f.flush()) return; }
     chmod(part.c_str(), 0666);                         // (the console's FTP server is another process)
@@ -135,8 +137,9 @@ void App::press(uint32_t b) {
         break; }
     case Page::Settings:
         if (b == PAD_CIRCLE) { go(Page::Start); break; }
-        setting_ = std::clamp(setting_ + dy, 0, 6);
-        if (b == PAD_CROSS && setting_ == 6) { quit = true; break; }
+        setting_ = std::clamp(setting_ + dy, 0, 8);
+        if (b == PAD_CROSS && setting_ == 8) { quit = true; break; }
+        if (b == PAD_CROSS && setting_ == 7) { updater.start(set.tests); closing_ = 0; go(Page::Update); break; }
         if (const int step = dx ? dx : b == PAD_CROSS ? 1 : 0) {
             if (setting_ == 0) { theme(step); break; }
             if (setting_ == 1) set.language = (set.language + step + 8) % 8;
@@ -144,9 +147,14 @@ void App::press(uint32_t b) {
             else if (setting_ == 3) set.volume = b == PAD_CROSS ? (set.volume + 1) % 11 : std::clamp(set.volume + step, 0, 10);
             else if (setting_ == 4) { set.moving = !set.moving; backdropStale = true; }
             else if (setting_ == 5) set.touchTest = !set.touchTest;
+            else if (setting_ == 6) set.tests = !set.tests;
             else break;
             changed = true; save();
         }
+        break;
+    case Page::Update:
+        if (b == PAD_CIRCLE && !updater.busy()) { go(Page::Settings); setting_ = 7; }
+        if (b == PAD_CROSS && updater.state().stage == VEYU_FAILED) updater.start(set.tests);
         break;
     }
 }
@@ -174,6 +182,10 @@ void App::update(float dt) {
         if (retro.state() == RetroPlayer::State::Running && playPicture && !menu_) tip_ -= dt;
         const std::string m = retro.message();
         if (!m.empty()) { note_ = 2.5f; noteText_ = t(m == "saved" ? tr::saved : m == "loaded" ? tr::loaded : tr::failed); if (m == "loaded") { menu_ = false; retro.pause(false); } }
+        return;
+    }
+    if (page == Page::Update && updater.state().stage == VEYU_READY) {   // the installer waits for VeyAmux to close, and opens it again
+        if ((closing_ += dt) > 3) { save(); quit = true; }
         return;
     }
     if (page != Page::GameList) return;
@@ -603,24 +615,47 @@ void App::drawDemo() {
     hints({ { "×", t(tr::choose) }, { "○", t(tr::back) } }, H - 78);
 }
 
+// ---- updating
+
+void App::drawUpdate() {
+    const Theme &c = th(); const Updater::State u = updater.state();
+    backdrop(.55f); top();
+    static const Text *const steps[] = { &tr::updChecking, &tr::updDownloading, &tr::updUnpacking, &tr::updReady, &tr::updReady, &tr::updReady, &tr::updNewest };
+    static const Text *const reasons[] = { &tr::updOther, &tr::updNetwork, &tr::updNone, &tr::updBroken, &tr::updRoom, &tr::updOther, &tr::updLoader };
+    const bool failed = u.stage == VEYU_FAILED, bar = u.stage == VEYU_DOWNLOADING || u.stage == VEYU_UNPACKING;
+    const float w = 940, x = (W - w) / 2, h = 380, y = (H - h) / 2;
+    ui.fill(x, y, w, h, c.surfaceDeep.alpha(.94f), 22 * c.round); ui.line(x, y, w, h, set.theme == Retro ? rgb(0) : c.accent.alpha(.45f), 22 * c.round, 1.8f);
+    ui.icon(failed ? icon::close : u.stage == VEYU_NEWEST ? icon::check : icon::refresh, W / 2 - 36, y + 36, 72, c.accent2);
+    const std::string title = u.version.empty() ? t(tr::update) : "VeyAmux " + u.version;
+    ui.fit(title, W / 2, y + 130, w - 80, { c.strong, 34, c.heading }, Align::Center);
+    ui.wrap(t(failed ? *reasons[std::clamp(u.reason, 0, 6)] : *steps[std::clamp(u.stage, 0, 6)]), W / 2, y + 194, w - 140, { c.body, 25, c.text }, Align::Center);
+    if (bar) {
+        const float bw = w - 200, r = 9 * c.round; ui.fill(W / 2 - bw / 2, y + 268, bw, 18, c.text.alpha(.14f), r);
+        if (u.percent > 0) ui.shape(FillRight, W / 2 - bw / 2, y + 268, std::max(18.f, bw * float(std::min(u.percent, 100)) / 100), 18, c.g0, c.g1, r);
+        ui.text(std::to_string(u.percent) + " %", W / 2, y + 302, { c.strong, 23, c.label }, Align::Center);
+    }
+    if (failed) hints({ { "×", t(tr::again) }, { "○", t(tr::back) } }, H - 78); else if (!updater.busy()) hints({ { "○", t(tr::back) } }, H - 78);
+}
+
 // ---- settings
 
 void App::drawSettings() {
     const Theme &c = th();
     backdrop(.55f); top();
-    const float w = 1040, rowH = 88, x = (W - w) / 2, h = 7 * rowH + 48, y = 196;
-    ui.text(t(tr::settings), x + 4, 116, { c.head, 44 * c.headScale, c.heading, c.bg.alpha(.8f), 3, c.headCaps });
+    const float w = 1040, rowH = 76, x = (W - w) / 2, h = 9 * rowH + 48, y = 170;
+    ui.text(t(tr::settings), x + 4, 94, { c.head, 44 * c.headScale, c.heading, c.bg.alpha(.8f), 3, c.headCaps });
     ui.fill(x, y, w, h, c.surfaceDeep.alpha(.94f), 22 * c.round); ui.line(x, y, w, h, set.theme == Retro ? rgb(0) : c.accent.alpha(.4f), 22 * c.round, 1.8f);
-    const struct { uint32_t icon; const Text *name; std::string value; } rows[7] = { { icon::sparkles, &tr::theme, th().title }, { icon::globe, &tr::language, kLanguageNames[set.language] }, { set.music ? icon::music : icon::music_off, &tr::music, t(set.music ? tr::on : tr::off) },
+    const struct { uint32_t icon; const Text *name; std::string value; } rows[9] = { { icon::sparkles, &tr::theme, th().title }, { icon::globe, &tr::language, kLanguageNames[set.language] }, { set.music ? icon::music : icon::music_off, &tr::music, t(set.music ? tr::on : tr::off) },
         { icon::volume, &tr::volume, "" }, { icon::waves, &tr::moving, t(set.moving ? tr::on : tr::off) },
-        { icon::gamepad, &tr::touchTest, t(set.touchTest ? tr::on : tr::off) }, { icon::power, &tr::quit, "" } };
-    for (int i = 0; i < 7; ++i) {
+        { icon::gamepad, &tr::touchTest, t(set.touchTest ? tr::on : tr::off) }, { icon::flask, &tr::testVersions, t(set.tests ? tr::on : tr::off) },
+        { icon::refresh, &tr::update, VEYAMUX_VERSION }, { icon::power, &tr::quit, "" } };
+    for (int i = 0; i < 9; ++i) {
         const float ry = y + 24 + float(i) * rowH; const bool on = setting_ == i;
         if (on) { ui.fill(x + 16, ry + 5, w - 32, rowH - 10, c.accent.alpha(.20f), 14 * c.round); ui.line(x + 16, ry + 5, w - 32, rowH - 10, c.accent, 14 * c.round, 2.4f); }
-        ui.icon(rows[i].icon, x + 44, ry + 27, 34, on ? c.accent2 : c.label); ui.fit(t(*rows[i].name), x + 102, ry + 28, 480, { on ? c.strong : c.body, 25, c.text });
+        ui.icon(rows[i].icon, x + 44, ry + 21, 34, on ? c.accent2 : c.label); ui.fit(t(*rows[i].name), x + 102, ry + 22, 480, { on ? c.strong : c.body, 25, c.text });
         const float vx = x + w - 230;
-        if (i == 3) { for (int k = 0; k < 10; ++k) ui.fill(vx - 124 + float(k) * 26, ry + 31, 20, 26, k < set.volume ? mix(c.g0, c.g1, float(k) / 9) : c.text.alpha(.13f), 5 * c.round); }
-        else if (i < 6) { ui.fit(rows[i].value, vx, ry + 28, 260, { c.strong, 25, on ? c.heading : c.label }, Align::Center); if (on) { ui.text("‹", vx - 168, ry + 24, { Bold, 32, c.accent2 }); ui.text("›", vx + 156, ry + 24, { Bold, 32, c.accent2 }); } }
+        if (i == 3) { for (int k = 0; k < 10; ++k) ui.fill(vx - 124 + float(k) * 26, ry + 25, 20, 26, k < set.volume ? mix(c.g0, c.g1, float(k) / 9) : c.text.alpha(.13f), 5 * c.round); }
+        else if (i < 8) { ui.fit(rows[i].value, vx, ry + 22, 260, { c.strong, 25, on ? c.heading : c.label }, Align::Center); if (on && i < 7) { ui.text("‹", vx - 168, ry + 18, { Bold, 32, c.accent2 }); ui.text("›", vx + 156, ry + 18, { Bold, 32, c.accent2 }); } }
     }
     ui.text("VeyAmux " VEYAMUX_VERSION " · GPL-3.0 · Nexus 3: 8BiTw0LF · MihawkGen, PS5 Vulkan: Mihawk · Mesa RADV", W / 2, y + h + 30, { c.body, 18, c.label, c.bg.alpha(.8f), 2 }, Align::Center);
     hints({ { "×", t(tr::choose) }, { "○", t(tr::back) } }, H - 78);
@@ -628,7 +663,7 @@ void App::drawSettings() {
 
 void App::draw() {
     ui.begin();
-    switch (page) { case Page::Start: drawStart(); break; case Page::GameList: drawGames(); break; case Page::RetroList: drawRetro(); break; case Page::Play: drawPlay(); break; case Page::Demo: drawDemo(); break; case Page::Settings: drawSettings(); break; }
+    switch (page) { case Page::Update: drawUpdate(); break; case Page::Start: drawStart(); break; case Page::GameList: drawGames(); break; case Page::RetroList: drawRetro(); break; case Page::Play: drawPlay(); break; case Page::Demo: drawDemo(); break; case Page::Settings: drawSettings(); break; }
     if (leaving_ > 0) ui.fill(0, 0, W, H, rgb(0, std::clamp(leaving_ * .8f, 0.f, .6f)));
 }
 

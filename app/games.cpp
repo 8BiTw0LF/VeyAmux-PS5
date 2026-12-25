@@ -75,13 +75,12 @@ bool Games::ask(const std::string &line, std::string &head, std::vector<uint8_t>
     return ok;
 }
 
-// The console's ELF loader (elfldr, port 9021: part of the homebrew environment) starts what it is sent. The helper is ours,
-// from the title's own folder; it says so and ends by itself when one is running already.
-bool Games::wake() {
-    if (helper.empty()) return false;
-    std::ifstream f(helper, std::ios::binary);
+// The console's ELF loader (elfldr, port 9021: part of the homebrew environment) starts what it is sent. The programs are ours,
+// from the title's own folder. The connection stays open: the loader may take a closed one for a wish to stop.
+bool sendToLoader(const std::string &path, const char *name, int *connection) {
+    std::ifstream f(path, std::ios::binary);
     const std::vector<char> elf{ std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>() };
-    if (elf.size() < 64 || std::memcmp(elf.data(), "\177ELF", 4) != 0) { logLine("helper: veyamuxd.elf is missing from VeyAmux' folder"); return false; }
+    if (elf.size() < 64 || std::memcmp(elf.data(), "\177ELF", 4) != 0) { logLine("%s: %s is missing from VeyAmux' folder", name, path.c_str()); return false; }
     const int s = socket(AF_INET, SOCK_STREAM, 0);
     if (s < 0) return false;
     timeval tv{ 5, 0 };
@@ -89,17 +88,21 @@ bool Games::wake() {
     sockaddr_in a{};
     a.sin_family = AF_INET; a.sin_port = htons(VEYD_LOADER_PORT); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     bool ok = connect(s, reinterpret_cast<sockaddr *>(&a), sizeof(a)) == 0;
-    if (!ok) logLine("helper: no ELF loader answers on port %d (%s)", VEYD_LOADER_PORT, std::strerror(errno));
-    const bool reached = ok;
+    if (!ok) logLine("%s: no ELF loader answers on port %d (%s)", name, VEYD_LOADER_PORT, std::strerror(errno));
     for (size_t at = 0; ok && at < elf.size();) { const ssize_t n = send(s, elf.data() + at, elf.size() - at, 0); if (n <= 0) ok = false; else at += size_t(n); }
     shutdown(s, SHUT_WR);
+    if (ok && connection) *connection = s; else close(s);
+    return ok;
+}
+bool Games::wake() {
+    int s = -1;
+    if (helper.empty() || !sendToLoader(helper, "helper", &s)) return false;
     std::string head;
-    for (int i = 0; ok && i < 20; ++i) {               // up to 5 s until it answers
+    for (int i = 0; i < 20; ++i) {                     // up to 5 s until it answers
         std::this_thread::sleep_for(std::chrono::milliseconds(250));
         if (ask("HELLO", head, nullptr)) { close(s); logLine("helper: %s", head.c_str()); return true; }
     }
-    close(s);
-    if (reached) logLine("helper: sent to the ELF loader, but it does not answer");
+    close(s); logLine("helper: sent to the ELF loader, but it does not answer");
     return false;
 }
 

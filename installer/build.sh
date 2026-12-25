@@ -15,6 +15,6 @@ fi
 sdk=${PS5_PAYLOAD_SDK:?set PS5_PAYLOAD_SDK to the payload SDK}
 "$sdk/bin/prospero-clang" -w -O2 $mini -c miniz/miniz.c -o "$work/miniz.o"
 "$sdk/bin/prospero-clang" -std=c11 -D_DEFAULT_SOURCE -D__BSD_VISIBLE=1 -O2 -Wall -Wextra -Werror $mini -DCURL_STATICLIB -I"$net/include" -Wl,--wrap=getaddrinfo -o ../VeyAmux-Installer.elf \
-    installer.c dns_ps5.c dns_packet.c "$work/ca.c" "$work/miniz.o" "${libs[@]}" -lSceSystemService -lSceNet -lSceNetCtl
+    installer.c dns_ps5.c dns_packet.c "$work/ca.c" "$work/miniz.o" "${libs[@]}" -lSceSystemService -lSceUserService -lSceNet -lSceNetCtl
 "$sdk/bin/prospero-strip" --strip-debug ../VeyAmux-Installer.elf 2>/dev/null || true
 ls -l "$root/VeyAmux-Installer.elf"

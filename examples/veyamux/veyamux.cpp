@@ -120,6 +120,7 @@ public:
 
         app_.settingsPath = PS5_APP_ROOT "/settings.txt";
         app_.games.helper = PS5_APP_ROOT "/veyamuxd.elf";
+        app_.updater.installer = PS5_APP_ROOT "/VeyAmux-Installer.elf";
         app_.test = ps5.frameBudget > 0;
         app_.load();
         app_.library.titleRoot = PS5_APP_ROOT;

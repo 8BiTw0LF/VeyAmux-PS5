@@ -4,6 +4,11 @@
  *   1. a VeyAmux-PS5-*.zip on a USB drive or in /data, if it is newer than what is installed. Nothing goes on the network then.
  *   2. the newest release on GitHub, over HTTPS with certificate checks, and only if the file has the SHA-256
  *      GitHub gives for it.
+ * With test versions on (VeyAmux' settings), the rolling pre-release "debug-build" counts too.
+ *
+ * VeyAmux may be open meanwhile: it starts this program itself (Settings -> Update), follows it over 127.0.0.1 (progress.h) and
+ * closes when all is ready; the files then take their place, and VeyAmux is opened again.
+ *
  * Everything is unpacked and checked beside the old version first; then each file takes its place. The folder itself stays (a
  * loader may have it mounted), and so does everything in it that is not VeyAmux's. No other folder is written to than
  * /data/homebrew/PPSA99271 and /data/veyamux.
@@ -15,6 +20,10 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -23,13 +32,16 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/file.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
 
 #include <curl/curl.h>
 
 #include "miniz/miniz.h"
+#include "progress.h"
 #include "sha256.h"
 #include "texts.h"
 
@@ -47,6 +59,9 @@ static const char *api = VEYI_API;
 static int lang;
 static FILE *logfile;
 
+static _Atomic int stage = VEYU_CHECKING, percent, reason, asked, wants_tests = -1;    /* what VeyAmux is told, and what it said */
+static char stage_version[48];                      /* written before the stage that shows it */
+
 typedef struct { unsigned v[3]; unsigned long long build; } version;      /* build: when that package was made, 0 if it does not say */
 
 /* ---- what people see */
@@ -63,6 +78,15 @@ extern int sceKernelSendNotificationRequest(int, notification *, size_t, int);
 extern int sceSystemServiceParamGetInt(int, int *);
 extern uint32_t sceLncUtilGetAppIdOfRunningBigApp(void);
 extern int sceLncUtilGetAppTitleId(uint32_t, char *);
+typedef struct { uint32_t size; int32_t user_id; uint32_t app_opt; uint64_t crash_report; uint64_t check_flag; } launch_param;
+extern int sceLncUtilLaunchApp(const char *, const char *argv[], launch_param *);
+extern int sceUserServiceInitialize(void *);
+extern int sceUserServiceGetForegroundUser(int *);
+static void open_again(void) {
+    int user = -1; launch_param p; memset(&p, 0, sizeof(p)); sceUserServiceInitialize(NULL);
+    const int e = sceUserServiceGetForegroundUser(&user); p.size = (uint32_t)sizeof(p); p.user_id = user;
+    note("VeyAmux opens again: %08x %08x", (unsigned)e, e == 0 ? (unsigned)sceLncUtilLaunchApp(TITLE, NULL, &p) : 0u);
+}
 
 static void toast(const char *text) { notification n; memset(&n, 0, sizeof(n)); snprintf(n.message, sizeof(n.message), "%s", text); sceKernelSendNotificationRequest(0, &n, sizeof(n), 0); }
 static int console_language(void) {                 /* the console's own setting -> texts.h' order */
@@ -77,7 +101,8 @@ static int is_running(void) {
 #else
 static void toast(const char *text) { printf("[toast] %s\n", text); }
 static int console_language(void) { const char *l = getenv("VEYI_LANG"); return l ? atoi(l) : 0; }
-static int is_running(void) { return getenv("VEYI_RUNNING") != NULL; }
+static int is_running(void) { const char *f = getenv("VEYI_RUNNING"); return f && access(f, F_OK) == 0; }
+static void open_again(void) { note("VeyAmux opens again"); }
 #endif
 
 /* ---- the network: libcurl and mbedTLS with Mozilla's certificates (installer/net.sh, cacert.pem). The console's own library
@@ -91,6 +116,7 @@ extern char dns_report[]; extern void dns_start(void);          /* dns_ps5.c */
 #endif
 static char trouble[500];                           /* why the last fetch failed, for the screen */
 typedef struct { int fd; uint64_t left; int full; } receiver;
+static int along(void *u, curl_off_t all, curl_off_t now, curl_off_t a, curl_off_t b) { (void)u; (void)a; (void)b; if (stage == VEYU_DOWNLOADING && all > 0) percent = (int)(now * 100 / all); return 0; }
 static size_t receive(char *data, size_t one, size_t n, void *u) {
     receiver *r = u; n *= one; if (n > r->left) return 0; r->left -= n;
     for (size_t done = 0; done < n;) { const ssize_t w = write(r->fd, data + done, n - done); if (w <= 0) { r->full = 1; return 0; } done += (size_t)w; }
@@ -115,6 +141,7 @@ static int fetch(const char *url, int fd, uint64_t limit) {
         curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L); curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 60L);
         curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1L); curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 30L);
         curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, receive); curl_easy_setopt(c, CURLOPT_WRITEDATA, &r); curl_easy_setopt(c, CURLOPT_ERRORBUFFER, error);
+        curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L); curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, along);
         e = curl_easy_perform(c); status = 0; curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &status); curl_easy_cleanup(c);
         if (e == CURLE_OK) { if (status != 200) snprintf(trouble, sizeof(trouble), "HTTP %ld", status); return (int)status; }
         note("network: %s (curl %d)", error[0] ? error : curl_easy_strerror(e), (int)e);
@@ -136,12 +163,12 @@ static void say(int text, const char *with) {
 
 /* ---- versions */
 static int digits(const char **p, unsigned *out) { if (!isdigit((unsigned char)**p)) return 0; unsigned n = 0; while (isdigit((unsigned char)**p)) { if (n < 100000) n = n * 10 + (unsigned)(**p - '0'); ++*p; } *out = n; return 1; }
-static int parse_version(const char *s, version *v) {             /* "0.3", "0.3.1 1766700000" */
+static int parse_version(const char *s, version *v) {             /* "0.3", "0.3.1 1766700000", "0.3.1-1766700000.zip" */
     memset(v, 0, sizeof(*v));
     if (!digits(&s, &v->v[0]) || *s != '.') return 0;
     ++s; if (!digits(&s, &v->v[1])) return 0;
     if (*s == '.' && isdigit((unsigned char)s[1])) { ++s; digits(&s, &v->v[2]); }
-    if (*s == ' ') v->build = strtoull(s + 1, NULL, 10);
+    if (*s == ' ' || (*s == '-' && isdigit((unsigned char)s[1]))) v->build = strtoull(s + 1, NULL, 10);
     return 1;
 }
 static int compare(const version *a, const version *b, int builds) {
@@ -252,22 +279,50 @@ static size_t to_file(void *u, mz_uint64 at, const void *data, size_t n) {
  * the console nor a loader sees a new title before it is whole. */
 static int turn(const char *name) { return strcmp(name, "sce_sys/param.json") == 0 ? 2 : strcmp(name, "eboot.bin") == 0; }
 
+/* ---- VeyAmux follows along on 127.0.0.1 (progress.h) */
+static void *listener(void *u) {
+    const int s = (int)(intptr_t)u;
+    for (;;) {
+        const int c = accept(s, NULL, NULL); if (c < 0) return NULL;
+        char line[64], out[160]; size_t n = 0; const struct timeval wait = { 2, 0 }; setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof(wait)); setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &wait, sizeof(wait));
+        while (n + 1 < sizeof(line) && recv(c, line + n, 1, 0) == 1 && line[n] != '\n') ++n;
+        line[n] = 0;
+        if (strncmp(line, "FOLLOW ", 7) == 0) {
+            asked = 1; if (wants_tests < 0) wants_tests = line[7] == '1';
+            const int k = snprintf(out, sizeof(out), "%d %d %d %s\n", (int)stage, (int)percent, (int)reason, stage_version[0] ? stage_version : "-"); (void)send(c, out, (size_t)k, 0);
+        }
+        close(c);
+    }
+}
+static void listen_for_veyamux(void) {
+    const int s = socket(AF_INET, SOCK_STREAM, 0), yes = 1; struct sockaddr_in a; pthread_t t; memset(&a, 0, sizeof(a));
+    a.sin_family = AF_INET; a.sin_port = htons(VEYU_PORT); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK); setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+    if (s < 0 || bind(s, (struct sockaddr *)&a, sizeof(a)) != 0 || listen(s, 4) != 0 || pthread_create(&t, NULL, listener, (void *)(intptr_t)s) != 0) { note("port %d: %s", VEYU_PORT, strerror(errno)); if (s >= 0) close(s); return; }
+    pthread_detach(t);
+}
+static int setting(const char *key) {               /* a number in VeyAmux' settings, -1 when it is not there */
+    char p[PATHS], l[128]; int v = -1; const size_t k = strlen(key); if (!join(p, root, "/data/homebrew/" TITLE "/settings.txt")) return -1;
+    FILE *f = fopen(p, "r"); if (!f) return -1;
+    while (fgets(l, sizeof(l), f)) if (strncmp(l, key, k) == 0 && l[k] == ' ') v = atoi(l + k + 1);
+    fclose(f); return v;
+}
+
 static int cmp_name(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 
 /* 0 or the text that says what went wrong */
 static int install(package *p, const char *work) {
-    char stage[PATHS], title[PATHS], a[PATHS], b[PATHS], marker[PATHS], homebrew[PATHS]; struct statvfs vfs; struct stat st;
-    const mz_uint n = mz_zip_reader_get_num_files(&p->zip); int why = Text_Write; mz_uint files = 0;
-    if (!join(stage, work, "/new/") || !join(homebrew, root, "/data/homebrew") || !join(title, homebrew, "/" TITLE "/") || !join(marker, title, "installed.txt")) return why;
+    char fresh[PATHS], title[PATHS], a[PATHS], b[PATHS], marker[PATHS], homebrew[PATHS]; struct statvfs vfs; struct stat st;
+    const mz_uint n = mz_zip_reader_get_num_files(&p->zip); int why = Text_Write; mz_uint files = 0; uint64_t unpacked = 0;
+    if (!join(fresh, work, "/new/") || !join(homebrew, root, "/data/homebrew") || !join(title, homebrew, "/" TITLE "/") || !join(marker, title, "installed.txt")) return why;
     if (statvfs(work, &vfs) == 0 && (uint64_t)vfs.f_bavail * vfs.f_frsize < p->unpacked + (64ull << 20)) { note("needs %llu MB", (unsigned long long)(p->unpacked >> 20)); return Text_Room; }
-    clear(stage); if (!folder(stage)) goto failed;
+    clear(fresh); if (!folder(fresh)) goto failed;
     char **names = calloc(n + 1, sizeof(*names)); if (!names) return why;
 
     for (mz_uint i = 0; i < n; ++i) {                             /* unpack; miniz holds every file against its checksum */
         mz_zip_archive_file_stat f; const char *name;
         if (!mz_zip_reader_file_stat(&p->zip, i, &f) || f.m_is_directory || !(name = inside(f.m_filename))) continue;
         if (strcmp(name, "installed.txt") == 0) continue;
-        if (!folders_for(stage, name) || !join(a, stage, name)) goto failed2;
+        if (!folders_for(fresh, name) || !join(a, fresh, name)) goto failed2;
         sink s = { open(a, O_WRONLY | O_CREAT | O_EXCL, 0777), f.m_uncomp_size };
         if (s.fd < 0) goto failed2;
         errno = 0;
@@ -275,17 +330,23 @@ static int install(package *p, const char *work) {
         fchmod(s.fd, 0777); close(s.fd);
         if (!ok || !synced) { note("could not unpack %s: %s", name, mz_zip_get_error_string(mz_zip_get_last_error(&p->zip))); why = full ? Text_Room : mz_zip_peek_last_error(&p->zip) == MZ_ZIP_WRITE_CALLBACK_FAILED ? Text_Write : Text_Broken; goto failed2; }
         if (!(names[files++] = strdup(name))) goto failed2;
+        unpacked += f.m_uncomp_size; if (p->unpacked) percent = (int)(unpacked * 100 / p->unpacked);
     }
     qsort(names, files, sizeof(*names), cmp_name);
 
-    if (is_running()) { why = Text_Running; goto failed2; }       /* (unpacking took a while) */
+    if (is_running()) {                                            /* VeyAmux closes itself when it is told; else people do */
+        char v[48]; show(&p->ver, v); stage = VEYU_READY; if (!asked) say(Text_Close, v);
+        for (int i = 0; is_running(); ++i) { if (i >= (asked ? 90 : 900) * 4) { why = Text_Running; goto failed2; } usleep(250000); }
+        sleep(2);                                                  /* (the console lets go of its files) */
+    }
+    stage = VEYU_PLACING;
     if (!folder(homebrew) || !folder(title)) goto failed2;
     /* what the version before had and this one has not is removed below; the list goes first, so a stop halfway means "install again" */
     char *old = NULL; { FILE *f = fopen(marker, "r"); if (f) { if (fstat(fileno(f), &st) == 0 && st.st_size > 0 && st.st_size < (4 << 20) && (old = calloc(1, (size_t)st.st_size + 1))) old[fread(old, 1, (size_t)st.st_size, f)] = 0; fclose(f); } }
     if (unlink(marker) != 0 && errno != ENOENT) { free(old); goto failed2; }
     for (int t = 0; t < 3; ++t) for (mz_uint i = 0; i < files; ++i) {
         if (turn(names[i]) != t) continue;
-        if (!folders_for(title, names[i]) || !join(a, stage, names[i]) || !join(b, title, names[i]) || rename(a, b) != 0) { note("could not put %s in place: %s", names[i], strerror(errno)); free(old); goto failed2; }
+        if (!folders_for(title, names[i]) || !join(a, fresh, names[i]) || !join(b, title, names[i]) || rename(a, b) != 0) { note("could not put %s in place: %s", names[i], strerror(errno)); free(old); goto failed2; }
     }
     if (old) {
         char *save = NULL; strtok_r(old, "\n", &save);            /* (the version) */
@@ -303,7 +364,7 @@ failed2:
     for (mz_uint i = 0; i < files; ++i) free(names[i]);
     free(names);
 failed:
-    clear(stage); return why;
+    clear(fresh); return why;
 }
 
 /* ---- the newest release. GitHub's answer: an asset is {"url", "name", ..., "digest": "sha256:...", "browser_download_url"} */
@@ -318,10 +379,10 @@ static int json_text(const char *from, const char *to, const char *key, char *ou
     return 0;
 }
 /* 1: there is one; 0: GitHub has none for us; -1: GitHub was not reached */
-static int newest_release(const char *work, version *ver, char url[PATHS], char digest[65]) {
+static int release_at(const char *from, const char *work, version *ver, char url[PATHS], char digest[65]) {
     char path[PATHS]; if (!join(path, work, "/release.json")) return -1;
     int fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0666); if (fd < 0) return -1;
-    const int status = fetch(api, fd, 4u << 20); struct stat s; char *t = NULL; int got = status < 0 ? -1 : 0;
+    const int status = fetch(from, fd, 4u << 20); struct stat s; char *t = NULL; int got = status < 0 ? -1 : 0;
     note("GitHub answers %d", status);
     if (status == 200 && fstat(fd, &s) == 0 && s.st_size > 0 && s.st_size < (4 << 20) && (t = calloc(1, (size_t)s.st_size + 1)) && pread(fd, t, (size_t)s.st_size, 0) == s.st_size) {
         const char *assets = strstr(t, "\"assets\"");
@@ -335,6 +396,15 @@ static int newest_release(const char *work, version *ver, char url[PATHS], char 
         if (!got) note("the newest release has no VeyAmux-PS5-*.zip");
     }
     free(t); close(fd); unlink(path); return got;
+}
+/* The newest release, or with test versions the pre-release "debug-build" when that is newer. */
+static int newest_release(const char *work, int tests, version *ver, char url[PATHS], char digest[65]) {
+    int got = release_at(api, work, ver, url, digest); char other[PATHS], u[PATHS], d[65]; version v; const size_t n = strlen(api);
+    if (!tests || n < 7 || n + 16 > sizeof(other) || strcmp(api + n - 7, "/latest") != 0) return got;
+    snprintf(other, sizeof(other), "%.*s/tags/debug-build", (int)(n - 7), api);
+    const int test = release_at(other, work, &v, u, d);
+    if (test == 1 && (got != 1 || compare(&v, ver, 1) > 0)) { *ver = v; memcpy(url, u, PATHS); memcpy(digest, d, 65); return 1; }
+    return got < 0 && test >= 0 ? test : got;
 }
 static int download(const char *work, const char *url, const char *digest, const version *v, char out[PATHS]) {
     char name[80], s[48], hex[65]; show(v, s); snprintf(name, sizeof(name), "/VeyAmux-PS5-%s.zip", s); struct statvfs vfs;
@@ -366,23 +436,34 @@ int main(int argc, char **argv) {
     if (join(p1, root, "/data/homebrew/" TITLE "/installed.txt")) { FILE *f = fopen(p1, "r"); char l[80]; if (f) { have = fgets(l, sizeof(l), f) && parse_version(l, &installed); fclose(f); } }
     if (have) { show(&installed, shown); note("installed: version %s, build %llu", shown, installed.build); } else note("not installed by this installer before");
 
-    if (is_running()) { why = Text_Running; goto end; }
+    const int open_before = is_running();
+    if (open_before) { listen_for_veyamux(); for (int i = 0; i < 40 && wants_tests < 0; ++i) usleep(100000); }   /* (VeyAmux says so at once, if it asked for this) */
+    const int tests = wants_tests >= 0 ? wants_tests : setting("tests") == 1; note("test versions: %s; VeyAmux %s", tests ? "yes" : "no", !open_before ? "is closed" : asked ? "asked for this" : "is open");
     local = find_package(path, &ver);
     if (local < 1 || (have && compare(&ver, &installed, 1) <= 0)) {
-        const int net = newest_release(work, &online, url, digest);
-        if (net == 1 && (!have || compare(&online, &installed, 0) > 0)) {
-            show(&online, shown); say(Text_Download, shown);
+        const int net = newest_release(work, tests, &online, url, digest);
+        if (net == 1 && (!have || compare(&online, &installed, online.build != 0) > 0)) {
+            show(&online, shown); memcpy(stage_version, shown, sizeof(shown)); percent = 0; stage = VEYU_DOWNLOADING; if (!asked) say(Text_Download, shown);
             fetched = 1; if ((why = download(work, url, digest, &online, path))) goto end;
-        } else if (have) { show(&installed, shown); say(net == 1 ? Text_Newest : Text_Unknown, shown); goto end; }
+        } else if (have) {
+            show(&installed, shown); memcpy(stage_version, shown, sizeof(shown)); if (!asked) say(net == 1 ? Text_Newest : Text_Unknown, shown);
+            if (net == 1) stage = VEYU_NEWEST; else { reason = net < 0 ? VEYU_NO_NETWORK : VEYU_NO_PACKAGE; stage = VEYU_FAILED; }
+            goto end;
+        }
         else { why = local < 0 ? Text_Broken : net < 0 ? Text_Net : Text_None; goto end; }
     }
     package p; if (!package_open(&p, path)) { why = Text_Broken; goto end; }
-    show(&p.ver, shown); say(Text_Installing, shown);
+    show(&p.ver, shown); memcpy(stage_version, shown, sizeof(shown)); percent = 0; stage = VEYU_UNPACKING; if (!asked) say(Text_Installing, shown);
     why = install(&p, work); package_close(&p);
-    if (!why) say(Text_Done, shown);
+    if (!why) { stage = VEYU_DONE; say(Text_Done, shown); }
 end:
-    if (why) { say(why, NULL); if (trouble[0]) toast(trouble); }
+    if (why) {
+        reason = why == Text_Net ? VEYU_NO_NETWORK : why == Text_None ? VEYU_NO_PACKAGE : why == Text_Broken ? VEYU_BROKEN : why == Text_Room ? VEYU_NO_ROOM : VEYU_OTHER; stage = VEYU_FAILED;
+        if (!asked || !is_running()) { say(why, NULL); if (trouble[0]) toast(trouble); } else note("failed: %s %s", kTexts[why][0], trouble);
+    }
     if (fetched) unlink(path);
+    if (open_before && !is_running() && (stage == VEYU_DONE || asked)) open_again();
+    else if (asked) sleep(5);                                      /* (VeyAmux reads how it ended) */
     if (logfile) fclose(logfile);
     return why ? 1 : 0;
 }

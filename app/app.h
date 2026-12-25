@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "games.h"
+#include "update.h"
 #include "library.h"
 #include "retro.h"
 #include "strings.h"
@@ -15,9 +16,9 @@
 
 namespace vey {
 
-enum class Page { Start, GameList, RetroList, Play, Demo, Settings };
+enum class Page { Start, GameList, RetroList, Play, Demo, Settings, Update };
 
-struct Settings { int theme = Vice, language = 0, volume = 5; bool music = true, moving = true, tv = false, smooth = true, touchTest = false; std::map<std::string, std::string> core; };   // core: the one picked for a system
+struct Settings { int theme = Vice, language = 0, volume = 5; bool music = true, moving = true, tv = false, smooth = true, touchTest = false, tests = false; std::map<std::string, std::string> core; };   // core: the one picked for a system
 
 struct Demo {
     int preset = 0, rate = 30, wanted = 120, shown = 60;     // the game's fps, the fps wanted, and what the screen can show of it
@@ -31,6 +32,7 @@ public:
     Settings set;
     Page page = Page::Start;
     Games games;
+    Updater updater;
     Demo demo;
     Library library;
     RetroPlayer retro;                                       // the game that runs on Page::Play
@@ -62,7 +64,7 @@ private:
     void hints(const std::vector<Hint> &list, float y);
     void button(const char *glyph, float x, float y, float size);
     void primary(float x, float y, float w, float h, const std::string &text, bool lit);
-    void drawStart(); void drawGames(); void drawDemo(); void drawSettings(); void drawRetro(); void drawPlay();
+    void drawStart(); void drawGames(); void drawDemo(); void drawSettings(); void drawUpdate(); void drawRetro(); void drawPlay();
     std::string cut(std::string text, const Ui::Style &s, float width) const;
     void startRetro(); void leaveRetro(); void menuPress(int dx, bool ok);
     std::vector<int> menuItems() const;
@@ -72,7 +74,7 @@ private:
     void startDemo(int preset);
 
     int row_ = 0, col_ = 0, picked_ = 0, option_ = 0, setting_ = 0;
-    float scroll_ = 0, fade_ = 0, leaving_ = -1, repeat_ = 0, glowTime_ = 0;
+    float scroll_ = 0, fade_ = 0, leaving_ = -1, closing_ = 0, repeat_ = 0, glowTime_ = 0;
     uint32_t repeating_ = 0;
     std::vector<Game> list_;
     Games::State state_ = Games::State::Looking;

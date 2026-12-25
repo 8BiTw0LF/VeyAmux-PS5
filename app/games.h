@@ -52,6 +52,7 @@ private:
     bool quit_ = false;
 };
 
+bool sendToLoader(const std::string &path, const char *name, int *connection = nullptr);   // a payload of ours to the console's ELF loader
 std::vector<Game> parseGames(const std::string &text);         // the helper's list: "id \t name \t picture bytes" a line
 
 }  // namespace vey

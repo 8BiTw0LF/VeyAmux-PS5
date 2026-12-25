@@ -1,7 +1,7 @@
 /* What the installer says, in VeyAmux's 8 languages: English, Danish, German, Spanish, French, Swedish, Norwegian, Russian.
  * # is the version. */
 #pragma once
-enum { Text_Ok, Text_Download, Text_Installing, Text_Done, Text_Newest, Text_Unknown, Text_Running, Text_None, Text_Net, Text_Broken, Text_Room, Text_Write, Text_Count };
+enum { Text_Ok, Text_Download, Text_Installing, Text_Done, Text_Newest, Text_Unknown, Text_Running, Text_None, Text_Net, Text_Broken, Text_Room, Text_Write, Text_Close, Text_Count };
 static const char *const kTexts[Text_Count][8] = {
     [Text_Ok] = { "", "", "", "", "", "", "", "" },
     [Text_Download] = { "Downloading version # ...", "Henter version # ...", "Version # wird geladen ...", "Descargando la versión # ...", "Téléchargement de la version # ...", "Hämtar version # ...", "Laster ned versjon # ...", "Загрузка версии # ..." },
@@ -15,4 +15,6 @@ static const char *const kTexts[Text_Count][8] = {
     [Text_Broken] = { "The package is damaged. Copy or download it again.", "Pakken er beskadiget. Kopiér eller hent den igen.", "Das Paket ist beschädigt. Kopiere oder lade es erneut.", "El paquete está dañado. Cópialo o descárgalo de nuevo.", "Le paquet est endommagé. Copie-le ou télécharge-le à nouveau.", "Paketet är skadat. Kopiera eller hämta det igen.", "Pakken er skadet. Kopier eller last den ned på nytt.", "Пакет повреждён. Скопируйте или загрузите его заново." },
     [Text_Room] = { "There is not enough free space on the console.", "Der er ikke plads nok på konsollen.", "Auf der Konsole ist nicht genug Speicherplatz frei.", "No hay suficiente espacio libre en la consola.", "Il n'y a pas assez d'espace libre sur la console.", "Det finns inte tillräckligt med ledigt utrymme på konsolen.", "Det er ikke nok ledig plass på konsollen.", "На консоли недостаточно свободного места." },
     [Text_Write] = { "The files could not be written. See /data/veyamux/installer.log.", "Filerne kunne ikke skrives. Se /data/veyamux/installer.log.", "Die Dateien konnten nicht geschrieben werden. Siehe /data/veyamux/installer.log.", "No se pudieron escribir los archivos. Consulta /data/veyamux/installer.log.", "Impossible d'écrire les fichiers. Voir /data/veyamux/installer.log.", "Filerna kunde inte skrivas. Se /data/veyamux/installer.log.", "Filene kunne ikke skrives. Se /data/veyamux/installer.log.", "Не удалось записать файлы. См. /data/veyamux/installer.log." },
+    [Text_Close] = { "Version # is ready. Close VeyAmux, and it is installed.", "Version # er klar. Luk VeyAmux, så bliver den installeret.", "Version # ist bereit. Schließe VeyAmux, dann wird sie installiert.", "La versión # está lista. Cierra VeyAmux y se instalará.", "La version # est prête. Ferme VeyAmux pour l'installer.", "Version # är klar. Stäng VeyAmux så installeras den.", "Versjon # er klar. Lukk VeyAmux, så blir den installert.", "Версия # готова. Закройте VeyAmux, и она установится." },
 };
+_Static_assert(Text_Count == Text_Close + 1, "every text is in the table");
