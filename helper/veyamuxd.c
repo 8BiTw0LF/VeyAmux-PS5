@@ -150,7 +150,10 @@ static void watch(unsigned ms) {
     if (held((buttons & PAD_TOUCH) != 0, ms)) { record("touch pad held for 3 seconds"); toast(heard[watching]); look_at_game(); }
 }
 #else
-static void watch(unsigned ms) { (void)ms; (void)deaf; }
+static void watch(unsigned ms) {                    /* (on a PC a file stands for the finger) */
+    char path[512]; snprintf(path, sizeof(path), "%s/touch", root); (void)deaf;
+    if (watching >= 0 && watched[0] && held(access(path, F_OK) == 0, ms)) note("held: %s", heard[watching]);
+}
 #endif
 
 static int valid(const char *id) {                  /* PPSA12345, CUSA12345: nothing that could leave the folder */

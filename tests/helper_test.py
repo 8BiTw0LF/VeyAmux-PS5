@@ -39,5 +39,9 @@ s = socket.create_connection(('127.0.0.1', 9271)); s.sendall(b'LI'); s.close(); 
 ask(b'LAUNCH PPSA00001\n'); time.sleep(1.2); log = open(work+'/log').read()
 check('would start PPSA00001' in log and log.count('would start') == 1 and 'runtime error' not in log and 'ERROR' not in log, 'the picked game starts, once'); check(p.poll() is None, 'it still runs')
 check(all(ask(b'WATCH '+w+b'\n') == b'OK 0\n' for w in (b'0', b'7', b'OFF')) and all(ask(b'WATCH'+w+b'\n')[:3] == b'ERR' for w in (b' 8', b' 12', b' -1', b'')), 'the touch pad test: on, off and nothing else')
+ask(b'WATCH 1\n'); ask(b'LAUNCH PPSA00001\n'); time.sleep(1.5); finger = root+'/touch'
+def hold(seconds): open(finger, 'w').close(); time.sleep(seconds); os.remove(finger); time.sleep(.3); return open(work+'/log').read().count('held: VeyAmux s\u00e5')
+check([hold(1.5), hold(1.8), hold(4.5), hold(3.4)] == [0, 0, 1, 2], 'the touch pad: 3 seconds without a break, and once a hold')
+ask(b'WATCH OFF\n'); check(hold(3.6) == 2, 'nothing when the test is off')
 check(ask(b'STOP\n') == b'OK 0\n' and p.wait(3) == 0, 'it ends when a newer one is to take over')
 p.kill(); sys.exit(bad != 0)
