@@ -438,7 +438,11 @@ int main(int argc, char **argv) {
 
     const int open_before = is_running();
     if (open_before) { listen_for_veyamux(); for (int i = 0; i < 40 && wants_tests < 0; ++i) usleep(100000); }   /* (VeyAmux says so at once, if it asked for this) */
-    const int tests = wants_tests >= 0 ? wants_tests : setting("tests") == 1; note("test versions: %s; VeyAmux %s", tests ? "yes" : "no", !open_before ? "is closed" : asked ? "asked for this" : "is open");
+    const int chosen = setting("tests");             /* not chosen: an installer from the test versions gives test versions */
+#ifndef VEYI_TESTS
+#define VEYI_TESTS 0
+#endif
+    const int tests = wants_tests >= 0 ? wants_tests : chosen >= 0 ? chosen : VEYI_TESTS; note("test versions: %s; VeyAmux %s", tests ? "yes" : "no", !open_before ? "is closed" : asked ? "asked for this" : "is open");
     local = find_package(path, &ver);
     if (local < 1 || (have && compare(&ver, &installed, 1) <= 0)) {
         const int net = newest_release(work, tests, &online, url, digest);

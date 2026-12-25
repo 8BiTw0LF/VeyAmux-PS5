@@ -43,7 +43,7 @@ void App::load() {
         else if (key == "tv") set.tv = v != 0;
         else if (key == "smooth") set.smooth = v != 0;
         else if (key == "touchtest") set.touchTest = v != 0;
-        else if (key == "tests") set.tests = v != 0;
+        else if (key == "tests") { set.tests = v != 0; testsChosen = true; }
     }
 }
 void App::save() const {

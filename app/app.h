@@ -33,6 +33,7 @@ public:
     Page page = Page::Start;
     Games games;
     Updater updater;
+    bool testsChosen = false;                                // else a test version goes on with test versions
     std::string built;                                       // the version with the day and time it was made, for test versions
     Demo demo;
     Library library;
