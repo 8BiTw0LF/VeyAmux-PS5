@@ -83,7 +83,13 @@ static int is_running(void) { return getenv("VEYI_RUNNING") != NULL; }
 /* ---- the network: libcurl and mbedTLS with Mozilla's certificates (installer/net.sh, cacert.pem). The console's own library
  * refuses every connection a payload makes. */
 extern const unsigned char kCertificates[]; extern const unsigned long kCertificatesSize;
-static char trouble[96];                            /* why the last fetch failed, for the screen */
+#ifdef VEYI_HOST
+static char dns_report[1];
+static void dns_start(void) { }
+#else
+extern char dns_report[]; extern void dns_start(void);          /* dns_ps5.c */
+#endif
+static char trouble[500];                           /* why the last fetch failed, for the screen */
 typedef struct { int fd; uint64_t left; int full; } receiver;
 static size_t receive(char *data, size_t one, size_t n, void *u) {
     receiver *r = u; n *= one; if (n > r->left) return 0; r->left -= n;
@@ -106,13 +112,15 @@ static int fetch(const char *url, int fd, uint64_t limit) {
         curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, schemes); curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, schemes);
         curl_easy_setopt(c, CURLOPT_URL, url); curl_easy_setopt(c, CURLOPT_USERAGENT, "VeyAmux-Installer");
         curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L); curl_easy_setopt(c, CURLOPT_MAXREDIRS, 5L); curl_easy_setopt(c, CURLOPT_FAILONERROR, 0L);
-        curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L); curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 20L);
+        curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L); curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 60L);
         curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1L); curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 30L);
         curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, receive); curl_easy_setopt(c, CURLOPT_WRITEDATA, &r); curl_easy_setopt(c, CURLOPT_ERRORBUFFER, error);
         e = curl_easy_perform(c); status = 0; curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &status); curl_easy_cleanup(c);
         if (e == CURLE_OK) { if (status != 200) snprintf(trouble, sizeof(trouble), "HTTP %ld", status); return (int)status; }
         note("network: %s (curl %d)", error[0] ? error : curl_easy_strerror(e), (int)e);
-        snprintf(trouble, sizeof(trouble), "curl %d: %.70s", (int)e, curl_easy_strerror(e));
+        const int lookup = e == CURLE_COULDNT_RESOLVE_HOST || e == CURLE_OPERATION_TIMEDOUT;
+        snprintf(trouble, sizeof(trouble), "curl %d: %.70s %.380s", (int)e, curl_easy_strerror(e), lookup ? dns_report : "");
+        if (lookup && dns_report[0]) note("lookup: %s", dns_report);
         if (r.full || e == CURLE_WRITE_ERROR) break;
     }
     return -1;
@@ -346,7 +354,7 @@ int main(int argc, char **argv) {
 #else
     (void)argc; (void)argv;
 #endif
-    signal(SIGPIPE, SIG_IGN); umask(0); lang = console_language(); curl_global_init(CURL_GLOBAL_DEFAULT);
+    signal(SIGPIPE, SIG_IGN); umask(0); lang = console_language(); dns_start(); curl_global_init(CURL_GLOBAL_DEFAULT);
     if (!join(p1, root, "/data/veyamux") || !folder(p1) || !join(p1, root, "/data/veyamux/temp") || !folder(p1) || !join(work, root, "/data/veyamux/temp/installer") || !folder(work)) { note("cannot write to /data/veyamux: %s", strerror(errno)); say(Text_Write, NULL); return 1; }
     /* one at a time: the lock goes with the process */
     if (!join(p1, work, "/lock")) return 1;
