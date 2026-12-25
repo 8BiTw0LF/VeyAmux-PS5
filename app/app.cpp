@@ -42,7 +42,7 @@ void App::load() {
         else if (key == "moving") set.moving = v != 0;
         else if (key == "tv") set.tv = v != 0;
         else if (key == "smooth") set.smooth = v != 0;
-        else if (key == "touchtest") set.touchTest = v != 0;
+        else if (key == "touchtest2") set.touchTest = v != 0;
         else if (key == "tests") { set.tests = v != 0; testsChosen = true; }
     }
 }
@@ -50,7 +50,7 @@ void App::save() const {
     if (test) return;
     const std::string part = settingsPath + ".new";
     { std::ofstream f(part);
-      f << "theme " << set.theme << "\nlanguage " << set.language << "\nvolume " << set.volume << "\nmusic " << int(set.music) << "\nmoving " << int(set.moving) << "\ntv " << int(set.tv) << "\nsmooth " << int(set.smooth) << "\ntouchtest " << int(set.touchTest) << "\ntests " << int(set.tests) << "\n";
+      f << "theme " << set.theme << "\nlanguage " << set.language << "\nvolume " << set.volume << "\nmusic " << int(set.music) << "\nmoving " << int(set.moving) << "\ntv " << int(set.tv) << "\nsmooth " << int(set.smooth) << "\ntouchtest2 " << int(set.touchTest) << "\ntests " << int(set.tests) << "\n";
       for (const auto &c : set.core) f << "core " << c.first << " " << c.second << "\n";
       if (!f.flush()) return; }
     chmod(part.c_str(), 0666);                         // (the console's FTP server is another process)

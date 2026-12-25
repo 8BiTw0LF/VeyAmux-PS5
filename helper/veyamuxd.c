@@ -21,6 +21,7 @@
 #ifndef VEYD_HOST
 #include <sys/sysctl.h>
 #include <ps5/kernel.h>
+#include "inside.h"
 #endif
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -63,8 +64,9 @@ static int launch(const char *id) { note("would start %s", id); return 0; }
 #endif
 
 /* ---- the touch pad test: the first step towards VeyAmux's menu inside the console's own games. While a game that VeyAmux
- * started is in front, the helper reads the controller beside it; the touch pad held for 3 seconds gives a message on the screen
- * and lines in /data/veyamux/games.log about what a menu needs. The game is only looked at: nothing in it is changed. */
+ * started is in front, the controller is read through the console's own interface (inside.h); the touch pad held for 3 seconds
+ * gives a message on the screen. What happened is in /data/veyamux/games.log, which VeyAmux copies into its own log. */
+static void game_name(const char *id, char *out, size_t size);
 static int watching = -1;                           /* the language, -1: off */
 static char watched[VEYD_TITLE + 1];                /* the game */
 static const char *const heard[8] = {
@@ -76,15 +78,15 @@ static const char *const heard[8] = {
     "VeyAmux såg att pekplattan hölls in i 3 sekunder. Testet fungerar; själva menyn är inte gjord ännu.",
     "VeyAmux så at pekeplaten ble holdt inne i 3 sekunder. Testen virker; selve menyen er ikke laget ennå.",
     "VeyAmux заметил удержание сенсорной панели 3 секунды. Проверка работает; само меню ещё не готово." };
-static const char *const deaf[8] = {
-    "VeyAmux cannot read the controller in this game. Please send /data/veyamux/games.log.",
-    "VeyAmux kan ikke læse controlleren i dette spil. Send /data/veyamux/games.log.",
-    "VeyAmux kann den Controller in diesem Spiel nicht lesen. Bitte /data/veyamux/games.log senden.",
-    "VeyAmux no puede leer el mando en este juego. Envía /data/veyamux/games.log.",
-    "VeyAmux ne peut pas lire la manette dans ce jeu. Envoie /data/veyamux/games.log.",
-    "VeyAmux kan inte läsa handkontrollen i det här spelet. Skicka /data/veyamux/games.log.",
-    "VeyAmux kan ikke lese kontrolleren i dette spillet. Send /data/veyamux/games.log.",
-    "VeyAmux не может прочитать контроллер в этой игре. Отправьте /data/veyamux/games.log." };
+static const char *const deaf[8] = {                /* # is where it stopped */
+    "VeyAmux could not read the controller (step #). Open VeyAmux again and send veyamux.log.",
+    "VeyAmux kunne ikke læse controlleren (trin #). Åbn VeyAmux igen, og send veyamux.log.",
+    "VeyAmux konnte den Controller nicht lesen (Schritt #). Öffne VeyAmux erneut und sende veyamux.log.",
+    "VeyAmux no pudo leer el mando (paso #). Abre VeyAmux de nuevo y envía veyamux.log.",
+    "VeyAmux n'a pas pu lire la manette (étape #). Rouvre VeyAmux et envoie veyamux.log.",
+    "VeyAmux kunde inte läsa handkontrollen (steg #). Öppna VeyAmux igen och skicka veyamux.log.",
+    "VeyAmux kunne ikke lese kontrolleren (trinn #). Åpne VeyAmux igjen, og send veyamux.log.",
+    "VeyAmux не смог прочитать контроллер (шаг #). Откройте VeyAmux снова и отправьте veyamux.log." };
 /* 3 seconds without a break, once a hold; ms: since the last look. Returns 1 at the moment it is full. */
 static int held(int down, unsigned ms) {
     static unsigned sum; static int done;
@@ -97,12 +99,6 @@ static int held(int down, unsigned ms) {
 #define PAD_TOUCH 0x100000u
 typedef struct { char unused[45]; char message[3075]; } notification;
 extern int sceKernelSendNotificationRequest(int, notification *, size_t, int);
-extern int scePadInit(void);
-extern int scePadSetProcessPrivilege(int);
-extern int scePadOpen(int, int, int, const void *);
-extern int scePadGetHandle(int, int, int);
-extern int scePadReadState(int, void *);
-extern int scePadClose(int);
 static void toast(const char *text) { notification n; memset(&n, 0, sizeof(n)); snprintf(n.message, sizeof(n.message), "%s", text); sceKernelSendNotificationRequest(0, &n, sizeof(n), 0); }
 static void record(const char *format, ...) __attribute__((format(printf, 1, 2)));
 static void record(const char *format, ...) {
@@ -110,44 +106,59 @@ static void record(const char *format, ...) {
     struct stat st; const int fresh = stat("/data/veyamux/games.log", &st) != 0 || st.st_size > (1 << 20); FILE *f = fopen("/data/veyamux/games.log", fresh ? "w" : "a");
     if (f) { fprintf(f, "%s\n", text); fclose(f); if (fresh) chmod("/data/veyamux/games.log", 0666); }
 }
-static pid_t game_process(void) {
+static pid_t process(const char *called) {
     int name[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0 }; size_t size = 0; pid_t found = -1;
     if (sysctl(name, 4, NULL, &size, NULL, 0) != 0) return -1;
     size += 1 << 16; unsigned char *all = malloc(size); if (!all) return -1;
     if (sysctl(name, 4, all, &size, NULL, 0) == 0)
         for (size_t at = 0; at + 464 <= size;) {        /* the console's kinfo_proc: size, pid at 72, name at 447 */
             int length, pid; memcpy(&length, all + at, 4); if (length < 464 || at + (size_t)length > size) break;
-            memcpy(&pid, all + at + 72, 4); if (strncmp((const char *)all + at + 447, "eboot.bin", 9) == 0) found = pid;
+            memcpy(&pid, all + at + 72, 4); if (strcmp((const char *)all + at + 447, called) == 0) found = pid;
             at += (size_t)length;
         }
     free(all); return found;
 }
-static void look_at_game(void) {                    /* where the functions are that a menu has to go through */
-    static const char *const want[][2] = { { "libScePad.sprx", "scePadReadState" }, { "libScePad.sprx", "scePadRead" }, { "libSceVideoOut.sprx", "sceVideoOutSubmitFlip" }, { "libSceVideoOut.sprx", "sceVideoOutRegisterBuffers2" },
-        { "libSceVideoOut.sprx", "sceVideoOutSetFlipRate" }, { "libSceAgcDriver.sprx", "sceAgcDriverSubmitDcb" }, { "libSceAgcDriver.sprx", "sceAgcDriverSubmitMultiDcbs" }, { "libSceAgc.sprx", "sceAgcDcbSetFlip" } };
-    const pid_t pid = game_process(); record("firmware %08x, process %d", kernel_get_fw_version(), (int)pid); if (pid <= 0) return;
-    for (size_t i = 0; i < sizeof(want) / sizeof(want[0]); ++i) {
-        uint32_t handle = 0; const int e = kernel_dynlib_handle(pid, want[i][0], &handle);
-        if (e != 0) { record("%s: not loaded (%d)", want[i][0], e); continue; }
-        record("%s %s: %s", want[i][0], want[i][1], kernel_dynlib_dlsym(pid, handle, want[i][1]) ? "found" : "not found");
+static void sorry(int step) { char t[400]; const char *h = strchr(deaf[watching], '#'); snprintf(t, sizeof(t), "%.*s%d%s", (int)(h - deaf[watching]), deaf[watching], step, h + 1); toast(t); }
+static void look_ahead(pid_t shell) {               /* what drawing a menu there will need; only looked up */
+    static const char *const libraries[] = { "libmonosgen-2.0.sprx", "libmonosgen-2.0.0.sprx" }, *const names[] = { "mono_get_root_domain", "mono_thread_attach", "mono_domain_assembly_open", "mono_class_from_name", "mono_class_get_method_from_name", "mono_compile_method", "mono_runtime_invoke", "mono_gchandle_new", "mono_string_new" };
+    for (int i = 0; i < 2; ++i) {
+        uint32_t handle = 0; if (kernel_dynlib_handle(shell, libraries[i], &handle) != 0 || !handle) { record("%s: not there", libraries[i]); continue; }
+        int found = 0; for (size_t k = 0; k < sizeof(names) / sizeof(names[0]); ++k) if (kernel_dynlib_dlsym(shell, handle, names[k])) ++found; else record("%s: no %s", libraries[i], names[k]);
+        record("%s: %d of %d functions", libraries[i], found, (int)(sizeof(names) / sizeof(names[0])));
     }
 }
+#define NOTE_OF_PAGE "/system_tmp/veyamux_inside"
+/* The page in the console's interface: the one from before when it still lives, else a new one. 0, or the step that failed. */
+static int go_inside(pid_t shell, uint64_t *page) {
+    struct inside a, b; long pid = 0; unsigned long long at = 0; int detail = 0; FILE *f = fopen(NOTE_OF_PAGE, "r");
+    if (f) { if (fscanf(f, "%ld %llx", &pid, &at) != 2) pid = 0; fclose(f); }
+    if (pid == shell && inside_look(shell, at, &a)) { usleep(1500000); if (inside_look(shell, at, &b) && b.beats != a.beats) { *page = at; record("already inside, %u", (unsigned)b.beats); return 0; } record("inside, but it stands still"); return 20; }
+    if (pid == shell && pid) { record("the page is gone"); return 21; }
+    static const char *const others[] = { "/system_tmp/padoverlay_shellui.pid", "/system_tmp/commonfps_shellui.stage" };
+    for (int i = 0; i < 2; ++i) if ((f = fopen(others[i], "r"))) { long other = 0; const int n = fscanf(f, "%ld", &other); fclose(f); if (n == 1 && other == shell) { record("another overlay is there: %s", others[i]); return 22; } }
+    const int e = inside_enter(shell, page, &detail); record("into the interface (%d): step %d, %08x", (int)shell, e, (unsigned)detail);
+    if (e) return e;
+    if ((f = fopen(NOTE_OF_PAGE, "w"))) { fprintf(f, "%ld %llx\n", (long)shell, (unsigned long long)*page); fclose(f); }
+    return 0;
+}
 static void watch(unsigned ms) {
-    static int pad = -1, failed, bad; static unsigned since = 1000; static char front[32]; int user = -1;
-    if (watching < 0 || !watched[0]) { if (pad >= 0) { scePadClose(pad); pad = -1; } return; }
+    static int state, still; static unsigned since = 1000, playing; static char front[32]; static pid_t shell; static uint64_t page; static uint32_t beats, seen;
+    if (watching < 0 || !watched[0]) { state = 0; return; }
     if ((since += ms) >= 1000) { since = 0; if (!running(front, sizeof(front))) front[0] = 0; }
-    if (strncmp(front, watched, VEYD_TITLE) != 0) { if (pad >= 0) { scePadClose(pad); pad = -1; record("%s has ended", watched); watched[0] = 0; } failed = bad = 0; held(0, 0); return; }
-    if (pad < 0) {
-        if (failed) return;
-        const int right = scePadSetProcessPrivilege(1), start = scePadInit(), who = sceUserServiceGetForegroundUser(&user), open = scePadOpen(user, 0, 0, NULL);
-        pad = open >= 0 ? open : scePadGetHandle(user, 0, 0);
-        record("---- %s: controller %08x %08x %08x %08x -> %08x", watched, (unsigned)right, (unsigned)start, (unsigned)who, (unsigned)open, (unsigned)pad);
-        if (pad < 0) { pad = -1; failed = 1; toast(deaf[watching]); return; }
+    if (strncmp(front, watched, VEYD_TITLE) != 0) { if (state == 2) { record("%s has ended", watched); watched[0] = 0; } state = 0; playing = 0; held(0, 0); return; }
+    if (state == 3) return;                         /* it did not work: not tried again in this game */
+    if (state < 2) {                                /* the interface settles first */
+        if ((playing += ms) < 12000) return;
+        shell = process("SceShellUI"); char name[256]; game_name(watched, name, sizeof(name)); record("---- %s (%s), firmware %08x, interface %d", watched, name, kernel_get_fw_version(), (int)shell);
+        const int e = shell > 0 ? go_inside(shell, &page) : 23; if (e) { sorry(e); state = 3; return; }
+        look_ahead(shell); state = 2; still = 0; beats = seen = 0; return;
     }
-    unsigned char state[1024]; uint32_t buttons = 0; memset(state, 0, sizeof(state)); const int e = scePadReadState(pad, state);
-    if (e != 0) { if (++bad == 100) { record("reading the controller: %08x", (unsigned)e); toast(deaf[watching]); } held(0, 0); return; }
-    memcpy(&buttons, state, 4);
-    if (held((buttons & PAD_TOUCH) != 0, ms)) { record("touch pad held for 3 seconds"); toast(heard[watching]); look_at_game(); }
+    struct inside s; if (!inside_look(shell, page, &s)) { record("the page cannot be read"); sorry(24); state = 3; return; }
+    if (s.beats == beats) { if ((still += (int)ms) > 5000) { record("it stands still at %u: handle %d, %08x", (unsigned)s.beats, (int)s.handle, (unsigned)s.error); sorry(25); state = 3; } return; }
+    beats = s.beats; still = 0;
+    if (s.buttons && !seen) { seen = 1; record("the controller is read: handle %08x, buttons %08x", (unsigned)s.handle, (unsigned)s.buttons); }
+    if (!seen && beats > 40 && s.handle < 0) { record("no controller there: %08x", (unsigned)s.error); sorry(26); state = 3; return; }
+    if (held((s.buttons & PAD_TOUCH) != 0, ms)) { record("touch pad held for 3 seconds"); toast(heard[watching]); }
 }
 #else
 static void watch(unsigned ms) {                    /* (on a PC a file stands for the finger) */

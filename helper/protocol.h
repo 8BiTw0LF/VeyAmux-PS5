@@ -12,5 +12,5 @@
 #define VEYD_TITLE 9u
 #define VEYD_LOADER_PORT 9021   /* the console's ELF loader */
 #define VEYD_SELF "PPSA99271"
-#define VEYD_VERSION "0.2"
+#define VEYD_VERSION "0.3"
 #define VEYD_MAX_BODY (16u * 1024u * 1024u)

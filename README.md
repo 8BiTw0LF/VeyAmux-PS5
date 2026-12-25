@@ -77,7 +77,7 @@ tests/cores.sh                                           # the PS5's cores, run 
 ## Licence and thanks
 VeyAmux is **GPL-3.0-or-later** (`LICENSE`); the foundation is MIT (`LICENSE-foundation.md`). The tune "Nexus 3" is by 8BiTw0LF.
 Built on the work of **Mihawk** (PS5 Vulkan Template, PS5_Vulkan, PS5_Mesa, MihawkGen, and the core loader from PS5_RetroArch), the **libretro** project and every core's authors, **Sascha Willems** (Vulkan examples), the
-**Mesa** developers (RADV), **John Törnblom** and ps5-payload-dev (the payload SDK) **Rich Geldreich** (miniz, MIT), **itsPLK** (Payload Manager's DNS lookup, GPL-3.0), **Daniel Stenberg** (curl), **Mbed TLS**, Mozilla's certificate list (MPL-2.0) and **Sean Barrett** (stb). Fonts: Inter,
+**Mesa** developers (RADV), **John Törnblom** and ps5-payload-dev (the payload SDK) **Rich Geldreich** (miniz, MIT), **itsPLK** (Payload Manager's DNS lookup, GPL-3.0), **erickdavestech** and **porhe911** (ps5-dualsense-overlay and Common FPS for PS5: the way into the console's interface, GPL-3.0), **Daniel Stenberg** (curl), **Mbed TLS**, Mozilla's certificate list (MPL-2.0) and **Sean Barrett** (stb). Fonts: Inter,
 Cinzel, Press Start 2P (OFL 1.1), DejaVu Sans Mono. Every asset and its licence: `ps5/ASSETS.md`.
 
 Not made or endorsed by Sony Interactive Entertainment. "PlayStation" and "PS5" are its trademarks.

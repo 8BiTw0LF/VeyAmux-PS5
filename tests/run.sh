@@ -8,6 +8,7 @@ g++ -std=c++20 -O1 -Wall -Wextra -Werror -I"$root/app" "$root/tests/pacing_test.
 g++ -std=c++20 -O1 -Wall -Wextra -Werror -iquote "$root/app" "$root/tests/cut_test.cpp" -o "$work/cut"; "$work/cut"
 gcc -Wall -Wextra -Werror -fsanitize=address,undefined -g -DVEYD_HOST "$root/helper/veyamuxd.c" -o "$work/veyamuxd"
 python3 "$root/tests/helper_test.py" "$work"
+gcc -D_GNU_SOURCE -O2 -Wall -Wextra -Wno-return-type -I"$root/tests/stubs" "$root/tests/inside_test.c" "$root/helper/inside.c" -lpthread -o "$work/inside"; "$work/inside"
 gcc -D_GNU_SOURCE -Wall -Wextra "$root/tests/dns_test.c" "$root/installer/dns_ps5.c" "$root/installer/dns_packet.c" -lpthread -o "$work/dns"; "$work/dns"
 "$root/installer/build.sh" pc "$work/installer"
 python3 "$root/tests/installer_test.py" "$work"
