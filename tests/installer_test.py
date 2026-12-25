@@ -16,7 +16,7 @@ def package(path, version, build, files=None, stamp=True):
             if d is not None: z.writestr(n, d)
     return f
 def run(api='http://127.0.0.1:9/none', **env):
-    p = subprocess.run([exe, root, api], capture_output=True, text=True, env={**os.environ, **env}); return p.returncode, p.stdout+p.stderr
+    p = subprocess.run([exe, root, api], capture_output=True, text=True, env={**{k: v for k, v in os.environ.items() if 'proxy' not in k.lower()}, **env}); return p.returncode, p.stdout+p.stderr
 def same(f): return all(open(home+n[len(T):], 'rb').read() == d for n, d in f.items() if n.startswith(T) and d is not None)
 def read(p): return open(home+p).read()
 def clean(): return os.listdir(root+'/data/veyamux/temp/installer') == ['lock']
@@ -53,7 +53,7 @@ class Web(http.server.BaseHTTPRequestHandler):
         Web.got.append(self.path)
         if self.path == '/moved': self.send_response(302); self.send_header('Location', '/file'); self.end_headers(); return
         b = Web.data if self.path == '/file' else json.dumps(Web.release).encode() if Web.release else None
-        self.send_response(200 if b is not None else 404); self.end_headers(); self.wfile.write(b or b'{}')
+        self.send_response(200 if b is not None else 404); self.send_header('Content-Length', str(len(b or b'{}'))); self.end_headers(); self.wfile.write(b or b'{}')
     def log_message(self, *a): pass
 s = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Web); threading.Thread(target=s.serve_forever, daemon=True).start(); base = f'http://127.0.0.1:{s.server_port}'
 def release(version, digest=None, build=9):
@@ -69,4 +69,14 @@ release('0.6', 'sha256:'+'1'*64); r, o = run(base); check(r == 1 and 'damaged' i
 f = package(usb+'VeyAmux-PS5-0.7.zip', '0.7', 1); release('0.8'); r, o = run(base); check(r == 0 and same(f) and not Web.got, 'a newer package on a drive: the network is not touched')
 # stopped halfway: the list is gone, so the next run puts it all in place again
 os.remove(home+'installed.txt'); os.remove(home+'assets/a.png'); os.makedirs(root+'/data/veyamux/temp/installer/new/x'); r, o = run(); check(r == 0 and same(f) and clean(), 'goes on after a stop halfway')
+# HTTPS: a server whose certificate no one vouches for is refused, one that is vouched for is not
+import ssl
+def make(name, host): subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN='+host, '-addext', 'subjectAltName=DNS:'+host, '-keyout', f'{work}/{name}.key', '-out', f'{work}/{name}.pem'], check=True, capture_output=True)
+def https(name, host):
+    make(name, host); t = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Web); c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(f'{work}/{name}.pem', f'{work}/{name}.key')
+    t.socket = c.wrap_socket(t.socket, server_side=True); threading.Thread(target=t.serve_forever, daemon=True).start(); return f'https://localhost:{t.server_port}'
+good, other = https('good', 'localhost'), https('other', 'example.org'); quiet = {'no_proxy': '*'}
+fresh(); f = release('0.5'); r, o = run(good, **quiet); check(r == 1 and 'curl 60' in o and not Web.got and not os.path.exists(home), 'an unknown certificate is refused')
+r, o = run(other, VEYI_CA=work+'/other.pem', **quiet); check(r == 1 and not Web.got, "another host's certificate is refused")
+r, o = run(good, VEYI_CA=work+'/good.pem', **quiet); check(r == 0 and same(f), 'a right certificate is accepted') or r and print(o)
 sys.exit(bad != 0)

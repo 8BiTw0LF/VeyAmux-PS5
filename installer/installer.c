@@ -2,7 +2,7 @@
  *
  * It takes, in this order:
  *   1. a VeyAmux-PS5-*.zip on a USB drive or in /data, if it is newer than what is installed. Nothing goes on the network then.
- *   2. the newest release on GitHub, over HTTPS with the console's own certificate checks, and only if the file has the SHA-256
+ *   2. the newest release on GitHub, over HTTPS with certificate checks, and only if the file has the SHA-256
  *      GitHub gives for it.
  * Everything is unpacked and checked beside the old version first; then each file takes its place. The folder itself stays (a
  * loader may have it mounted), and so does everything in it that is not VeyAmux's. No other folder is written to than
@@ -26,6 +26,8 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
+
+#include <curl/curl.h>
 
 #include "miniz/miniz.h"
 #include "sha256.h"
@@ -61,23 +63,6 @@ extern int sceKernelSendNotificationRequest(int, notification *, size_t, int);
 extern int sceSystemServiceParamGetInt(int, int *);
 extern uint32_t sceLncUtilGetAppIdOfRunningBigApp(void);
 extern int sceLncUtilGetAppTitleId(uint32_t, char *);
-extern int sceNetInit(void);
-extern int sceNetPoolCreate(const char *, int, int);
-extern int sceNetPoolDestroy(int);
-extern int sceSslInit(size_t);
-extern int sceSslTerm(int);
-extern int sceHttp2Init(int, int, size_t, int);
-extern int sceHttp2Term(int);
-extern int sceHttp2CreateTemplate(int, const char *, int, int);
-extern int sceHttp2DeleteTemplate(int);
-extern int sceHttp2CreateRequestWithURL(int, const char *, const char *, uint64_t);
-extern int sceHttp2DeleteRequest(int);
-extern int sceHttp2SendRequest(int, const void *, size_t);
-extern int sceHttp2GetStatusCode(int, int *);
-extern int sceHttp2ReadData(int, void *, size_t);
-extern int sceHttp2SetAutoRedirect(int, int);
-extern int sceHttp2SetConnectTimeOut(int, unsigned);
-extern int sceHttp2SetRecvTimeOut(int, unsigned);
 
 static void toast(const char *text) { notification n; memset(&n, 0, sizeof(n)); snprintf(n.message, sizeof(n.message), "%s", text); sceKernelSendNotificationRequest(0, &n, sizeof(n), 0); }
 static int console_language(void) {                 /* the console's own setting -> texts.h' order */
@@ -89,51 +74,49 @@ static int is_running(void) {
     char id[64] = { 0 }; const uint32_t app = sceLncUtilGetAppIdOfRunningBigApp();
     return app != 0 && app != 0xffffffffu && sceLncUtilGetAppTitleId(app, id) == 0 && strncmp(id, TITLE, 9) == 0;
 }
-/* The status, or -1 when there was no whole answer. */
-static int fetch(const char *url, int fd, uint64_t limit) {
-    int pool = -1, ssl = -1, http = -1, templ = -1, req = -1, status = -1, e = 0; const char *at = "sceNetPoolCreate";
-    char *buffer = malloc(65536);
-    (void)sceNetInit();
-    if (!buffer || (e = pool = sceNetPoolCreate("VeyAmux", 1 << 20, 0)) < 0) goto end;
-    at = "sceSslInit"; if ((e = ssl = sceSslInit(1 << 20)) < 0) goto end;
-    at = "sceHttp2Init"; if ((e = http = sceHttp2Init(pool, ssl, 1 << 20, 1)) < 0) goto end;
-    at = "sceHttp2CreateTemplate"; if ((e = templ = sceHttp2CreateTemplate(http, "VeyAmux-Installer", 3, 1)) < 0) goto end;
-    at = "sceHttp2SetAutoRedirect"; if ((e = sceHttp2SetAutoRedirect(templ, 1)) < 0) goto end;
-    sceHttp2SetConnectTimeOut(templ, 15000000); sceHttp2SetRecvTimeOut(templ, 30000000);
-    at = "sceHttp2CreateRequestWithURL"; if ((e = req = sceHttp2CreateRequestWithURL(templ, "GET", url, 0)) < 0) goto end;
-    at = "sceHttp2SendRequest"; if ((e = sceHttp2SendRequest(req, NULL, 0)) < 0) goto end;
-    int code = 0; at = "sceHttp2GetStatusCode"; if ((e = sceHttp2GetStatusCode(req, &code)) < 0) goto end;
-    if (code == 200) {
-        uint64_t total = 0; int n;
-        while ((n = sceHttp2ReadData(req, buffer, 65536)) > 0) {
-            total += (unsigned)n; if (total > limit) { at = "size"; e = -1; goto end; }
-            for (int done = 0; done < n;) { const ssize_t w = write(fd, buffer + done, (size_t)(n - done)); if (w <= 0) { at = "write"; e = -errno; goto end; } done += (int)w; }
-        }
-        at = "sceHttp2ReadData"; if ((e = n) < 0) goto end;
-    }
-    status = code;
-end:
-    if (status < 0) note("network: %s: 0x%08x", at, (unsigned)e);
-    if (req >= 0) sceHttp2DeleteRequest(req);
-    if (templ >= 0) sceHttp2DeleteTemplate(templ);
-    if (http >= 0) sceHttp2Term(http);
-    if (ssl >= 0) sceSslTerm(ssl);
-    if (pool >= 0) sceNetPoolDestroy(pool);
-    free(buffer);
-    return status;
-}
 #else
 static void toast(const char *text) { printf("[toast] %s\n", text); }
 static int console_language(void) { const char *l = getenv("VEYI_LANG"); return l ? atoi(l) : 0; }
 static int is_running(void) { return getenv("VEYI_RUNNING") != NULL; }
-static int fetch(const char *url, int fd, uint64_t limit) {       /* (curl stands in for the console's own library) */
-    char cmd[2048], line[32] = ""; (void)limit;
-    snprintf(cmd, sizeof(cmd), "curl -s -L --noproxy '*' -o /dev/fd/%d -w '%%{http_code}' '%s'", fd, url);
-    FILE *p = popen(cmd, "r"); if (!p) return -1;
-    if (!fgets(line, sizeof(line), p)) line[0] = 0;
-    return pclose(p) == 0 ? atoi(line) : -1;
-}
 #endif
+
+/* ---- the network: libcurl and mbedTLS with Mozilla's certificates (installer/net.sh, cacert.pem). The console's own library
+ * refuses every connection a payload makes. */
+extern const unsigned char kCertificates[]; extern const unsigned long kCertificatesSize;
+static char trouble[96];                            /* why the last fetch failed, for the screen */
+typedef struct { int fd; uint64_t left; int full; } receiver;
+static size_t receive(char *data, size_t one, size_t n, void *u) {
+    receiver *r = u; n *= one; if (n > r->left) return 0; r->left -= n;
+    for (size_t done = 0; done < n;) { const ssize_t w = write(r->fd, data + done, n - done); if (w <= 0) { r->full = 1; return 0; } done += (size_t)w; }
+    return n;
+}
+/* The status, or -1 when there was no whole answer. */
+static int fetch(const char *url, int fd, uint64_t limit) {
+    long status = 0; char error[CURL_ERROR_SIZE] = ""; CURLcode e = CURLE_FAILED_INIT;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        if (attempt) { sleep(1); if (ftruncate(fd, 0) != 0 || lseek(fd, 0, SEEK_SET) != 0) break; }
+        CURL *c = curl_easy_init(); if (!c) break;
+        receiver r = { fd, limit, 0 }; struct curl_blob ca = { (void *)(uintptr_t)kCertificates, kCertificatesSize, CURL_BLOB_NOCOPY };
+        const char *schemes = "https";
+#ifdef VEYI_HOST
+        schemes = "http,https"; const char *own = getenv("VEYI_CA"); if (own) curl_easy_setopt(c, CURLOPT_CAINFO, own); else
+#endif
+        curl_easy_setopt(c, CURLOPT_CAINFO_BLOB, &ca);
+        curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 1L); curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 2L);
+        curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, schemes); curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, schemes);
+        curl_easy_setopt(c, CURLOPT_URL, url); curl_easy_setopt(c, CURLOPT_USERAGENT, "VeyAmux-Installer");
+        curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L); curl_easy_setopt(c, CURLOPT_MAXREDIRS, 5L); curl_easy_setopt(c, CURLOPT_FAILONERROR, 0L);
+        curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L); curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 20L);
+        curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1L); curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 30L);
+        curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, receive); curl_easy_setopt(c, CURLOPT_WRITEDATA, &r); curl_easy_setopt(c, CURLOPT_ERRORBUFFER, error);
+        e = curl_easy_perform(c); status = 0; curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &status); curl_easy_cleanup(c);
+        if (e == CURLE_OK) { if (status != 200) snprintf(trouble, sizeof(trouble), "HTTP %ld", status); return (int)status; }
+        note("network: %s (curl %d)", error[0] ? error : curl_easy_strerror(e), (int)e);
+        snprintf(trouble, sizeof(trouble), "curl %d: %.70s", (int)e, curl_easy_strerror(e));
+        if (r.full || e == CURLE_WRITE_ERROR) break;
+    }
+    return -1;
+}
 
 static void say(int text, const char *with) {
     char out[600]; snprintf(out, sizeof(out), "VeyAmux: "); size_t n = strlen(out);
@@ -363,7 +346,7 @@ int main(int argc, char **argv) {
 #else
     (void)argc; (void)argv;
 #endif
-    signal(SIGPIPE, SIG_IGN); umask(0); lang = console_language();
+    signal(SIGPIPE, SIG_IGN); umask(0); lang = console_language(); curl_global_init(CURL_GLOBAL_DEFAULT);
     if (!join(p1, root, "/data/veyamux") || !folder(p1) || !join(p1, root, "/data/veyamux/temp") || !folder(p1) || !join(work, root, "/data/veyamux/temp/installer") || !folder(work)) { note("cannot write to /data/veyamux: %s", strerror(errno)); say(Text_Write, NULL); return 1; }
     /* one at a time: the lock goes with the process */
     if (!join(p1, work, "/lock")) return 1;
@@ -390,7 +373,7 @@ int main(int argc, char **argv) {
     why = install(&p, work); package_close(&p);
     if (!why) say(Text_Done, shown);
 end:
-    if (why) say(why, NULL);
+    if (why) { say(why, NULL); if (trouble[0]) toast(trouble); }
     if (fetched) unlink(path);
     if (logfile) fclose(logfile);
     return why ? 1 : 0;
