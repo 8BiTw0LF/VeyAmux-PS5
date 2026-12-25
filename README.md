@@ -38,6 +38,9 @@ keeps your settings and files:
 2. Otherwise it fetches the newest release of this repository over HTTPS and installs it only if its checksum is right. A release
    has `VeyAmux-PS5-<version>.zip` attached.
 
+**Later:** *Settings → Update VeyAmux* does the same from inside VeyAmux: it fetches the new version, closes, updates and opens again.
+*Get test versions* also takes the newest build of `main` (the pre-release `debug-build`).
+
 Its log is `/data/veyamux/installer.log`.
 
 **By hand:** copy the folder `PPSA99271` to `/data/homebrew/` on the console and start VeyAmux from the home screen. Its helper,
@@ -65,6 +68,7 @@ tests/cores.sh                                           # the PS5's cores, run 
 | `app/core/` | loading a core inside the title, and the functions it may use |
 | `cores/` | which cores, at which revisions, and the compiler for them |
 | `helper/` | `veyamuxd`, the payload that lists and starts games, and what the two say to each other |
+| `ci/`, `.github/` | the automatic build: every push to `main` is a test version, a tag `VeyAmux-PS5-V.*` is a release |
 | `installer/` | `VeyAmux-Installer.elf`, the payload that installs and updates VeyAmux |
 | `framegen/` | MihawkGen |
 | `shaders/glsl/veyamux/` | the backgrounds (from VeyAmux for Linux), the interface, the demo's street |

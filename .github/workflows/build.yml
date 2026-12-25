@@ -1,0 +1,118 @@
+# Builds VeyAmux for PS5 on GitHub.
+# - Every push to main: build, test, and publish to the rolling pre-release "debug-build", which VeyAmux updates itself from when
+#   "Get test versions" is on. A pre-release is never "latest", so everyone else does not see it.
+# - Pushing a tag such as VeyAmux-PS5-V.0.4: build and publish a release with RELEASE_NOTES.md.
+name: PS5
+
+on:
+  push:
+    branches: [main]
+    tags: ['VeyAmux-PS5-V.*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ps5-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: veyamux-ps5
+          submodules: true
+
+      - name: Tools of the host
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 lld-18 llvm-18 llvm-18-dev libclang-18-dev libclang-cpp18-dev libclang-rt-18-dev libclc-18-dev \
+            libllvmspirvlib-18-dev spirv-tools libspirv-tools-dev spirv-headers glslang-tools cmake ninja-build pkg-config rsync zstd zip unzip flex bison python3-mako python3-yaml python3-numpy python3-pil python3-packaging libdrm-dev libelf-dev zlib1g-dev
+          sudo pip install --break-system-packages 'meson>=1.4,<2'
+          for t in clang clang++ ld.lld lld llvm-ar llvm-nm llvm-ranlib llvm-strip llvm-objcopy llvm-config; do sudo ln -sf /usr/bin/$t-18 /usr/local/bin/$t; done
+          clang --version | head -1; meson --version
+
+      - name: The PS5's tools and graphics driver (kept from the last time)
+        id: tools
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            PS5_Vulkan
+            PS5_PayloadSDK
+            sdk-inst
+            veyamux-ps5/.deps
+          key: tools-${{ hashFiles('veyamux-ps5/ci/tools.sh', 'veyamux-ps5/ps5/tools/setup-sdk.sh', 'veyamux-ps5/installer/net.sh') }}
+
+      - name: Build them
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: |
+          veyamux-ps5/ci/tools.sh
+          veyamux-ps5/ps5/tools/setup-sdk.sh
+          PS5_PAYLOAD_SDK=$PWD/sdk-inst veyamux-ps5/installer/net.sh ps5; veyamux-ps5/installer/net.sh pc
+
+      - name: Keep them
+        if: steps.tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            PS5_Vulkan
+            PS5_PayloadSDK
+            sdk-inst
+            veyamux-ps5/.deps
+          key: ${{ steps.tools.outputs.cache-primary-key }}
+
+      - name: Build VeyAmux
+        working-directory: veyamux-ps5
+        env:
+          PS5_PAYLOAD_SDK: ${{ github.workspace }}/sdk-inst
+        run: |
+          helper/build.sh
+          installer/build.sh
+          ps5/tools/build.sh || { tail -40 build/ps5.configure.log; exit 1; }
+
+      - name: Tests
+        working-directory: veyamux-ps5
+        run: tests/run.sh
+
+      - name: Package
+        working-directory: veyamux-ps5
+        run: |
+          ci/cores.sh /tmp/cores
+          VEYAMUX_CORES=/tmp/cores tools/package.sh ${{ startsWith(github.ref, 'refs/tags/') && 'release' || 'test' }}
+          # the package installs, by the installer that comes with it (its PC build)
+          installer/build.sh pc /tmp/installer; mkdir -p /tmp/ps5/data; cp dist/VeyAmux-PS5-*.zip /tmp/ps5/data/
+          /tmp/installer /tmp/ps5 http://127.0.0.1:9/; for f in eboot.bin sce_sys/param.json sce_module/libc.prx veyamuxd.elf VeyAmux-Installer.elf cores/mrboom_libretro.so; do test -s /tmp/ps5/data/homebrew/PPSA99271/$f; done
+          test "$(ls /tmp/ps5/data/homebrew/PPSA99271/cores | grep -c '_libretro.so$')" -ge 48
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: VeyAmux-PS5
+          path: |
+            veyamux-ps5/dist/VeyAmux-PS5-*.zip
+            veyamux-ps5/VeyAmux-Installer.elf
+
+      - name: Publish the test version
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        working-directory: veyamux-ps5
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          zip=$(ls dist/VeyAmux-PS5-*.zip); name=$(basename "$zip" .zip); title="VeyAmux PS5 test ${name#VeyAmux-PS5-}"
+          notes="The newest test version, from \`${GITHUB_SHA::10}\` (main). In VeyAmux: Settings → Get test versions, then Update VeyAmux. The first time: send VeyAmux-Installer.elf to the ELF loader."
+          git tag -f debug-build "$GITHUB_SHA"; git push -f origin refs/tags/debug-build
+          if gh release view debug-build > /dev/null 2>&1; then gh release edit debug-build --prerelease --title "$title" --notes "$notes"
+          else gh release create debug-build --prerelease --latest=false --title "$title" --notes "$notes"; fi
+          gh release upload debug-build "$zip" VeyAmux-Installer.elf --clobber
+          gh release view debug-build --json assets --jq '.assets[].name' | grep '^VeyAmux-PS5-.*zip$' | grep -vx "$(basename "$zip")" | while read -r old; do gh release delete-asset debug-build "$old" --yes; done
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/')
+        working-directory: veyamux-ps5
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" dist/VeyAmux-PS5-*.zip VeyAmux-Installer.elf --title "$GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md --latest

@@ -1,0 +1,2 @@
+# the cores' key (ci/cores-key.sh), the package's SHA-256, and the package they are taken from
+7dcab921d4972bc90219a05d39408833639adc8094c061594aca4779343ef2f9 c26e921f2346474df5a05b757011d23bb9612cbe0a05c1ce30b0eb54609253b0 https://github.com/8BiTw0LF/VeyAmux-PS5/releases/download/VeyAmux-PS5-V.0.3/VeyAmux-PS5-0.3.zip

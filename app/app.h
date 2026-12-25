@@ -33,6 +33,7 @@ public:
     Page page = Page::Start;
     Games games;
     Updater updater;
+    std::string built;                                       // the version with the day and time it was made, for test versions
     Demo demo;
     Library library;
     RetroPlayer retro;                                       // the game that runs on Page::Play

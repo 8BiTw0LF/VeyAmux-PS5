@@ -120,6 +120,12 @@ public:
 
         app_.settingsPath = PS5_APP_ROOT "/settings.txt";
         app_.games.helper = PS5_APP_ROOT "/veyamuxd.elf";
+        if (FILE *f = std::fopen(PS5_APP_ROOT "/version.txt", "r")) {
+            long long made = 0; char day[32] = "";
+            if (std::fscanf(f, "%*s %lld", &made) == 1 && made > 0) { const time_t when = time_t(made); std::tm at{}; if (localtime_r(&when, &at)) std::strftime(day, sizeof(day), " (%d.%m %H:%M)", &at); }
+            std::fclose(f); if (day[0]) app_.built = std::string(VEYAMUX_VERSION) + day;
+        }
+        logLine("made: %s", app_.built.c_str());
         app_.updater.installer = PS5_APP_ROOT "/VeyAmux-Installer.elf";
         app_.test = ps5.frameBudget > 0;
         app_.load();

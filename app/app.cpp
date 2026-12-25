@@ -648,7 +648,7 @@ void App::drawSettings() {
     const struct { uint32_t icon; const Text *name; std::string value; } rows[9] = { { icon::sparkles, &tr::theme, th().title }, { icon::globe, &tr::language, kLanguageNames[set.language] }, { set.music ? icon::music : icon::music_off, &tr::music, t(set.music ? tr::on : tr::off) },
         { icon::volume, &tr::volume, "" }, { icon::waves, &tr::moving, t(set.moving ? tr::on : tr::off) },
         { icon::gamepad, &tr::touchTest, t(set.touchTest ? tr::on : tr::off) }, { icon::flask, &tr::testVersions, t(set.tests ? tr::on : tr::off) },
-        { icon::refresh, &tr::update, VEYAMUX_VERSION }, { icon::power, &tr::quit, "" } };
+        { icon::refresh, &tr::update, set.tests && !built.empty() ? built : std::string(VEYAMUX_VERSION) }, { icon::power, &tr::quit, "" } };
     for (int i = 0; i < 9; ++i) {
         const float ry = y + 24 + float(i) * rowH; const bool on = setting_ == i;
         if (on) { ui.fill(x + 16, ry + 5, w - 32, rowH - 10, c.accent.alpha(.20f), 14 * c.round); ui.line(x + 16, ry + 5, w - 32, rowH - 10, c.accent, 14 * c.round, 2.4f); }
