@@ -12,8 +12,9 @@
 #include <sys/types.h>
 
 #define INSIDE_MAGIC 0x56455931u
+#define INSIDE_VERSION 2u                            /* up it when the injected code changes, so a running older one is replaced */
 struct inside {                                     /* the page both sides see */
-    uint32_t magic, beats, buttons, error;          /* beats: grows as long as the thread lives; buttons: 0 while a system menu is up */
+    uint32_t magic, version, beats, buttons, error;          /* beats: grows as long as the thread lives; buttons: 0 while a system menu is up */
     int32_t handle, user, created, quiet;           /* created: pthread_create's answer; quiet: 1 stops the reading */
     int (*user_of)(int *);
     int (*open)(int, int, int, const void *);

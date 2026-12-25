@@ -132,8 +132,9 @@ static void look_ahead(pid_t shell) {               /* what drawing a menu there
 static int go_inside(pid_t shell, uint64_t *page) {
     struct inside a, b; long pid = 0; unsigned long long at = 0; int detail = 0; FILE *f = fopen(NOTE_OF_PAGE, "r");
     if (f) { if (fscanf(f, "%ld %llx", &pid, &at) != 2) pid = 0; fclose(f); }
-    if (pid == shell && inside_look(shell, at, &a)) { usleep(1500000); if (inside_look(shell, at, &b) && b.beats != a.beats) { *page = at; record("already inside, %u", (unsigned)b.beats); return 0; } record("inside, but it stands still"); return 20; }
-    if (pid == shell && pid) { record("the page is gone"); return 21; }
+    if (pid == shell && inside_look(shell, at, &a) && a.version == INSIDE_VERSION) { usleep(1500000); if (inside_look(shell, at, &b) && b.beats != a.beats) { *page = at; record("already inside, %u", (unsigned)b.beats); return 0; } record("inside, but it stands still"); return 20; }
+    if (pid == shell && pid && inside_look(shell, at, &a)) record("an older thread is there (v%u); leaving it and going in again", (unsigned)a.version);
+    else if (pid == shell && pid) record("the page is gone; going in again");
     static const char *const others[] = { "/system_tmp/padoverlay_shellui.pid", "/system_tmp/commonfps_shellui.stage" };
     for (int i = 0; i < 2; ++i) if ((f = fopen(others[i], "r"))) { long other = 0; const int n = fscanf(f, "%ld", &other); fclose(f); if (n == 1 && other == shell) { record("another overlay is there: %s", others[i]); return 22; } }
     const int e = inside_enter(shell, page, &detail, 1); record("into the interface (%d): step %d, %08x", (int)shell, e, (unsigned)detail);

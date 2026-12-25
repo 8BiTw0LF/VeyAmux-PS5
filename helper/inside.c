@@ -98,7 +98,7 @@ static int debug_mode(void) {
 
 int inside_enter(pid_t shell, uint64_t *page, int *detail, int probe) {
     static const char *const kernel[] = { "libkernel_sys.sprx", "libkernel.sprx", "libkernel_web.sprx", NULL }, *const pads[] = { "libScePad.sprx", NULL }, *const users[] = { "libSceUserService.sprx", NULL };
-    struct inside s; memset(&s, 0, sizeof(s)); s.magic = INSIDE_MAGIC; s.handle = s.user = -1; s.created = -777; *detail = 0;
+    struct inside s; memset(&s, 0, sizeof(s)); s.magic = INSIDE_MAGIC; s.version = INSIDE_VERSION; s.handle = s.user = -1; s.created = -777; *detail = 0;
     s.user_of = (void *)function(shell, users, "sceUserServiceGetForegroundUser");
     s.open = (void *)function(shell, pads, "scePadOpen"); s.handle_of = (void *)function(shell, pads, "scePadGetHandle"); s.read = (void *)function(shell, pads, "scePadReadState"); s.close = (void *)function(shell, pads, "scePadClose");
     s.rest = (void *)function(shell, kernel, "sceKernelUsleep"); s.thread = (void *)function(shell, kernel, "pthread_create");
