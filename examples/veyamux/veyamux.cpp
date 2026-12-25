@@ -67,6 +67,13 @@ public:
         deviceCreatepNextChain = &baseDynamicRenderingFeatures;
         settings.overlay = false;
         ps5.ownOverlay = true;
+        // the log begins before anything can go wrong; each line is on the disk when the next thing starts
+#if defined(PS5_HOST_REFERENCE)
+        logTo(Library::pickHome(PS5_APP_ROOT, PS5_APP_ROOT "/data/veyamux") + "/veyamux.log");
+#else
+        logTo(Library::pickHome("/app0") + "/veyamux.log");
+#endif
+        logLine("VeyAmux %s, built %s %s", VEYAMUX_VERSION, __DATE__, __TIME__);
     }
     ~VulkanExample() override {
         if (sound_) audio_stop();
@@ -88,6 +95,7 @@ public:
     }
 
     void prepare() override {
+        logLine("start: %s, screen %u x %u", deviceProperties.deviceName, width, height);
         VulkanExampleBase::prepare();
         gpu_.open(vulkanDevice, queue);
         const std::string a = getAssetPath();
@@ -98,7 +106,7 @@ public:
             { "vice-street.jpg", "vice-signs.jpg", "vice-palms0.jpg", "vice-palms1.jpg", "vice-cover.jpg", "noise.png" },
             { "code-glyphs.png" }, { "inferno-light.jpg", "noise.png" }, { "retro-plate.jpg", "retro-light.jpg" } };
         for (int t = 0; t < ThemeCount; ++t) for (int i = 0; i < 6; ++i)
-            if (files[t][i] && !gpu_.load(art_[t][i], a + files[t][i], 4, std::string(files[t][i]) == "noise.png" ? 6 : 1)) say("missing picture: %s", files[t][i]);
+            if (files[t][i] && !gpu_.load(art_[t][i], a + files[t][i], 4, std::string(files[t][i]) == "noise.png" ? 6 : 1)) logLine("missing picture: %s", files[t][i]);
         const std::vector<uint8_t> black(4 * 4 * 4, 0);
         gpu_.upload(dark_, black.data(), 4, 4, 4);
         gpu_.make(back_, kBackW, kBackH, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
@@ -106,7 +114,9 @@ public:
         VkCommandBuffer cmd = vulkanDevice->createCommandBuffer(VK_COMMAND_BUFFER_LEVEL_PRIMARY, true);
         Gpu::to(cmd, covers_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, true); Gpu::to(cmd, back_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, true);
         vulkanDevice->flushCommandBuffer(cmd, queue);
+        logLine("start: pictures ready");
         makeSamplers(); makeLayouts(); makePipelines();
+        logLine("start: shaders ready");
 
         app_.settingsPath = PS5_APP_ROOT "/settings.txt";
         app_.games.helper = PS5_APP_ROOT "/veyamuxd.elf";
@@ -115,11 +125,7 @@ public:
         app_.library.titleRoot = PS5_APP_ROOT;
 #if defined(PS5_HOST_REFERENCE)
         app_.library.roots = { PS5_APP_ROOT "/data/veyamux", PS5_APP_ROOT "/usb0/veyamux" };
-        logTo(Library::pickHome(PS5_APP_ROOT, PS5_APP_ROOT "/data/veyamux") + "/veyamux.log");
-#else
-        logTo(Library::pickHome("/app0") + "/veyamux.log");
 #endif
-        logLine("VeyAmux %s", VEYAMUX_VERSION);
         app_.retro.vulkan = [] { return reinterpret_cast<void *>(vkGetInstanceProcAddr); };
         app_.retro.rumble = [](float strong, float weak) { pad_vibrate(strong, weak); };
 #if defined(PS5_HOST_REFERENCE)
@@ -133,6 +139,7 @@ public:
             self->app_.retro.audio(game, n);
             for (int i = 0; i < 2 * n; ++i) f[i] = int16_t(std::clamp(int(f[i]) + int(game[i]), -32768, 32767)); }, this); }
         applySettings();
+        logLine("start: sound %s", sound_ ? "ready" : "off");
         prepared = true;
     }
 
@@ -149,7 +156,7 @@ public:
         measureRefresh();
         record();
         submitFrame();
-        ++frame_;
+        if (++frame_ == 1) logLine("start: first picture shown");
     }
 
 private:

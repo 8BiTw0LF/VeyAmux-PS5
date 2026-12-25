@@ -44,6 +44,8 @@ extern "C" VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vk_icdGetInstanceProcAddr(Vk
 #define PS5_APP_ROOT "/app0"
 #endif
 
+namespace vey { void logLine(const char *format, ...); }   // app/retro.cpp
+
 namespace {
 
 const char *const testRunPath = PS5_APP_ROOT "/test-run.txt";
@@ -392,7 +394,9 @@ int main()
 		status = runTests(run);
 	} else if (ps5SampleCount == 1) {
 		// A title with one program: no menu, and the title ends with the program
-		status = runSample(ps5Samples[0], 0, "", false).ok ? 0 : 1;
+		const Result result = runSample(ps5Samples[0], 0, "", false);
+		vey::logLine(result.ok ? "ended" : "ended by an error: %s", result.error.c_str());
+		status = result.ok ? 0 : 1;
 	} else {
 		runMenu();
 	}

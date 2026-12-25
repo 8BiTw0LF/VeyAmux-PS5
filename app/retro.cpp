@@ -39,6 +39,7 @@ namespace { std::mutex logM; std::string logPath; }
 void logTo(const std::string &path) {
     std::lock_guard l(logM);
     logPath = path;
+    std::rename(path.c_str(), (path + ".old").c_str());   // (the run before: it may be the one that went wrong)
     if (FILE *f = std::fopen(path.c_str(), "w")) { std::fclose(f); chmod(path.c_str(), 0666); }
 }
 void logLine(const char *format, ...) {

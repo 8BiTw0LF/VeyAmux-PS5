@@ -1,6 +1,6 @@
 # VeyAmux PS5: plan og viden
 
-Status 24. december 2026: 0.3 er bygget til PS5, men har ikke kørt på en konsol endnu. Test tidligst 1. januar 2027.
+Status 25. december 2026: 0.3 er klar til den første test. Jailbreaket virker på brugerens PS5; VeyAmux har ikke kørt på en konsol endnu.
 
 ## Trin
 1. **Programmet starter på konsollen** (Pro og almindelig): billede i 4K, 60/120 Hz, controller, musik, temaer. *Klar til test.*

@@ -2,7 +2,8 @@
 
 ## Læg det ind
 1. Pak ZIP-filen ud, og læg mappen `PPSA99271` i `/data/homebrew/` på konsollen (FTP eller USB).
-2. ELF-loaderen (port 9021), kstuff og ShadowMountPlus (1.7beta4 eller nyere) skal køre. Start VeyAmux fra startskærmen.
+2. ELF-loaderen (port 9021), kstuff og ShadowMountPlus skal køre. På firmware 14.00-14.42: ShadowMountPlus **1.7beta13 eller nyere**, og en
+   kstuff, der er lavet til netop din firmware. Start VeyAmux fra startskærmen.
 
 ## Prøv i denne rækkefølge, og notér, hvor det stopper
 1. **Startsiden:** kommer den frem? Er bevægelsen glidende? L1/R1 skifter tema; fortsætter musikken samme sted i den nye stil?
@@ -18,7 +19,7 @@
 7. **Indstillinger → Afslut VeyAmux:** kommer du pænt tilbage til startskærmen?
 
 ## Går noget galt
-Hent **`/data/veyamux/veyamux.log`** (eller `/data/homebrew/PPSA99271/veyamux.log`), og tag et billede af skærmen. Lukker VeyAmux ned, så
-hent loggen, *før* du starter det igen: den begynder forfra hver gang. Den sidste linje viser, hvad der var i gang.
+Hent **`/data/veyamux/veyamux.log`** (eller `/data/homebrew/PPSA99271/veyamux/veyamux.log`), og tag et billede af skærmen. Den sidste
+linje viser, hvor langt VeyAmux kom. Har du startet VeyAmux igen, ligger den forrige log ved siden af som `veyamux.log.old`.
 
 Hold konsollen offline imens.

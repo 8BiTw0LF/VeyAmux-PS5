@@ -1,6 +1,7 @@
 #include "games.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstring>
 #include <fstream>
@@ -14,6 +15,7 @@
 #include <unistd.h>
 
 #include "../helper/protocol.h"
+#include "retro.h"
 #include "stb_image.h"
 
 namespace vey {
@@ -79,7 +81,7 @@ bool Games::wake() {
     if (helper.empty()) return false;
     std::ifstream f(helper, std::ios::binary);
     const std::vector<char> elf{ std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>() };
-    if (elf.size() < 64 || std::memcmp(elf.data(), "\177ELF", 4) != 0) return false;
+    if (elf.size() < 64 || std::memcmp(elf.data(), "\177ELF", 4) != 0) { logLine("helper: veyamuxd.elf is missing from VeyAmux' folder"); return false; }
     const int s = socket(AF_INET, SOCK_STREAM, 0);
     if (s < 0) return false;
     timeval tv{ 5, 0 };
@@ -87,14 +89,17 @@ bool Games::wake() {
     sockaddr_in a{};
     a.sin_family = AF_INET; a.sin_port = htons(VEYD_LOADER_PORT); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     bool ok = connect(s, reinterpret_cast<sockaddr *>(&a), sizeof(a)) == 0;
+    if (!ok) logLine("helper: no ELF loader answers on port %d (%s)", VEYD_LOADER_PORT, std::strerror(errno));
+    const bool reached = ok;
     for (size_t at = 0; ok && at < elf.size();) { const ssize_t n = send(s, elf.data() + at, elf.size() - at, 0); if (n <= 0) ok = false; else at += size_t(n); }
     shutdown(s, SHUT_WR);
     std::string head;
     for (int i = 0; ok && i < 20; ++i) {               // up to 5 s until it answers
         std::this_thread::sleep_for(std::chrono::milliseconds(250));
-        if (ask("HELLO", head, nullptr)) { close(s); return true; }
+        if (ask("HELLO", head, nullptr)) { close(s); logLine("helper: %s", head.c_str()); return true; }
     }
     close(s);
+    if (reached) logLine("helper: sent to the ELF loader, but it does not answer");
     return false;
 }
 
@@ -127,6 +132,7 @@ void Games::run() {
             std::vector<Game> games = parseGames(std::string(body.begin(), body.end()));
             std::lock_guard l(m_);
             state_ = ok ? State::Ready : State::NoHelper;
+            logLine("games: %s, %zu found", ok ? "listed" : head.empty() ? "no helper" : head.c_str(), games.size());
             if (ok) games_ = std::move(games);
         } else if (job.kind == 1) {
             if (job.id.compare(0, 5, "file:") == 0) {  // (a picture people put beside their own game)
