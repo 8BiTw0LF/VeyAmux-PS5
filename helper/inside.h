@@ -12,7 +12,7 @@
 #include <sys/types.h>
 
 #define INSIDE_MAGIC 0x56455931u
-#define INSIDE_VERSION 4u                            /* up it when the injected code changes, so a running older one is replaced */
+#define INSIDE_VERSION 5u                            /* up it when the injected code changes, so a running older one is replaced */
 struct inside {                                     /* the page both sides see */
     uint32_t magic, version, beats, buttons, error;          /* beats: grows as long as the thread lives; buttons: 0 while a system menu is up */
     int32_t handle, user, created, quiet;           /* created: pthread_create's answer; quiet: 1 stops the reading */
@@ -46,6 +46,7 @@ struct inside {                                     /* the page both sides see *
     void (*object_init)(void *);
     void *(*object_unbox)(void *);
     // drawing: a window over the game. want_draw asks for it; guard_off says the "main thread" check is lifted; drawn/draw_step report back
+    int32_t want_probe, probe_stage;                  // want_probe: do the Mono look-up now (only when the user asks); probe_stage: how far it got
     int32_t want_draw, guard_off, drawn, draw_step;
     void *saved_domain, *saved_pui, *saved_appsys;    // from the probe, for the draw
     float win_x, win_y, col_r, col_g, col_b, col_a;   // the title's place and colour (set on this side: no float constants in the injected code)

@@ -23,18 +23,20 @@ extern const unsigned char __start_vey_inside[], __stop_vey_inside[];
  * s->text (NUL between, the order set on this side), because a string written in here would not be copied into the other process.
  * A bit per thing in s->found, and the "main thread only" guard's code so this side can see it. */
 INSIDE static void inside_probe(struct inside *s) {
-    s->probed = 1; s->found = 0;
+    s->found = 0;
     const char *t[32]; int n = 0; const char *p = s->text, *end = s->text + sizeof(s->text);
-    while (n < 32 && p < end) { t[n++] = p; while (p < end && *p) ++p; ++p; }   /* 0 appsys-ns 1 LayerManager 2 FindContainerSceneByPath 3 ui2-ns 4 Scene 5 Widget 6 Label 7 ImageBox 8 UIFont 9 pui-ns 10 Application 11 UIColor 12 core-ns 13 Diagnostics 14 CheckRunningOnMainThread */
-    if (n < 15) return;
-    void *d = s->root_domain ? s->root_domain() : (void *)0; if (!d) return;
-    s->found |= 1u; s->thread_attach(d); s->saved_domain = d;
+    while (n < 32 && p < end) { t[n++] = p; while (p < end && *p) ++p; ++p; }
+    if (n < 15) { s->probe_stage = 90; s->probed = 1; return; }
+    s->probe_stage = 1; void *d = s->root_domain ? s->root_domain() : (void *)0; if (!d) { s->probe_stage = 91; s->probed = 1; return; }
+    s->found |= 1u; s->saved_domain = d;
+    s->probe_stage = 2; s->thread_attach(d);
     void *pui = 0, *app = 0, *core = 0, *a;
-    if ((a = s->assembly_open(d, s->pui_dll))) pui = s->assembly_image(a);
-    if ((a = s->assembly_open(d, s->appsys_dll))) app = s->assembly_image(a);
-    if ((a = s->assembly_open(d, s->core_dll))) core = s->assembly_image(a);
+    s->probe_stage = 3; if ((a = s->assembly_open(d, s->pui_dll))) pui = s->assembly_image(a);
+    s->probe_stage = 4; if ((a = s->assembly_open(d, s->appsys_dll))) app = s->assembly_image(a);
+    s->probe_stage = 5; if ((a = s->assembly_open(d, s->core_dll))) core = s->assembly_image(a);
     s->found |= pui ? 2u : 0u; s->found |= app ? 4u : 0u; s->found |= core ? 8u : 0u; s->saved_pui = pui; s->saved_appsys = app;
-    if (app) { void *c = s->class_from(app, t[0], t[1]); if (c && s->method_from(c, t[2], 1)) s->found |= 16u; }
+    s->probe_stage = 6; if (app) { void *c = s->class_from(app, t[0], t[1]); if (c && s->method_from(c, t[2], 1)) s->found |= 16u; }
+    s->probe_stage = 7;
     if (pui) {
         if (s->class_from(pui, t[3], t[4])) s->found |= 32u;
         if (s->class_from(pui, t[3], t[5])) s->found |= 64u;
@@ -44,15 +46,14 @@ INSIDE static void inside_probe(struct inside *s) {
         if (s->class_from(pui, t[9], t[10])) s->found |= 1024u;
         if (s->class_from(pui, t[9], t[11])) s->found |= 2048u;
     }
+    s->probe_stage = 8;
     if (core) {
         void *c = s->class_from(core, t[12], t[13]), *m = c ? s->method_from(c, t[14], 0) : (void *)0;
-        void *code = m ? s->compile(m) : (void *)0;
-        if (code) { s->found |= 4096u; s->guard = (uint64_t)code; for (int i = 0; i < 16; ++i) s->guard_bytes[i] = ((volatile uint8_t *)code)[i]; }
+        s->probe_stage = 9; void *code = m ? s->compile(m) : (void *)0;
+        if (code) { s->found |= 4096u; s->guard = (uint64_t)code; s->probe_stage = 10; for (int i = 0; i < 16; ++i) s->guard_bytes[i] = ((volatile uint8_t *)code)[i]; }
     }
+    s->probe_stage = 20; s->probed = 1;
 }
-/* The window over the game: a Label with a title, added to the game's own scene in the interface. Runs on our thread; it is only
- * reached once the "main thread" guard is lifted from this side (s->guard_off), so PUI does not refuse it. Only reads s-> pointers
- * and the names in s->text; nothing in the game is touched. s->draw_step says how far it got. */
 INSIDE static void inside_set_f(struct inside *s, void *cls, void *obj, const char *name, float v) {
     void *pr = s->property_from(cls, name); void *m = pr ? s->property_set(pr) : (void *)0; void *t = m ? s->compile(m) : (void *)0;
     if (t) ((void (*)(void *, float))t)(obj, v);
@@ -110,7 +111,7 @@ INSIDE static void inside_draw(struct inside *s) {
 }
 INSIDE static void *inside_loop(void *argument) {
     struct inside *const s = argument; uint32_t bad = 0, turns = 0;
-    if (s->probe) inside_probe(s);
+    s->beats = 1;                                      /* the thread is alive before it does anything else */
     for (;;) {                                      /* it must never return: that can take the console's interface down */
         ++s->beats;
         if (s->quiet) { s->buttons = 0; s->rest(1000000); continue; }
@@ -126,6 +127,7 @@ INSIDE static void *inside_loop(void *argument) {
         const int e = s->read(s->handle, raw); const uint32_t now = (uint32_t)raw[0];
         if (e == 0) { bad = 0; s->buttons = now & 0x80000000u ? 0 : now; }      /* (the top bit: a system menu has the controller) */
         else { s->buttons = 0; s->error = (uint32_t)e; if (++bad > 30) { s->close(s->handle); s->handle = -1; } }
+        if (s->probe && s->want_probe && !s->probed) inside_probe(s);   /* the Mono look-up, only when the user asked (it can be heavy) */
         if (s->want_draw && s->guard_off && !s->drawn) inside_draw(s);
         if (++turns % 128 == 0) { int user = -1; if (s->user_of(&user) == 0 && user != -1 && user != s->user) { s->close(s->handle); s->handle = -1; } }
         s->rest(33000);
