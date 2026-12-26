@@ -13,5 +13,6 @@ struct import {
     uint64_t base, slot, target;                    /* slot: the pointer the calls go through; 0: imported, but no slot was found */
     int linked;                                     /* the slot points out of the module: the console has filled it in */
 };
-/* How many were found (at most `most` are given), or -1: the tables could not be read. modules: how many were looked through. */
-int imports_find(pid_t pid, struct import *out, int most, int *modules);
+/* How many were found (at most `most` are given), or -1: the tables could not be read. modules: how many were looked through. main_only:
+ * just the game's own program, the first in the list; the rest of the list is not touched (it changes while a game starts). */
+int imports_find(pid_t pid, struct import *out, int most, int *modules, int main_only);

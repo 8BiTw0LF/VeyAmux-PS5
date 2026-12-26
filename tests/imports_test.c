@@ -32,16 +32,17 @@ int main(void) {
     const char *const agc[] = { "LtTouSCZjHM#A#B", "YUeqkyT7mEQ#C#D", "YndgXqQVV7c#E#F" }, *const video[] = { "U46NwOiJpys#A#B" }, *const none[] = { "LtTouSCZjHM#A#B", "YUeqkyT7mEX#C#D" };
     make(0, "/app0/eboot.bin", agc, 3); f[0].calls[0] = (struct rel){ 64, 1ull << 32 | 7, 0 }; f[0].calls[2] = (struct rel){ 128, 2ull << 32 | 7, 0 }; f[0].image[16] = 0x812345678; f[0].image[8] = 5;
     f[0].others[4321] = (struct rel){ 256, 3ull << 32 | 6, 0 }; f[0].image[32] = P(&f[0].image[3]); chain(1);
-    n = imports_find(7, a, 8, &m); x = of(a, n, FLIP_AGC);
+    n = imports_find(7, a, 8, &m, 0); x = of(a, n, FLIP_AGC);
     check(n == 2 && m == 1 && x && x->slot == P(&f[0].image[16]) && x->target == 0x812345678 && x->linked && !x->system && !strcmp(x->module, "eboot.bin"), "a game's flip, by name alone");
     x = of(a, n, FLIP_PAD); check(x && x->slot == P(&f[0].image[32]) && !x->linked, "one far into the other table, not linked yet");
-    f[0].calls[2].at = 320; f[0].image[40] = 0x9000; n = imports_find(7, a, 8, &m); x = of(a, n, FLIP_AGC); check(x && x->slot == P(&f[0].image[40]) && x->target == 0x9000, "another version of the game, another place");
+    f[0].calls[2].at = 320; f[0].image[40] = 0x9000; n = imports_find(7, a, 8, &m, 0); x = of(a, n, FLIP_AGC); check(x && x->slot == P(&f[0].image[40]) && x->target == 0x9000, "another version of the game, another place");
     make(0, "/app0/eboot.bin", none, 2); make(1, "/app0/Media/Modules/engine.prx", video, 1); f[1].calls[3] = (struct rel){ 8, 1ull << 32 | 7, 0 }; f[1].image[1] = 0x77;
     make(2, "/system/common/lib/libSceAgc.sprx", video, 1); f[2].calls[0] = (struct rel){ 16, 1ull << 32 | 7, 0 }; chain(3);
-    n = imports_find(7, a, 8, &m); check(n == 2 && m == 3 && a[0].kind == FLIP_VIDEO && !strcmp(a[0].module, "engine.prx") && !a[0].system && a[1].system, "a game whose engine is a module of its own; the console's own marked");
-    f[1].symbols[1].value = 99; n = imports_find(7, a, 8, &m); check(n == 1 && a[0].system, "a function a module has itself is not an import"); f[1].symbols[1].value = 0;
-    f[1].calls[3].at = sizeof(f[1].image) + 8; n = imports_find(7, a, 8, &m); check(n == 2 && a[0].slot == 0, "a slot outside the module is not believed");
-    f[1].tables[5] = 0x1234; f[2].tables[8] = 1ull << 60; n = imports_find(7, a, 8, &m); check(n == 0, "broken tables are left alone");
-    chain(0); check(imports_find(7, a, 8, &m) == 0 && imports_find(8, a, 8, &m) == -1, "no modules; no such process");
+    n = imports_find(7, a, 8, &m, 0); check(n == 2 && m == 3 && a[0].kind == FLIP_VIDEO && !strcmp(a[0].module, "engine.prx") && !a[0].system && a[1].system, "a game whose engine is a module of its own; the console's own marked");
+    check(imports_find(7, a, 8, &m, 1) == 0 && m == 1, "asked for the program alone, the other modules are not touched");
+    f[1].symbols[1].value = 99; n = imports_find(7, a, 8, &m, 0); check(n == 1 && a[0].system, "a function a module has itself is not an import"); f[1].symbols[1].value = 0;
+    f[1].calls[3].at = sizeof(f[1].image) + 8; n = imports_find(7, a, 8, &m, 0); check(n == 2 && a[0].slot == 0, "a slot outside the module is not believed");
+    f[1].tables[5] = 0x1234; f[2].tables[8] = 1ull << 60; n = imports_find(7, a, 8, &m, 0); check(n == 0, "broken tables are left alone");
+    chain(0); check(imports_find(7, a, 8, &m, 0) == 0 && imports_find(8, a, 8, &m, 0) == -1, "no modules; no such process");
     return bad != 0;
 }

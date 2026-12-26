@@ -10,6 +10,9 @@ gcc -Wall -Wextra -Werror -fsanitize=address,undefined -g -DVEYD_HOST "$root/hel
 python3 "$root/tests/helper_test.py" "$work"
 gcc -D_GNU_SOURCE -O2 -Wall -Wextra -Wno-return-type -I"$root/tests/stubs" "$root/tests/inside_test.c" "$root/helper/inside.c" -lpthread -o "$work/inside"; "$work/inside"
 gcc -Wall -Wextra -Werror -fsanitize=address,undefined -g -DIMPORTS_LOWEST=4096 -I"$root/tests/stubs" "$root/tests/imports_test.c" "$root/helper/imports.c" -o "$work/imports"; "$work/imports"
+gcc -D_GNU_SOURCE -O2 -fno-builtin -fno-jump-tables -fno-stack-protector -fcf-protection=none -Wall -Wextra -I"$root/tests/stubs" -c "$root/helper/hook.c" -o "$work/hook.o"
+if readelf -SW "$work/hook.o" | grep -q "rela[.]\?vey_hook"; then echo "FAIL the code for the game refers to something outside itself"; exit 1; fi
+gcc -D_GNU_SOURCE -O1 -Wall -Wextra -Wno-return-type -I"$root/tests/stubs" "$root/tests/hook_test.c" "$work/hook.o" -o "$work/hook"; "$work/hook"
 gcc -D_GNU_SOURCE -Wall -Wextra "$root/tests/dns_test.c" "$root/installer/dns_ps5.c" "$root/installer/dns_packet.c" -lpthread -o "$work/dns"; "$work/dns"
 "$root/installer/build.sh" pc "$work/installer"
 python3 "$root/tests/installer_test.py" "$work"

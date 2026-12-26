@@ -49,14 +49,16 @@ static void look(uint64_t at, uint64_t size, uint32_t where[FLIP_KINDS], uint64_
     free(some);
 }
 
-int imports_find(pid_t pid, struct import *out, int most, int *modules) {
+int imports_find(pid_t pid, struct import *out, int most, int *modules, int main_only) {
     const intptr_t process = kernel_get_proc(pid); uint64_t at = 0; int found = 0; *modules = 0;
     if (!process || get((uint64_t)process + LIST_AT, &at, sizeof(at)) != 0) return -1;
     for (int n = 0; n < 512; ++n) {
+        if (main_only && n) break;
         struct module m; struct tables t; uint64_t tables = 0; char path[256] = { 0 };
         if (get(at, &at, sizeof(at)) != 0) return n ? found : -1;
         if (!at) break;
         if (get(at, &m, sizeof(m)) != 0) return n ? found : -1;
+        if (main_only && m.handle) return -1;
         if (get(at + TABLES_AT, &tables, sizeof(tables)) != 0 || get(tables, &t, sizeof(t)) != 0) continue;
         ++*modules; if (get(m.path, path, sizeof(path) - 1) != 0) path[0] = 0;
         struct symbol *symbols = whole(t.symbols, t.symbols_size, 64u << 20); char *names = symbols ? whole(t.names, t.names_size, 64u << 20) : NULL;

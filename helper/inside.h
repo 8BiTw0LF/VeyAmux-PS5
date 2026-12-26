@@ -56,3 +56,4 @@ struct inside {                                     /* the page both sides see *
 /* 0, or where it stopped (the numbers are in inside.c); page: where struct inside is in that process. */
 int inside_enter(pid_t shell, uint64_t *page, int *detail, int probe);   // probe: also read what a menu needs
 int inside_look(pid_t shell, uint64_t page, struct inside *out);   /* 1: it is ours and was read */
+int inside_debug(void);                              /* lets this program stop and look into others; 0, or what was refused */

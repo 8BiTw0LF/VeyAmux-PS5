@@ -14,3 +14,5 @@ int kernel_get_secflags(uint32_t *); int kernel_set_secflags(uint32_t);
 int kernel_get_qaflags(uint8_t *); int kernel_set_qaflags(const uint8_t *);
 intptr_t kernel_get_proc(pid_t);
 int32_t kernel_copyout(intptr_t, void *, size_t);
+int kernel_proc_copyin(pid_t, const void *, intptr_t, size_t);
+int kernel_get_vmem_protection(pid_t, intptr_t, size_t);

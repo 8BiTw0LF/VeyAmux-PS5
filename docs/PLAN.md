@@ -13,9 +13,13 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
    - **Menuen tegnes i stedet ved spillets eget billedskift**, samme sted som frame generation. FGNG (Swordpdf, GPL-3.0) gør det i GTA VI ved
      at skifte én pegepind i spillets importtabel, `sceAgcDcbSetFlip`. FGNG's adresser gælder kun GTA VI i én version. VeyAmux finder selv
      pegepinden ud fra funktionens navn i kernens tabeller (`helper/imports.c`), så den ikke kender noget spil på forhånd.
-   - *Klar til test, kun læsning:* `games.log` viser for hvert startet spil, hvilket billedskift det bruger, og om pegepinden blev fundet.
-   - Ikke bevist: at det virker i alle spil. Spil kan have andre veje (`sceVideoOutSubmitFlip`, PS4-spil med `sceGnm...`), og hver vej skal have sin egen krog.
-   - Mangler derefter: krogen, det tomme vindue, teksten, og at spillet ikke mærker knapperne, mens menuen er åben.
+   - *Bekræftet på 14.42 (27. december):* pegepinden blev fundet i alle fire PS5-spil: GTA VI, Phantom Blade Zero, Marvel's Wolverine og
+     ACE COMBAT 8. Alle bruger `sceAgcDcbSetFlip` og `sceVideoOutRegisterBuffers2` direkte fra spillet. PS4-spillet The Order: 1886 bruger
+     `sceVideoOutSubmitFlip` og `sceGnmSubmitAndFlipCommandBuffers`; PS4-spil skal derfor have deres egen krog.
+   - *Klar til test:* krogen og det tomme vindue (`helper/hook.c`). Hjælperen går ind, mens spillet starter, og noterer skærmbufferne.
+     Touchpad'en holdt i 3 sekunder viser eller skjuler vinduet. Det fyldes med GPU'ens egen fyld-kommando i hele felter på 128 x 128 punkter.
+     Prøvet på pc mod en efterlignet GPU, ikke på konsol. Ukendt: om spil med komprimerede skærmbuffere (DCC) viser vinduet rent.
+   - Mangler derefter: tekst og styring, og at spillet ikke mærker knapperne, mens menuen er åben.
 4. **Kun kigge:** hjælperen måler et rigtigt spils billedskift (hvor ofte, hvilke buffere, hvilket format) uden at ændre noget.
 5. **Et ekstra billede i ét spil,** offline: først en ren kopi af det forrige billede for at få takten på plads, så MihawkGen. Takten fra XRS Sync (se nedenfor).
 6. **Flere spil,** en profil pr. spil, og valget i VeyAmux' launcher.
