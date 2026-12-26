@@ -50,7 +50,7 @@ INSIDE static void inside_probe(struct inside *s) {
     if (core) {
         void *c = s->class_from(core, t[12], t[13]), *m = c ? s->method_from(c, t[14], 0) : (void *)0;
         s->probe_stage = 9; void *code = m ? s->compile(m) : (void *)0;
-        if (code) { s->found |= 4096u; s->guard = (uint64_t)code; s->probe_stage = 10; for (int i = 0; i < 16; ++i) s->guard_bytes[i] = ((volatile uint8_t *)code)[i]; }
+        if (code) { s->found |= 4096u; s->guard = (uint64_t)code; s->probe_stage = 10; }   /* the bytes are read from the kernel side; a code page can be execute-only and fault a direct read */
     }
     s->probe_stage = 20; s->probed = 1;
 }

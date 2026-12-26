@@ -174,12 +174,18 @@ static void watch(unsigned ms) {
         if (s.found & 4096) record("the main-thread guard is at %llx: %02x %02x %02x %02x %02x %02x", (unsigned long long)s.guard, s.guard_bytes[0], s.guard_bytes[1], s.guard_bytes[2], s.guard_bytes[3], s.guard_bytes[4], s.guard_bytes[5]);
         record("everything for the menu: %s", (s.found & 0x1fff) == 0x1fff ? "yes" : "something is missing (above)"); }
     /* the window: only once the look-up finished and found everything. Lift the "main thread" guard (one byte, from here), then draw */
-    if (s.probed && !drew && (s.found & 0x1fff) == 0x1fff && s.guard) {
+    if (s.probed && !drew && (s.found & 0x1fff) == 0x1fff && s.guard > 0x10000) {
         drew = 1; const intptr_t pg = (intptr_t)(s.guard & ~(uint64_t)0x3fff); const int old = kernel_get_vmem_protection(shell, pg, 0x4000);
-        const int mp = kernel_mprotect(shell, pg, 0x4000, PROT_READ | PROT_WRITE | PROT_EXEC); uint8_t ret = 0xc3; const int wr = kernel_proc_copyin(shell, &ret, (intptr_t)s.guard, 1);
+        const int mp = kernel_mprotect(shell, pg, 0x4000, PROT_READ | PROT_WRITE | PROT_EXEC);
+        uint8_t was[8] = { 0 }; const int rd = kernel_proc_copyout(shell, (intptr_t)s.guard, was, sizeof(was));   /* now readable; also tells us the address is real */
+        record("window: guard at %llx: read %d, bytes %02x %02x %02x %02x", (unsigned long long)s.guard, rd, was[0], was[1], was[2], was[3]);
+        int wr = -1;
+        if (rd == 0 && was[0] != 0xc3) { uint8_t ret = 0xc3; wr = kernel_proc_copyin(shell, &ret, (intptr_t)s.guard, 1); }
+        else if (rd == 0) wr = 0;                      /* already lifted */
         if (old > 0) kernel_mprotect(shell, pg, 0x4000, old);
+        if (wr != 0) { record("window: could not lift the guard (mprotect %d, read %d, write %d); not drawing", mp, rd, wr); state = 3; return; }
         uint32_t one = 1; kernel_proc_copyin(shell, &one, (intptr_t)(page + offsetof(struct inside, guard_off)), 4); kernel_proc_copyin(shell, &one, (intptr_t)(page + offsetof(struct inside, want_draw)), 4);
-        record("window: guard lifted (mprotect %d, write %d), asked our thread to draw", mp, wr);
+        record("window: guard lifted, asked our thread to draw");
     }
     if (drew && s.draw_step != step_said) { step_said = s.draw_step; record("window: %s (step %d)", s.drawn ? "drawn" : "drawing", s.draw_step); if (s.drawn) toast(heard[watching]); }
 }
