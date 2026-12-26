@@ -1,0 +1,85 @@
+/* See imports.h. The tables' layout is that of ps5-payload-dev/sdk, crt/kernel.h (John Tornblom, GPL-3.0). */
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ps5/kernel.h>
+#include "imports.h"
+
+const char *const import_names[FLIP_KINDS] = { "sceAgcDcbSetFlip", "sceVideoOutSubmitFlip", "sceVideoOutSubmitEopFlip", "sceGnmSubmitAndFlipCommandBuffers",
+    "sceGnmSubmitAndFlipCommandBuffersForWorkload", "sceVideoOutRegisterBuffers", "sceVideoOutRegisterBuffers2", "scePadReadState" };
+static const char *const codes[FLIP_KINDS] = { "YUeqkyT7mEQ", "U46NwOiJpys", "j8xl+92A0q4", "xbxNatawohc", "Ga6r7H6Y0RI", "w3BY+tAEiQY", "rKBUtgRrtbk", "YndgXqQVV7c" };
+
+struct tables { uint64_t next, prev, sysvec; uint32_t refs; uint64_t size, symbols, symbols_size, names, names_size, calls, calls_size, others, others_size; };
+struct module { uint64_t next, path, unused[2]; uint32_t refs; uint64_t handle, base, size, text_size; };
+#define TABLES_AT 0x148                             /* where a module names its tables */
+#define LIST_AT 0x3e8                               /* where a process names its modules */
+struct symbol { uint32_t name; uint8_t info, other; uint16_t section; uint64_t value, size; };
+struct relocation { uint64_t at, info; int64_t add; };
+#define JUMP_SLOT 7u
+#define GLOB_DAT 6u
+#define ADDRESS 1u
+
+#ifndef IMPORTS_LOWEST
+#define IMPORTS_LOWEST 0xffff800000000000ull        /* the kernel's half: anything below is not a table of its */
+#endif
+static int get(uint64_t at, void *to, size_t size) { return at >= IMPORTS_LOWEST && at + size > at && kernel_copyout((intptr_t)at, to, size) == 0 ? 0 : -1; }
+static void *whole(uint64_t at, uint64_t size, uint64_t most) {
+    if (!size || size > most) return NULL;
+    char *all = malloc(size + 1); if (!all) return NULL;
+    if (get(at, all, size) != 0) { free(all); return NULL; }
+    all[size] = 0; return all;
+}
+
+/* the slots of the wanted symbols in one table; where[k] is the symbol's number, 0: not wanted or found already */
+static void look(uint64_t at, uint64_t size, uint32_t where[FLIP_KINDS], uint64_t slots[FLIP_KINDS]) {
+    enum { ROOM = 2048 }; struct relocation *some = malloc(ROOM * sizeof(*some)); if (!some) return;
+    size = size / sizeof(*some) * sizeof(*some); if (size > (96u << 20)) size = 0;
+    for (uint64_t done = 0; done < size;) {
+        const uint64_t part = size - done < ROOM * sizeof(*some) ? size - done : ROOM * sizeof(*some); int left = 0;
+        if (get(at + done, some, part) != 0) break;
+        for (uint64_t i = 0; i < part / sizeof(*some); ++i) {
+            const uint32_t type = (uint32_t)some[i].info, symbol = (uint32_t)(some[i].info >> 32);
+            if (!symbol || (type != JUMP_SLOT && type != GLOB_DAT && type != ADDRESS)) continue;
+            for (int k = 0; k < FLIP_KINDS; ++k) if (where[k] == symbol) { slots[k] = some[i].at; where[k] = 0; }
+        }
+        for (int k = 0; k < FLIP_KINDS; ++k) left |= where[k] != 0;
+        if (!left) break;
+        done += part;
+    }
+    free(some);
+}
+
+int imports_find(pid_t pid, struct import *out, int most, int *modules) {
+    const intptr_t process = kernel_get_proc(pid); uint64_t at = 0; int found = 0; *modules = 0;
+    if (!process || get((uint64_t)process + LIST_AT, &at, sizeof(at)) != 0) return -1;
+    for (int n = 0; n < 512; ++n) {
+        struct module m; struct tables t; uint64_t tables = 0; char path[256] = { 0 };
+        if (get(at, &at, sizeof(at)) != 0) return n ? found : -1;
+        if (!at) break;
+        if (get(at, &m, sizeof(m)) != 0) return n ? found : -1;
+        if (get(at + TABLES_AT, &tables, sizeof(tables)) != 0 || get(tables, &t, sizeof(t)) != 0) continue;
+        ++*modules; if (get(m.path, path, sizeof(path) - 1) != 0) path[0] = 0;
+        struct symbol *symbols = whole(t.symbols, t.symbols_size, 64u << 20); char *names = symbols ? whole(t.names, t.names_size, 64u << 20) : NULL;
+        uint32_t where[FLIP_KINDS] = { 0 }; uint64_t slots[FLIP_KINDS] = { 0 }; int wanted[FLIP_KINDS] = { 0 }, any = 0;
+        if (names) for (uint32_t i = 1; i < t.symbols_size / sizeof(*symbols); ++i) {
+            if (symbols[i].value || symbols[i].name >= t.names_size || t.names_size - symbols[i].name < 11) continue;   /* (with a value: its own, not an import) */
+            const char *name = names + symbols[i].name;
+            for (int k = 0; k < FLIP_KINDS; ++k) if (!wanted[k] && strncmp(name, codes[k], 11) == 0 && (name[11] == 0 || name[11] == '#')) { wanted[k] = any = 1; where[k] = i; }
+        }
+        free(names); free(symbols); if (!any) continue;
+        look(t.calls, t.calls_size, where, slots);
+        any = 0; for (int k = 0; k < FLIP_KINDS; ++k) any |= where[k] != 0;
+        if (any) look(t.others, t.others_size, where, slots);          /* (a big game's second table is long: only when needed) */
+        for (int k = 0; k < FLIP_KINDS && found < most; ++k) if (wanted[k]) {
+            struct import *const o = &out[found++]; memset(o, 0, sizeof(*o)); o->kind = k; o->base = m.base;
+            const char *last = strrchr(path, '/'); last = last ? last + 1 : path; const size_t length = strlen(last) < sizeof(o->module) ? strlen(last) : sizeof(o->module) - 1; memcpy(o->module, last, length);
+            o->system = strstr(path, "/common/lib/") || strstr(path, "/common_ex/lib/") || strstr(path, "/priv/lib/") || strstr(path, "/priv_ex/lib/");
+            if (slots[k] && slots[k] < m.size) {
+                o->slot = m.base + slots[k];
+                if (kernel_proc_copyout(pid, (intptr_t)o->slot, &o->target, sizeof(o->target)) != 0) o->target = 0;
+                o->linked = o->target && (o->target < m.base || o->target >= m.base + m.size);
+            }
+        }
+    }
+    return found;
+}

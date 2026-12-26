@@ -23,6 +23,7 @@
 #ifndef VEYD_HOST
 #include <sys/sysctl.h>
 #include <ps5/kernel.h>
+#include "imports.h"
 #include "inside.h"
 #endif
 #include <sys/stat.h>
@@ -108,26 +109,37 @@ static void record(const char *format, ...) {
     struct stat st; const int fresh = stat("/data/veyamux/games.log", &st) != 0 || st.st_size > (1 << 20); FILE *f = fopen("/data/veyamux/games.log", fresh ? "w" : "a");
     if (f) { fprintf(f, "%s\n", text); fclose(f); if (fresh) chmod("/data/veyamux/games.log", 0666); }
 }
-static pid_t process(const char *called) {
+extern int sceKernelGetAppInfo(pid_t, void *);
+static int is_title(pid_t pid, const char *id) {    /* (other programs are called eboot.bin too) */
+    char info[0x100] = { 0 }; if (sceKernelGetAppInfo(pid, info) != 0) return 0;
+    for (size_t i = 0; i + VEYD_TITLE <= sizeof(info); ++i) if (memcmp(info + i, id, VEYD_TITLE) == 0) return 1;
+    return 0;
+}
+static pid_t process(const char *called, const char *id) {   /* id: only the one with this title id; NULL: any */
     int name[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0 }; size_t size = 0; pid_t found = -1;
     if (sysctl(name, 4, NULL, &size, NULL, 0) != 0) return -1;
     size += 1 << 16; unsigned char *all = malloc(size); if (!all) return -1;
     if (sysctl(name, 4, all, &size, NULL, 0) == 0)
         for (size_t at = 0; at + 464 <= size;) {        /* the console's kinfo_proc: size, pid at 72, name at 447 */
             int length, pid; memcpy(&length, all + at, 4); if (length < 464 || at + (size_t)length > size) break;
-            memcpy(&pid, all + at + 72, 4); if (strcmp((const char *)all + at + 447, called) == 0) found = pid;
+            memcpy(&pid, all + at + 72, 4); if (strcmp((const char *)all + at + 447, called) == 0 && (!id || is_title(pid, id))) found = pid;
             at += (size_t)length;
         }
     free(all); return found;
 }
 static void sorry(int step) { char t[400]; const char *h = strchr(deaf[watching], '#'); snprintf(t, sizeof(t), "%.*s%d%s", (int)(h - deaf[watching]), deaf[watching], step, h + 1); toast(t); }
-static void look_ahead(pid_t shell) {               /* what drawing a menu there will need; only looked up */
-    static const char *const libraries[] = { "libmonosgen-2.0.sprx", "libmonosgen-2.0.0.sprx" }, *const names[] = { "mono_get_root_domain", "mono_thread_attach", "mono_domain_assembly_open", "mono_class_from_name", "mono_class_get_method_from_name", "mono_compile_method", "mono_runtime_invoke", "mono_gchandle_new", "mono_string_new" };
-    for (int i = 0; i < 2; ++i) {
-        uint32_t handle = 0; if (kernel_dynlib_handle(shell, libraries[i], &handle) != 0 || !handle) { record("%s: not there", libraries[i]); continue; }
-        int found = 0; for (size_t k = 0; k < sizeof(names) / sizeof(names[0]); ++k) if (kernel_dynlib_dlsym(shell, handle, names[k])) ++found; else record("%s: no %s", libraries[i], names[k]);
-        record("%s: %d of %d functions", libraries[i], found, (int)(sizeof(names) / sizeof(names[0])));
+/* Where this game hands its picture over: the place a window and frame generation can go in, found without knowing the game. Only read. */
+static void survey(const char *id) {
+    const pid_t game = process("eboot.bin", id); struct import all[48]; int modules = 0, ways = 0;
+    const int n = game > 0 ? imports_find(game, all, 48, &modules) : -1;
+    if (n < 0) { record("flip: the tables of %s could not be read (process %d)", id, (int)game); return; }
+    for (int i = 0; i < n; ++i) {
+        const struct import *const m = &all[i];
+        record("flip: %s%s calls %s: slot %llx (+%llx), protection %d, %s", m->system ? "(console) " : "", m->module, import_names[m->kind], (unsigned long long)m->slot,
+            (unsigned long long)(m->slot ? m->slot - m->base : 0), m->slot ? kernel_get_vmem_protection(game, (intptr_t)m->slot, 8) : -1, !m->slot ? "NO slot" : m->linked ? "linked" : "not linked yet");
+        if (!m->system && m->slot && m->kind <= FLIP_GNM_WORK) ++ways;
     }
+    record("flip: %s: %d modules, %d way%s in from the game itself", id, modules, ways, ways == 1 ? "" : "s");
 }
 #define NOTE_OF_PAGE "/system_tmp/veyamux_inside"
 /* The page in the console's interface: the one from before when it still lives, else a new one. 0, or the step that failed. */
@@ -139,55 +151,31 @@ static int go_inside(pid_t shell, uint64_t *page) {
     else if (pid == shell && pid) record("the page is gone; going in again");
     static const char *const others[] = { "/system_tmp/padoverlay_shellui.pid", "/system_tmp/commonfps_shellui.stage" };
     for (int i = 0; i < 2; ++i) if ((f = fopen(others[i], "r"))) { long other = 0; const int n = fscanf(f, "%ld", &other); fclose(f); if (n == 1 && other == shell) { record("another overlay is there: %s", others[i]); return 22; } }
-    const int e = inside_enter(shell, page, &detail, 1); record("into the interface (%d): step %d, %08x", (int)shell, e, (unsigned)detail);
+    const int e = inside_enter(shell, page, &detail, 0); record("into the interface (%d): step %d, %08x", (int)shell, e, (unsigned)detail);
     if (e) return e;
     if ((f = fopen(NOTE_OF_PAGE, "w"))) { fprintf(f, "%ld %llx\n", (long)shell, (unsigned long long)*page); fclose(f); }
     return 0;
 }
 static void watch(unsigned ms) {
-    static int state, still, probe_said, asked, stage_said, drew, step_said; static unsigned since = 1000, playing; static char front[32]; static pid_t shell; static uint64_t page; static uint32_t beats, seen;
+    static int state, still; static unsigned since = 1000, playing; static char front[32]; static pid_t shell; static uint64_t page; static uint32_t beats, seen;
     if (watching < 0 || !watched[0]) { state = 0; return; }
     if ((since += ms) >= 1000) { since = 0; if (!running(front, sizeof(front))) front[0] = 0; }
     if (strncmp(front, watched, VEYD_TITLE) != 0) { if (state == 2) { record("%s has ended", watched); watched[0] = 0; } state = 0; playing = 0; held(0, 0); return; }
     if (state == 3) return;                         /* it did not work: not tried again in this game */
     if (state < 2) {                                /* the interface settles first */
         if ((playing += ms) < 12000) return;
-        shell = process("SceShellUI"); char name[256]; game_name(watched, name, sizeof(name)); record("---- %s (%s), firmware %08x, interface %d", watched, name, kernel_get_fw_version(), (int)shell);
+        shell = process("SceShellUI", NULL); char name[256]; game_name(watched, name, sizeof(name)); record("---- %s (%s), firmware %08x, interface %d", watched, name, kernel_get_fw_version(), (int)shell);
+        survey(watched);
         const int e = shell > 0 ? go_inside(shell, &page) : 23; if (e) { sorry(e); state = 3; return; }
-        look_ahead(shell); state = 2; still = 0; beats = seen = 0; probe_said = asked = stage_said = drew = step_said = 0; return;
+        state = 2; still = 0; beats = seen = 0; return;
     }
     struct inside s; if (!inside_look(shell, page, &s)) { record("the page cannot be read"); sorry(24); state = 3; return; }
     if (s.beats == beats) { if ((still += (int)ms) > 5000) { record("it stands still at %u: handle %d, %08x", (unsigned)s.beats, (int)s.handle, (unsigned)s.error); sorry(25); state = 3; } return; }
     beats = s.beats; still = 0;
     if (s.buttons && !seen) { seen = 1; record("the controller is read: handle %08x, buttons %08x", (unsigned)s.handle, (unsigned)s.buttons); }
     if (!seen && beats > 40 && s.handle < 0) { record("no controller there: %08x", (unsigned)s.error); sorry(26); state = 3; return; }
-    /* nothing heavy happens on its own: the user asks for the menu by holding the touch pad, then the thread does the Mono look-up */
-    if (!asked && held((s.buttons & PAD_TOUCH) != 0, ms)) {
-        asked = 1; uint32_t one = 1; kernel_proc_copyin(shell, &one, (intptr_t)(page + offsetof(struct inside, want_probe)), 4);
-        record("menu: you held the touch pad; looking at the interface now");
-    }
-    if (asked && s.probe_stage != stage_said) { stage_said = s.probe_stage; record("menu world: reached stage %d (if it stops here, that call is the one that fails)", s.probe_stage); }
-    if (s.probed && !probe_said) { probe_said = 1;
-        record("menu check: %s%s%s%s%s%s%s%s%s%s%s%s%s", s.found & 1 ? "domain " : "no-domain ", s.found & 2 ? "pui " : "NO-pui ", s.found & 4 ? "appsys " : "NO-appsys ", s.found & 8 ? "core " : "NO-core ",
-            s.found & 16 ? "scene-finder " : "NO-scene-finder ", s.found & 32 ? "Scene " : "NO-Scene ", s.found & 64 ? "Widget " : "NO-Widget ", s.found & 128 ? "Label " : "NO-Label ", s.found & 256 ? "ImageBox " : "NO-ImageBox ",
-            s.found & 512 ? "UIFont " : "NO-UIFont ", s.found & 1024 ? "Application " : "NO-Application ", s.found & 2048 ? "UIColor " : "NO-UIColor ", s.found & 4096 ? "guard" : "NO-guard");
-        if (s.found & 4096) record("the main-thread guard is at %llx: %02x %02x %02x %02x %02x %02x", (unsigned long long)s.guard, s.guard_bytes[0], s.guard_bytes[1], s.guard_bytes[2], s.guard_bytes[3], s.guard_bytes[4], s.guard_bytes[5]);
-        record("everything for the menu: %s", (s.found & 0x1fff) == 0x1fff ? "yes" : "something is missing (above)"); }
-    /* the window: only once the look-up finished and found everything. Lift the "main thread" guard (one byte, from here), then draw */
-    if (s.probed && !drew && (s.found & 0x1fff) == 0x1fff && s.guard > 0x10000) {
-        drew = 1; const intptr_t pg = (intptr_t)(s.guard & ~(uint64_t)0x3fff); const int old = kernel_get_vmem_protection(shell, pg, 0x4000);
-        const int mp = kernel_mprotect(shell, pg, 0x4000, PROT_READ | PROT_WRITE | PROT_EXEC);
-        uint8_t was[8] = { 0 }; const int rd = kernel_proc_copyout(shell, (intptr_t)s.guard, was, sizeof(was));   /* now readable; also tells us the address is real */
-        record("window: guard at %llx: read %d, bytes %02x %02x %02x %02x", (unsigned long long)s.guard, rd, was[0], was[1], was[2], was[3]);
-        int wr = -1;
-        if (rd == 0 && was[0] != 0xc3) { uint8_t ret = 0xc3; wr = kernel_proc_copyin(shell, &ret, (intptr_t)s.guard, 1); }
-        else if (rd == 0) wr = 0;                      /* already lifted */
-        if (old > 0) kernel_mprotect(shell, pg, 0x4000, old);
-        if (wr != 0) { record("window: could not lift the guard (mprotect %d, read %d, write %d); not drawing", mp, rd, wr); state = 3; return; }
-        uint32_t one = 1; kernel_proc_copyin(shell, &one, (intptr_t)(page + offsetof(struct inside, guard_off)), 4); kernel_proc_copyin(shell, &one, (intptr_t)(page + offsetof(struct inside, want_draw)), 4);
-        record("window: guard lifted, asked our thread to draw");
-    }
-    if (drew && s.draw_step != step_said) { step_said = s.draw_step; record("window: %s (step %d)", s.drawn ? "drawn" : "drawing", s.draw_step); if (s.drawn) toast(heard[watching]); }
+    /* (a window drawn from here, in the console's interface, brought the game down on 14.42: it goes in at the game's flip instead) */
+    if (held((s.buttons & PAD_TOUCH) != 0, ms)) { record("the touch pad was held for 3 seconds"); toast(heard[watching]); }
 }
 #else
 static void watch(unsigned ms) {                    /* (on a PC a file stands for the finger) */

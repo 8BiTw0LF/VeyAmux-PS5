@@ -1,0 +1,47 @@
+/* helper/imports.c on this PC, against made-up kernel tables: slots are found in different places in different "games", in either
+ * table, in a module beside the main program, and broken tables are left alone. */
+#include <stdio.h>
+#include <string.h>
+#include <ps5/kernel.h>
+#include "../helper/imports.h"
+
+struct sym { uint32_t name; uint8_t info, other; uint16_t section; uint64_t value, size; };
+struct rel { uint64_t at, info; int64_t add; };
+static struct fake { uint64_t object[64], tables[64]; struct sym symbols[8]; struct rel calls[4], others[5000]; char names[256], path[64]; uint64_t image[512]; } f[3];
+static uint64_t process[256], head; static int bad;
+intptr_t kernel_get_proc(pid_t p) { return p == 7 ? (intptr_t)process : 0; }
+static int inside(uint64_t at, size_t n) {
+#define IN(x) if (at >= (uint64_t)(uintptr_t)&(x) && at + n <= (uint64_t)(uintptr_t)&(x) + sizeof(x)) return 1
+    IN(f); IN(process); IN(head); return 0;
+}
+int32_t kernel_copyout(intptr_t a, void *to, size_t n) { if (!inside((uint64_t)a, n)) return -1; memcpy(to, (void *)a, n); return 0; }
+int kernel_proc_copyout(pid_t p, intptr_t a, void *to, size_t n) { (void)p; return kernel_copyout(a, to, n); }
+#define P(x) (uint64_t)(uintptr_t)(x)
+static void make(int i, const char *path, const char *const *names, int n_names) {
+    struct fake *g = &f[i]; memset(g, 0, sizeof(*g)); strcpy(g->path, path); size_t at = 1;
+    for (int k = 0; k < n_names; ++k) { g->symbols[k + 1].name = (uint32_t)at; strcpy(g->names + at, names[k]); at += strlen(names[k]) + 1; }
+    g->object[1] = P(g->path); g->object[5] = (uint64_t)i; g->object[6] = P(g->image); g->object[7] = sizeof(g->image); g->object[0x148 / 8] = P(g->tables);
+    uint64_t *t = g->tables; t[5] = P(g->symbols); t[6] = sizeof(g->symbols); t[7] = P(g->names); t[8] = at; t[9] = P(g->calls); t[10] = sizeof(g->calls); t[11] = P(g->others); t[12] = sizeof(g->others);
+}
+static void chain(int n) { process[0x3e8 / 8] = P(&head); head = n ? P(f[0].object) : 0; for (int i = 0; i < n; ++i) f[i].object[0] = i + 1 < n ? P(f[i + 1].object) : 0; }
+static void check(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); bad += !ok; }
+static const struct import *of(const struct import *a, int n, int kind) { for (int i = 0; i < n; ++i) if (a[i].kind == kind) return &a[i]; return NULL; }
+
+int main(void) {
+    struct import a[8]; int n, m; const struct import *x;
+    const char *const agc[] = { "LtTouSCZjHM#A#B", "YUeqkyT7mEQ#C#D", "YndgXqQVV7c#E#F" }, *const video[] = { "U46NwOiJpys#A#B" }, *const none[] = { "LtTouSCZjHM#A#B", "YUeqkyT7mEX#C#D" };
+    make(0, "/app0/eboot.bin", agc, 3); f[0].calls[0] = (struct rel){ 64, 1ull << 32 | 7, 0 }; f[0].calls[2] = (struct rel){ 128, 2ull << 32 | 7, 0 }; f[0].image[16] = 0x812345678; f[0].image[8] = 5;
+    f[0].others[4321] = (struct rel){ 256, 3ull << 32 | 6, 0 }; f[0].image[32] = P(&f[0].image[3]); chain(1);
+    n = imports_find(7, a, 8, &m); x = of(a, n, FLIP_AGC);
+    check(n == 2 && m == 1 && x && x->slot == P(&f[0].image[16]) && x->target == 0x812345678 && x->linked && !x->system && !strcmp(x->module, "eboot.bin"), "a game's flip, by name alone");
+    x = of(a, n, FLIP_PAD); check(x && x->slot == P(&f[0].image[32]) && !x->linked, "one far into the other table, not linked yet");
+    f[0].calls[2].at = 320; f[0].image[40] = 0x9000; n = imports_find(7, a, 8, &m); x = of(a, n, FLIP_AGC); check(x && x->slot == P(&f[0].image[40]) && x->target == 0x9000, "another version of the game, another place");
+    make(0, "/app0/eboot.bin", none, 2); make(1, "/app0/Media/Modules/engine.prx", video, 1); f[1].calls[3] = (struct rel){ 8, 1ull << 32 | 7, 0 }; f[1].image[1] = 0x77;
+    make(2, "/system/common/lib/libSceAgc.sprx", video, 1); f[2].calls[0] = (struct rel){ 16, 1ull << 32 | 7, 0 }; chain(3);
+    n = imports_find(7, a, 8, &m); check(n == 2 && m == 3 && a[0].kind == FLIP_VIDEO && !strcmp(a[0].module, "engine.prx") && !a[0].system && a[1].system, "a game whose engine is a module of its own; the console's own marked");
+    f[1].symbols[1].value = 99; n = imports_find(7, a, 8, &m); check(n == 1 && a[0].system, "a function a module has itself is not an import"); f[1].symbols[1].value = 0;
+    f[1].calls[3].at = sizeof(f[1].image) + 8; n = imports_find(7, a, 8, &m); check(n == 2 && a[0].slot == 0, "a slot outside the module is not believed");
+    f[1].tables[5] = 0x1234; f[2].tables[8] = 1ull << 60; n = imports_find(7, a, 8, &m); check(n == 0, "broken tables are left alone");
+    chain(0); check(imports_find(7, a, 8, &m) == 0 && imports_find(8, a, 8, &m) == -1, "no modules; no such process");
+    return bad != 0;
+}

@@ -12,3 +12,5 @@ int kernel_get_targetid(uint8_t *); int kernel_set_targetid(uint8_t);
 int kernel_get_utokflags(uint8_t *); int kernel_set_utokflags(uint8_t);
 int kernel_get_secflags(uint32_t *); int kernel_set_secflags(uint32_t);
 int kernel_get_qaflags(uint8_t *); int kernel_set_qaflags(const uint8_t *);
+intptr_t kernel_get_proc(pid_t);
+int32_t kernel_copyout(intptr_t, void *, size_t);
