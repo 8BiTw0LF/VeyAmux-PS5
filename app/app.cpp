@@ -34,6 +34,7 @@ void App::load() {
     for (std::string key; f >> key;) {
         int v = 0;
         if (key == "core") { std::string a, b; f >> a >> b; set.core[a] = b; continue; }
+        if (key == "frames") { std::string id; f >> id; if (id.size() == 9) set.frames.insert(id); continue; }
         if (!(f >> v)) break;
         if (key == "theme") set.theme = std::clamp(v, 0, ThemeCount - 1);
         else if (key == "language") set.language = std::clamp(v, 0, 7);
@@ -42,7 +43,6 @@ void App::load() {
         else if (key == "moving") set.moving = v != 0;
         else if (key == "tv") set.tv = v != 0;
         else if (key == "smooth") set.smooth = v != 0;
-        else if (key == "touchtest2") set.touchTest = v != 0;
         else if (key == "tests") { set.tests = v != 0; testsChosen = true; }
     }
 }
@@ -50,15 +50,16 @@ void App::save() const {
     if (test) return;
     const std::string part = settingsPath + ".new";
     { std::ofstream f(part);
-      f << "theme " << set.theme << "\nlanguage " << set.language << "\nvolume " << set.volume << "\nmusic " << int(set.music) << "\nmoving " << int(set.moving) << "\ntv " << int(set.tv) << "\nsmooth " << int(set.smooth) << "\ntouchtest2 " << int(set.touchTest) << "\ntests " << int(set.tests) << "\n";
+      f << "theme " << set.theme << "\nlanguage " << set.language << "\nvolume " << set.volume << "\nmusic " << int(set.music) << "\nmoving " << int(set.moving) << "\ntv " << int(set.tv) << "\nsmooth " << int(set.smooth) << "\ntests " << int(set.tests) << "\n";
       for (const auto &c : set.core) f << "core " << c.first << " " << c.second << "\n";
+      for (const std::string &id : set.frames) f << "frames " << id << "\n";
       if (!f.flush()) return; }
     chmod(part.c_str(), 0666);                         // (the console's FTP server is another process)
     std::rename(part.c_str(), settingsPath.c_str());
 }
 
 void App::go(Page p) {
-    if (p == Page::GameList) { games.refresh(); picked_ = 0; scroll_ = 0; }
+    if (p == Page::GameList) { games.refresh(); picked_ = 0; scroll_ = 0; chosen_ = {}; }
     if (p == Page::RetroList) { library.scan(); if (page == Page::Start) side_ = 0; }
     if (p == Page::Settings) setting_ = 0;
     page = p; changed = true; glowTime_ = 0;
@@ -97,13 +98,20 @@ void App::press(uint32_t b) {
         break; }
     case Page::GameList: {
         const int n = int(list_.size());
+        if (!chosen_.id.empty()) {                     // what this game starts with
+            const bool fits = framesFit(chosen_);
+            if (b == PAD_CIRCLE) chosen_ = {};
+            else if (dx && fits) { if (!set.frames.erase(chosen_.id)) set.frames.insert(chosen_.id); save(); }
+            else if (b == PAD_CROSS) { games.start(chosen_.id, fits && set.frames.count(chosen_.id) != 0); leaving_ = 0; }
+            break;
+        }
         if (b == PAD_CIRCLE) { go(Page::Start); break; }
         if (b == PAD_SQUARE || (b == PAD_CROSS && n == 0)) { games.refresh(); break; }
         if (n == 0) break;
         if (dx) picked_ = std::clamp(picked_ + dx, 0, n - 1);
         if (dy > 0) picked_ = picked_ / kColumns < (n - 1) / kColumns ? std::min(picked_ + kColumns, n - 1) : picked_;
         if (dy < 0 && picked_ >= kColumns) picked_ -= kColumns;
-        if (b == PAD_CROSS) { games.watch = set.touchTest ? set.language : -1; games.start(list_[size_t(picked_)].id); leaving_ = 0; }
+        if (b == PAD_CROSS) chosen_ = list_[size_t(picked_)];
         break; }
     case Page::Play: break;
     case Page::RetroList: {
@@ -137,23 +145,22 @@ void App::press(uint32_t b) {
         break; }
     case Page::Settings:
         if (b == PAD_CIRCLE) { go(Page::Start); break; }
-        setting_ = std::clamp(setting_ + dy, 0, 8);
-        if (b == PAD_CROSS && setting_ == 8) { quit = true; break; }
-        if (b == PAD_CROSS && setting_ == 7) { updater.start(set.tests); closing_ = 0; go(Page::Update); break; }
+        setting_ = std::clamp(setting_ + dy, 0, 7);
+        if (b == PAD_CROSS && setting_ == 7) { quit = true; break; }
+        if (b == PAD_CROSS && setting_ == 6) { updater.start(set.tests); closing_ = 0; go(Page::Update); break; }
         if (const int step = dx ? dx : b == PAD_CROSS ? 1 : 0) {
             if (setting_ == 0) { theme(step); break; }
             if (setting_ == 1) set.language = (set.language + step + 8) % 8;
             else if (setting_ == 2) set.music = !set.music;
             else if (setting_ == 3) set.volume = b == PAD_CROSS ? (set.volume + 1) % 11 : std::clamp(set.volume + step, 0, 10);
             else if (setting_ == 4) { set.moving = !set.moving; backdropStale = true; }
-            else if (setting_ == 5) set.touchTest = !set.touchTest;
-            else if (setting_ == 6) set.tests = !set.tests;
+            else if (setting_ == 5) set.tests = !set.tests;
             else break;
             changed = true; save();
         }
         break;
     case Page::Update:
-        if (b == PAD_CIRCLE && !updater.busy()) { go(Page::Settings); setting_ = 7; }
+        if (b == PAD_CIRCLE && !updater.busy()) { go(Page::Settings); setting_ = 6; }
         if (b == PAD_CROSS && updater.state().stage == VEYU_FAILED) updater.start(set.tests);
         break;
     }
@@ -200,7 +207,7 @@ void App::update(float dt) {
         leaving_ += dt;
         const Games::Launch l = games.launch();
         if (l == Games::Launch::Accepted && leaving_ > 0.6f) quit = true;
-        if (l == Games::Launch::Refused && leaving_ > 3.f) leaving_ = -1;
+        if (l == Games::Launch::Refused && leaving_ > 3.f) { leaving_ = -1; chosen_ = {}; }
     }
 }
 
@@ -384,7 +391,32 @@ void App::drawGames() {
     ui.shape(FillDown, 0, H - 210, W, 210, c.bg.alpha(0), c.bg.alpha(.95f));
     std::string why; const Games::Launch l = games.launch(&why); const bool failed = leaving_ >= 0 && l == Games::Launch::Refused;
     ui.fit(leaving_ >= 0 ? (failed ? std::string(t(tr::refused)) + (why.empty() ? "" : " (" + why + ")") : t(tr::starting) + std::string("  ") + g.name) : g.name, W / 2, H - 122, 1500, { c.strong, 32, failed ? c.accent2 : c.heading }, Align::Center);
-    hints({ { "×", t(tr::start) }, { "□", t(tr::again) }, { "○", t(tr::back) } }, H - 58);
+    if (!chosen_.id.empty() && leaving_ < 0) { drawChoice(); return; }
+    hints({ { "×", t(tr::choose) }, { "□", t(tr::again) }, { "○", t(tr::back) } }, H - 58);
+}
+
+void App::drawChoice() {                               // before a game starts: with or without frame generation
+    const Theme &c = th(); const bool fits = framesFit(chosen_), on = fits && set.frames.count(chosen_.id) != 0;
+    const char *const about = t(!fits ? tr::framesPs4 : on ? tr::framesOn : tr::framesOff);
+    const Ui::Style s{ c.body, 22, c.label };
+    float text = 0; for (const Text *each : { &tr::framesPs4, &tr::framesOn, &tr::framesOff }) text = std::max(text, ui.wrap(t(*each), 0, 0, 820, s, Align::Center, 0, true));   // (the panel keeps its size)
+    const float w = 960, pic = 200, h = 500 + text, x = (W - w) / 2, y = (H - h) / 2 - 20, r = 22 * c.round;
+    ui.fill(0, 0, W, H, rgb(0, .62f));
+    ui.fill(x, y, w, h, c.surfaceDeep.alpha(.98f), r); ui.line(x, y, w, h, set.theme == Retro ? rgb(0) : c.accent.alpha(.5f), r, 1.8f);
+    const float px = x + 48, py = y + 44; ui.fill(px, py, pic, pic, c.surface, 14 * c.round);
+    const auto l = coverLayer.find(chosen_.id);
+    if (l != coverLayer.end()) ui.picture(Cover, px, py, pic, pic, float(l->second), rgb(0xffffff), 14 * c.round); else ui.icon(icon::gamepad, px + pic / 2 - 42, py + pic / 2 - 42, 84, c.dim);
+    ui.line(px, py, pic, pic, c.border, 14 * c.round, 1.5f);
+    ui.wrap(chosen_.name, px + pic + 36, py + 34, w - pic - 132, { c.strong, 36, c.heading }, Align::Left, 2);
+    ui.text(fits ? "PS5" : "PS4", px + pic + 36, py + pic - 38, { c.strong, 21, c.accent2 });
+    const float ry = py + pic + 32;                    // the choice
+    ui.fill(x + 48, ry, w - 96, 78, c.accent.alpha(fits ? .20f : .06f), 14 * c.round); ui.line(x + 48, ry, w - 96, 78, fits ? c.accent : c.border, 14 * c.round, fits ? 2.4f : 1.5f);
+    ui.icon(icon::sparkles, x + 72, ry + 22, 34, fits ? c.accent2 : c.dim); ui.fit(t(tr::frames), x + 126, ry + 24, 450, { c.strong, 26, fits ? c.text : c.dim });
+    const float vx = x + w - 170; ui.fit(t(on ? tr::on : tr::off), vx, ry + 24, 120, { c.strong, 26, fits ? c.heading : c.dim }, Align::Center);
+    if (fits) { ui.text("‹", vx - 92, ry + 19, { Bold, 34, c.accent2 }); ui.text("›", vx + 80, ry + 19, { Bold, 34, c.accent2 }); }
+    ui.wrap(about, W / 2, ry + 98, 820, s, Align::Center);
+    primary(W / 2 - 170, y + h - 86, 340, 58, t(tr::start), true);
+    hints({ { "×", t(tr::start) }, { "○", t(tr::back) } }, H - 58);
 }
 
 // ---- retro games
@@ -642,20 +674,20 @@ void App::drawUpdate() {
 void App::drawSettings() {
     const Theme &c = th();
     backdrop(.55f); top();
-    const float w = 1040, rowH = 76, x = (W - w) / 2, h = 9 * rowH + 48, y = 170;
+    const float w = 1040, rowH = 76, x = (W - w) / 2, h = 8 * rowH + 48, y = 170;
     ui.text(t(tr::settings), x + 4, 94, { c.head, 44 * c.headScale, c.heading, c.bg.alpha(.8f), 3, c.headCaps });
     ui.fill(x, y, w, h, c.surfaceDeep.alpha(.94f), 22 * c.round); ui.line(x, y, w, h, set.theme == Retro ? rgb(0) : c.accent.alpha(.4f), 22 * c.round, 1.8f);
-    const struct { uint32_t icon; const Text *name; std::string value; } rows[9] = { { icon::sparkles, &tr::theme, th().title }, { icon::globe, &tr::language, kLanguageNames[set.language] }, { set.music ? icon::music : icon::music_off, &tr::music, t(set.music ? tr::on : tr::off) },
+    const struct { uint32_t icon; const Text *name; std::string value; } rows[8] = { { icon::sparkles, &tr::theme, th().title }, { icon::globe, &tr::language, kLanguageNames[set.language] }, { set.music ? icon::music : icon::music_off, &tr::music, t(set.music ? tr::on : tr::off) },
         { icon::volume, &tr::volume, "" }, { icon::waves, &tr::moving, t(set.moving ? tr::on : tr::off) },
-        { icon::gamepad, &tr::touchTest, t(set.touchTest ? tr::on : tr::off) }, { icon::flask, &tr::testVersions, t(set.tests ? tr::on : tr::off) },
+        { icon::flask, &tr::testVersions, t(set.tests ? tr::on : tr::off) },
         { icon::refresh, &tr::update, set.tests && !built.empty() ? built : std::string(VEYAMUX_VERSION) }, { icon::power, &tr::quit, "" } };
-    for (int i = 0; i < 9; ++i) {
+    for (int i = 0; i < 8; ++i) {
         const float ry = y + 24 + float(i) * rowH; const bool on = setting_ == i;
         if (on) { ui.fill(x + 16, ry + 5, w - 32, rowH - 10, c.accent.alpha(.20f), 14 * c.round); ui.line(x + 16, ry + 5, w - 32, rowH - 10, c.accent, 14 * c.round, 2.4f); }
         ui.icon(rows[i].icon, x + 44, ry + 21, 34, on ? c.accent2 : c.label); ui.fit(t(*rows[i].name), x + 102, ry + 22, 480, { on ? c.strong : c.body, 25, c.text });
         const float vx = x + w - 230;
         if (i == 3) { for (int k = 0; k < 10; ++k) ui.fill(vx - 124 + float(k) * 26, ry + 25, 20, 26, k < set.volume ? mix(c.g0, c.g1, float(k) / 9) : c.text.alpha(.13f), 5 * c.round); }
-        else if (i < 8) { ui.fit(rows[i].value, vx, ry + 22, 260, { c.strong, 25, on ? c.heading : c.label }, Align::Center); if (on && i < 7) { ui.text("‹", vx - 168, ry + 18, { Bold, 32, c.accent2 }); ui.text("›", vx + 156, ry + 18, { Bold, 32, c.accent2 }); } }
+        else if (i < 7) { ui.fit(rows[i].value, vx, ry + 22, 260, { c.strong, 25, on ? c.heading : c.label }, Align::Center); if (on && i < 6) { ui.text("‹", vx - 168, ry + 18, { Bold, 32, c.accent2 }); ui.text("›", vx + 156, ry + 18, { Bold, 32, c.accent2 }); } }
     }
     ui.text("VeyAmux " VEYAMUX_VERSION " · GPL-3.0 · Nexus 3: 8BiTw0LF · MihawkGen, PS5 Vulkan: Mihawk · Mesa RADV", W / 2, y + h + 30, { c.body, 18, c.label, c.bg.alpha(.8f), 2 }, Align::Center);
     hints({ { "×", t(tr::choose) }, { "○", t(tr::back) } }, H - 78);

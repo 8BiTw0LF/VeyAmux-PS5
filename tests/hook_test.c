@@ -1,96 +1,92 @@
-/* helper/hook.c on this PC: a made-up game in a process of its own gets the hook while it runs, with its pointers on a locked page as
- * on the console. Then every command that would go to the GPU is read back and carried out on made-up screen buffers. */
-#include <errno.h>
+/* helper/hook.c on this PC: a made-up game in a process of its own, laid out as on the console (code that cannot be written, pointers on a
+ * locked page), gets the hook while its threads work. Whatever stops it on the way must leave the game exactly as it was. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
-#include <sys/ptrace.h>
-#include <sys/syscall.h>
-#include <sys/uio.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#include <machine/reg.h>
 #include <ps5/kernel.h>
 #include "../helper/hook.h"
-#include "../helper/pt/pt.h"
-#include "pt_linux.h"
 
-enum { ROOM = 4096, SIZE = 30 * 17 * 0x10000 };
-struct commands { uint32_t *bottom, *top, *up, *down; };
-static struct shared { volatile uint32_t turn, done, flips, wrong, registers, odd, refuse, words_used; volatile uint64_t args[6]; uint32_t words[ROOM]; uint64_t fence[32]; } *c;
-static unsigned char *screen[2]; static uint64_t *slots;       /* slots[0]: flip, slots[1]: register */
-static struct commands list;
-static uint64_t game_flip(uint64_t a, uint64_t b, uint64_t d, uint64_t e, uint64_t f, uint64_t g) { if (a != (uint64_t)&list) c->wrong = 1; c->args[1] = b; c->args[2] = d; c->args[3] = e; c->args[4] = f; c->args[5] = g; ++c->flips; return 0x1122334455667788ull; }
-static int32_t game_register(int32_t h, int32_t s, int32_t st, const uint64_t *b, int32_t n, const uint64_t *a, int32_t x, void *y) { if (h != 5 || s != 1 || st != 2 || n != 2 || !b || !a || x != 77 || y != (void *)88) c->wrong = 2; ++c->registers; return 3; }
-static uint32_t *nop(struct commands *l, uint32_t n) { if (c->refuse) return NULL; if (c->odd) ++n; uint32_t *const at = l->up; l->up += n; for (uint32_t i = 0; i < n; ++i) at[i] = 0xffff1000u; return at; }
+enum { PAGE = 0x4000 };
+static struct shared { volatile uint32_t turn, done, flips, registers, wrong, refuse; volatile uint64_t args[6], work; } *c;
+static unsigned char *code, *data; static uint64_t *slots;     /* slots[3]: flip, slots[700]: register */
+static uint64_t game_flip(uint64_t a, uint64_t b, uint64_t d, uint64_t e, uint64_t f, uint64_t g) { const uint64_t v[6] = { a, b, d, e, f, g }; for (int i = 0; i < 6; ++i) c->args[i] = v[i]; ++c->flips; return 0x1122334455667788ull; }
+static int32_t game_register(int32_t h, int32_t s, int32_t st, const uint64_t *b, int32_t n, const uint64_t *a, int32_t x, void *y) { (void)st; (void)n; if (h != 5 || s != 1 || !b || !a || x != 77 || y != (void *)88) c->wrong = 2; ++c->registers; return c->refuse ? -5 : 3; }
 static int64_t memory_size(void) { return 1ll << 33; }
-static int32_t alloc(int64_t from, int64_t to, uint64_t n, uint64_t align, int32_t type, int64_t *out) { if (from || to != 1ll << 33 || n != 0x10000 || align != 0x10000 || type != 12) c->wrong = 3; *out = 0x4440000; return 0; }
-static int32_t map(void **at, uint64_t n, int32_t prot, int32_t flags, int64_t phys, uint64_t align) { if (*at || n != 0x10000 || prot != 0x33 || flags || phys != 0x4440000 || align != 0x10000) c->wrong = 4; *at = c->fence; return 0; }
+static int32_t memory_free(int64_t from, int64_t to, uint64_t align, int64_t *at, uint64_t *size) { if (from || to != 1ll << 33 || align != 0x10000) c->wrong = 3; *at = 4096; *size = 77 << 20; return 0; }
+
+static int lost, dead_at, dumb;                     /* what the made-up console does wrong */
 int kernel_dynlib_handle(pid_t p, const char *l, uint32_t *h) { (void)p; if (!strcmp(l, "libkernel.sprx")) { *h = 1; return 0; } if (!strcmp(l, "libSceAgc.sprx")) { *h = 2; return 0; } if (!strcmp(l, "libSceVideoOut.sprx")) { *h = 3; return 0; } return -1; }
-static int lost;
 intptr_t kernel_dynlib_dlsym(pid_t p, uint32_t h, const char *n) {
-    static const struct { const char *n; void *f; } t[] = { { "sceAgcCbNop", nop }, { "sceAgcDcbSetFlip", game_flip }, { "sceVideoOutRegisterBuffers2", game_register }, { "sceKernelGetDirectMemorySize", memory_size }, { "sceKernelAllocateDirectMemory", alloc }, { "sceKernelMapDirectMemory", map } };
-    (void)p; if (lost == 1 && !strcmp(n, "sceAgcCbNop")) return 0; if (lost == 2 && h == 3) return 4096;
-    for (size_t i = 0; i < 6; ++i) if (!strcmp(n, t[i].n)) return (intptr_t)t[i].f;
+    static const struct { uint32_t h; const char *n; void *f; } t[] = { { 2, "sceAgcDcbSetFlip", game_flip }, { 3, "sceVideoOutRegisterBuffers2", game_register }, { 1, "sceKernelGetDirectMemorySize", memory_size }, { 1, "sceKernelAvailableDirectMemorySize", memory_free } };
+    (void)p; if (h == (uint32_t)lost) return 0;
+    for (size_t i = 0; i < 4; ++i) if (t[i].h == h && !strcmp(n, t[i].n)) return (intptr_t)t[i].f;
     return 0;
 }
-int kernel_get_vmem_protection(pid_t p, intptr_t a, size_t n) { (void)p; (void)a; (void)n; return PROT_READ; }
+static int memory(pid_t p) { char path[64]; snprintf(path, sizeof(path), "/proc/%d/mem", (int)p); return open(path, O_RDWR); }
+int kernel_proc_copyout(pid_t p, intptr_t a, void *to, size_t n) { if (dumb) return 0; const int f = memory(p); const ssize_t k = f < 0 ? -1 : pread(f, to, n, a); if (f >= 0) close(f); return k == (ssize_t)n ? 0 : -1; }
+static int writes;
+int kernel_proc_copyin(pid_t p, const void *from, intptr_t a, size_t n) { if (++writes == dead_at) return -1; const int f = memory(p); const ssize_t k = f < 0 ? -1 : pwrite(f, from, n, a); if (f >= 0) close(f); return k == (ssize_t)n ? 0 : -1; }
+int kernel_get_vmem_protection(pid_t p, intptr_t a, size_t n) {
+    char path[64], line[512]; int found = -1; snprintf(path, sizeof(path), "/proc/%d/maps", (int)p); FILE *f = fopen(path, "r"); if (!f) return -1;
+    while (fgets(line, sizeof(line), f)) { unsigned long lo, hi; char m[8]; if (sscanf(line, "%lx-%lx %7s", &lo, &hi, m) == 3 && (unsigned long)a >= lo && (unsigned long)a + n <= hi) found = (m[0] == 'r') | (m[1] == 'w') << 1 | (m[2] == 'x') << 2; }
+    fclose(f); return found;
+}
 
-static uint64_t about[8]; static uint64_t records[8];
+static uint64_t about[8], records[16]; static int first = 2, count = 2;
+static void *busy(void *u) { while (!u) { ++c->work; usleep(100); } return u; }
 static void game(void) {                            /* does one thing each time the test raises `turn` */
-    typedef uint64_t (*flip)(void *, int, int, int, uint64_t, int); typedef int32_t (*set)(int, int, int, void *, int, void *, int, void *);
+    typedef uint64_t (*flip)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t); typedef int32_t (*set)(int, int, int, void *, int, void *, int, void *); pthread_t t;
+    for (int i = 0; i < 3; ++i) pthread_create(&t, NULL, busy, NULL);
     for (uint32_t at = 0;;) {
-        while (c->turn == at) usleep(200);
+        while (c->turn == at) usleep(100);
         at = c->turn;
-        if (at == 1) { if (((set)((volatile uint64_t *)slots)[1])(5, 1, 2, records, 2, about, 77, (void *)88) != 3) c->wrong = 5; }
-        else { list.bottom = list.up = c->words; list.top = list.down = c->words + ROOM; if (((flip)((volatile uint64_t *)slots)[0])(&list, 5, 2 + (int)(at & 1), 1, 0x123456789abcull, 9) != 0x1122334455667788ull) c->wrong = 6; c->words_used = (uint32_t)(list.up - c->words); }
+        if (at % 100 == 1) { if (((set)((volatile uint64_t *)slots)[700])(5, 1, first, records, count, about, 77, (void *)88) != (c->refuse ? -5 : 3)) c->wrong = 5; }
+        else if (((flip)((volatile uint64_t *)slots)[3])(0xa1, 5, at & 1 ? (uint64_t)-1 : 2, 1, 0x123456789abcull, 9) != 0x1122334455667788ull || c->args[0] != 0xa1 || c->args[1] != 5 || c->args[2] != (at & 1 ? (uint64_t)-1 : 2) || c->args[3] != 1 || c->args[4] != 0x123456789abcull || c->args[5] != 9) c->wrong = 6;
         c->done = at;
     }
 }
 static int bad; static void check(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); bad += !ok; }
-static uint32_t turn; static int step(void) { c->turn = ++turn; for (int i = 0; i < 5000 && c->done != turn; ++i) usleep(200); return c->done == turn; }
-/* the GPU: understands exactly the commands we send. 0: something else, or a wait that would never end */
-static int gpu(int *fills, uint32_t *marker) {
-    const uint32_t *w = c->words, *const end = c->words + c->words_used; *fills = 0; int waited = 0; unsigned char *const lo[2] = { screen[0], screen[1] };
-    while (w < end) {
-        if (*w == 0xffff1000u) { ++w; continue; }
-        if (*w >> 30 != 3) return 0;
-        const uint32_t n = (*w >> 16 & 0x3fff) + 1, op = *w >> 8 & 0xff; const uint32_t *const d = w + 1; if (w + 1 + n > end) return 0;
-        if (op == 0x49) { *(volatile uint32_t *)((uint64_t)d[3] << 32 | d[2]) = d[4]; if (*fills) *marker = d[4]; }
-        else if (op == 0x93) { if (*(volatile uint64_t *)((uint64_t)d[2] << 32 | d[1]) < d[3]) return 0; waited = 1; }
-        else if (op == 0x50) {
-            unsigned char *const to = (unsigned char *)((uint64_t)d[4] << 32 | d[3]); const uint32_t bytes = d[5]; if (!waited) return 0;
-            if (!(to >= lo[0] && to + bytes <= lo[0] + SIZE) && !(to >= lo[1] && to + bytes <= lo[1] + SIZE)) return 0;
-            for (uint32_t i = 0; i < bytes; i += 4) memcpy(to + i, &d[1], 4);
-            ++*fills;
-        } else return 0;
-        w += 1 + n;
-    }
-    return 1;
-}
-static uint32_t tile(int s, int x, int y) { uint32_t v; memcpy(&v, screen[s] + (y * 30 + x) * 0x10000 + 0x1234 * 4, 4); return v; }
+static uint32_t turn; static int step(void) { c->turn = ++turn; for (int i = 0; i < 20000 && c->done != turn; ++i) usleep(100); return c->done == turn && !c->wrong; }
+static unsigned char before[3][PAGE], after[3][PAGE];
+static void picture(pid_t p, unsigned char to[3][PAGE]) { dumb = 0; kernel_proc_copyout(p, (intptr_t)code, to[0], PAGE); kernel_proc_copyout(p, (intptr_t)data, to[1], PAGE); kernel_proc_copyout(p, (intptr_t)slots, to[2], PAGE); }
 
 int main(void) {
-    setvbuf(stdout, NULL, _IOLBF, 0); const int f = MAP_SHARED | MAP_ANONYMOUS, rw = PROT_READ | PROT_WRITE;
-    c = mmap(NULL, sizeof(*c), rw, f, -1, 0);
-    for (int i = 0; i < 2; ++i) { unsigned char *const m = mmap(NULL, SIZE + 0x10000, rw, f, -1, 0); screen[i] = (unsigned char *)(((uintptr_t)m + 0xffff) & ~(uintptr_t)0xffff); }
-    slots = mmap(NULL, 0x4000 * 2, rw, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); slots = (uint64_t *)(((uintptr_t)slots + 0x3fff) & ~(uintptr_t)0x3fff); slots[0] = (uint64_t)game_flip; slots[1] = (uint64_t)game_register; mprotect(slots, 0x4000, PROT_READ);
-    records[0] = (uint64_t)screen[0]; records[1] = 0xaaa; records[4] = (uint64_t)screen[1]; about[1] = 3840ull << 32; about[2] = 2160; about[4] = 0x80ull << 56;
+    setvbuf(stdout, NULL, _IOLBF, 0); const int f = MAP_PRIVATE | MAP_ANONYMOUS, rw = PROT_READ | PROT_WRITE;
+    c = mmap(NULL, sizeof(*c), rw, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    unsigned char *const all = mmap(NULL, PAGE * 8, rw, f, -1, 0), *const base = (unsigned char *)(((uintptr_t)all + PAGE - 1) & ~(uintptr_t)(PAGE - 1));
+    code = base; data = base + 2 * PAGE; slots = (uint64_t *)(void *)(base + 4 * PAGE); memset(code, 0xc3, 0x1000); memset(data, 7, 0x800);
+    slots[3] = (uint64_t)game_flip; slots[700] = (uint64_t)game_register; mprotect(code, PAGE, PROT_READ | PROT_EXEC); mprotect(slots, PAGE, PROT_READ);
+    records[0] = 0x210000000; records[1] = 0xaaa; records[4] = 0x220000000; about[0] = 0; about[1] = 3840ull << 32; about[2] = 2160; about[4] = 0x80ull << 56; about[6] = 3;
     const pid_t p = fork(); if (p == 0) game();
-    const struct hook_place at = { (uint64_t)&slots[0], (uint64_t)&slots[1] }; uint64_t page = 0, now[2]; int detail = 0, n; uint32_t marker = 0; struct hook h;
-    lost = 1; check(hook_enter(p, &at, &page, &detail) == 4 && detail == 1 && kernel_proc_copyout(p, (intptr_t)slots, now, 16) == 0 && now[0] == (uint64_t)game_flip && now[1] == (uint64_t)game_register, "a function is missing: the game's pointers are as they were");
-    lost = 2; check(hook_enter(p, &at, &page, &detail) == 4 && detail == 32 && kernel_proc_copyout(p, (intptr_t)slots, now, 16) == 0 && now[0] == (uint64_t)game_flip, "a pointer that leads somewhere else is left alone"); lost = 0;
-    int e = hook_enter(p, &at, &page, &detail); check(e == 0 && page, "it goes into the running game"); if (e) { printf("step %d %d\n", e, detail); kill(p, SIGKILL); return 1; }
-    check(step() && c->registers == 1 && !c->wrong && hook_look(p, page, &h) && h.buffers[3].data == (uint64_t)screen[1] && h.buffers[2].width == 3840 && h.buffers[2].meta == 0xaaa && !h.buffers[1].data && h.memory, "the game's buffers are noted, its call goes through whole");
-    check(step() && c->flips == 1 && !c->words_used && !c->wrong && c->args[4] == 0x123456789abcull && c->args[5] == 9, "window off: the flip goes through untouched, nothing is added");
-    check(hook_show(p, page, 1) == 0 && step() && c->words_used == 17 + 8 * 7 + 8 && !c->wrong && gpu(&n, &marker) && n == 8 && marker == 1, "window on: the GPU gets a wait, 8 fills and an end, and nothing else");
-    check(tile(1, 7, 4) == 0xfff55c8b && tile(1, 21, 4) == 0xfff55c8b && tile(1, 7, 5) == 0xff201818 && tile(1, 21, 11) == 0xff201818 && !tile(1, 6, 5) && !tile(1, 22, 5) && !tile(1, 10, 3) && !tile(1, 10, 12) && !tile(0, 10, 5), "a window in the middle of the right buffer, nothing outside it");
-    c->odd = 1; check(step() && gpu(&n, &marker) && n == 8 && marker == 2 && tile(0, 10, 5) && step() && hook_look(p, page, &h) && h.done == 2, "the other buffer, with one word too much room; what is done is seen"); c->odd = 0;
-    c->refuse = 1; check(step() && !c->words_used && hook_look(p, page, &h) && h.no_room == 1 && !c->wrong, "no room for commands: the game's flip alone"); c->refuse = 0;
-    int fine = 1; for (int i = 0; i < 200; ++i) fine &= step() && gpu(&n, &marker) && n == 8; check(fine && !c->wrong, "200 frames in a row");
-    check(hook_show(p, page, 0) == 0 && step() && !c->words_used, "window off again");
-    kernel_proc_copyin(p, &(uint64_t){ 0xc0ull << 56 }, (intptr_t)(page + __builtin_offsetof(struct hook, buffers[2].format)), 8); kernel_proc_copyin(p, &(uint64_t){ 0xc0ull << 56 }, (intptr_t)(page + __builtin_offsetof(struct hook, buffers[3].format)), 8);
-    check(hook_show(p, page, 1) == 0 && step() && !c->words_used && hook_look(p, page, &h) && h.unfit == 1, "a kind of picture we do not know is left alone");
-    int st; check(waitpid(p, &st, WNOHANG) == 0, "the game still runs"); kill(p, SIGKILL); return bad != 0;
+    /* (across a border of 4 KiB, where a write has to be cut in two) */
+    const struct hook_place at = { (uint64_t)&slots[3], (uint64_t)&slots[700], (uint64_t)code + 0x1f00, 0x1000, (uint64_t)data + 0x1ec0, 0x1000 }; int detail, st; struct hook h; usleep(50000); picture(p, before);
+    int same = 1; const char *failed = "";
+#define KEEPS(want, what) do { const int e = hook_enter(p, &use, &detail); picture(p, after); usleep(20000); const uint64_t w = c->work; usleep(20000); if (e != (want) || memcmp(before, after, sizeof(before)) || c->work == w) { same = 0; failed = what; printf("     %s: step %d %x\n", what, e, (unsigned)detail); } } while (0)
+    struct hook_place use = at;
+    use.code_room = 16; KEEPS(HOOK_BIG, "too little room for the code"); use = at; use.data_room = 16; KEEPS(HOOK_BIG, "too little room for the data"); use = at;
+    lost = 2; KEEPS(HOOK_FUNCTIONS, "not the console's flip"); lost = 3; KEEPS(HOOK_FUNCTIONS, "not the console's registration"); lost = 0;
+    use.code = (uint64_t)code + 0xf80; KEEPS(HOOK_CODE, "code in the way"); use.code = at.data; KEEPS(HOOK_CODE, "a place that cannot run"); use = at; use.data = (uint64_t)data + 0x7c0; KEEPS(HOOK_DATA, "data in the way"); use.data = at.code; KEEPS(HOOK_DATA, "a place that cannot be written"); use = at;
+    dumb = 1; KEEPS(HOOK_READ, "reads that bring nothing"); check(same, same ? "whatever stops it before the first write, the game is as it was, and runs on" : failed);
+    same = 1; int total = 0;                          /* every single write fails once */
+    for (dead_at = 1; dead_at < 20; ++dead_at) { writes = 0; const int e = hook_enter(p, &at, &detail); if (e == HOOK_IN) break; ++total; picture(p, after); same &= !memcmp(before[2], after[2], PAGE); const unsigned char none[0x1000] = { 0 }; const int f1 = memory(p); same &= pwrite(f1, none, 0x1000, (off_t)at.code) == 0x1000 && pwrite(f1, none, 0x1000, (off_t)at.data) == 0x1000; close(f1); }
+    dead_at = 0; check(same && total == 6, "a write that fails: both pointers are the game's own again");
+    check(hook_look(p, at.data, &h) && h.magic == HOOK_MAGIC && !h.flips, "then it goes in");
+    picture(p, after); check(!memcmp(before[0], after[0], 0x1f00) && !memcmp(before[1], after[1], 0x1ec0) && kernel_get_vmem_protection(p, (intptr_t)slots, 8) == 1 && kernel_get_vmem_protection(p, (intptr_t)code, 8) == 5, "what was there is untouched, and so are the pages' locks");
+    check(step() && c->registers == 1 && hook_look(p, at.data, &h) && h.entered == 1 && h.registers == 1 && h.register_said == 3 && h.buffers[2].data == 0x210000000 && h.buffers[2].meta == 0xaaa && h.buffers[3].data == 0x220000000 && h.buffers[3].width == 3840 && h.buffers[3].height == 2160 && h.buffers[3].dcc == 3 && !h.buffers[1].data && !h.buffers[4].data && h.free == 77 << 20, "the buffers are noted, the game's call goes through whole");
+    int fine = 1; for (int i = 0; i < 98; ++i) fine &= step(); check(fine && c->flips == 98 && hook_look(p, at.data, &h) && h.flips == 98 && h.index == (uint32_t)-1, "98 pictures, each passed on exactly as it was");
+    fine = step(); c->refuse = 1; fine &= step(); check(fine && hook_look(p, at.data, &h) && h.register_said == (uint32_t)-5 && h.registers == 2 && h.buffers[2].data == 0x210000000, "a refused registration changes nothing");
+    const int e = hook_enter(p, &at, &detail); check(e == HOOK_FUNCTIONS && step() && hook_look(p, at.data, &h) && h.flips == 100, "it does not go in twice");
+    check(waitpid(p, &st, WNOHANG) == 0, "the game still runs"); kill(p, SIGKILL); usleep(50000); check(!hook_alive(p) && !hook_look(p, at.data, &h) && hook_enter(p, &at, &detail) == HOOK_STOP, "a game that has ended is not touched");
+    /* a registration with more buffers than we note, in a game of its own */
+    waitpid(p, &st, 0); memset(c, 0, sizeof(*c)); turn = 0; first = 11; count = 4; const pid_t q = fork(); if (q == 0) game(); usleep(50000);
+    check(hook_enter(q, &at, &detail) == HOOK_IN && step() && hook_look(q, at.data, &h) && h.buffers[11].data == 0x210000000 && !h.buffers[0].data && step(), "more buffers than there is room to note: the rest are left out"); kill(q, SIGKILL);
+    return bad != 0;
 }

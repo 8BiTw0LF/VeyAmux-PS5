@@ -6,21 +6,17 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
 1. **Programmet starter på konsollen** (Pro og almindelig): billede i 4K, 60/120 Hz, controller, musik, temaer. *Klar til test.*
 2. **Demoen:** MihawkGen i 4K, 30, 40 og 60 fps. Mål tiden pr. billede på begge modeller (tallet står øverst til højre). *Klar til test.*
 3. **Spil:** hjælperen finder spillene, og det valgte starter. *Klar til test; stierne til navne og billeder er ikke bekræftet på en konsol.*
-3b. **VeyAmux' menu i PS5-spil** (touchpad'en holdt i 3 sekunder, som i retro-spil):
-   - En payload for sig selv får ikke lov til at læse controlleren, mens et spil har den (`scePadOpen`: 0x809b0081, målt på 14.42 den 25. december 2026).
-   - Hjælperen starter derfor en lille tråd i konsollens egen brugerflade, SceShellUI, som læser den (`helper/inside.c`). Metoden er fra ps5-dualsense-overlay og Common FPS. *Klar til test på 14.42.*
-   - **At tegne menuen i konsollens brugerflade er opgivet** (26. december 2026): på 14.42 blev teksten lagt ind, men spillet lukkede ned.
-   - **Menuen tegnes i stedet ved spillets eget billedskift**, samme sted som frame generation. FGNG (Swordpdf, GPL-3.0) gør det i GTA VI ved
-     at skifte én pegepind i spillets importtabel, `sceAgcDcbSetFlip`. FGNG's adresser gælder kun GTA VI i én version. VeyAmux finder selv
-     pegepinden ud fra funktionens navn i kernens tabeller (`helper/imports.c`), så den ikke kender noget spil på forhånd.
-   - *Bekræftet på 14.42 (27. december):* pegepinden blev fundet i alle fire PS5-spil: GTA VI, Phantom Blade Zero, Marvel's Wolverine og
-     ACE COMBAT 8. Alle bruger `sceAgcDcbSetFlip` og `sceVideoOutRegisterBuffers2` direkte fra spillet. PS4-spillet The Order: 1886 bruger
-     `sceVideoOutSubmitFlip` og `sceGnmSubmitAndFlipCommandBuffers`; PS4-spil skal derfor have deres egen krog.
-   - *Klar til test:* krogen og det tomme vindue (`helper/hook.c`). Hjælperen går ind, mens spillet starter, og noterer skærmbufferne.
-     Touchpad'en holdt i 3 sekunder viser eller skjuler vinduet. Det fyldes med GPU'ens egen fyld-kommando i hele felter på 128 x 128 punkter.
-     Prøvet på pc mod en efterlignet GPU, ikke på konsol. Ukendt: om spil med komprimerede skærmbuffere (DCC) viser vinduet rent.
-   - Mangler derefter: tekst og styring, og at spillet ikke mærker knapperne, mens menuen er åben.
-4. **Kun kigge:** hjælperen måler et rigtigt spils billedskift (hvor ofte, hvilke buffere, hvilket format) uden at ændre noget.
+3b. **Frame generation vælges i spillisten**, før spillet starter (27. december 2026). Der er ingen menu i selve spillet: et vindue ovenpå kan
+   ikke lave billeder, og menuen krævede kode i konsollens brugerflade. Den kode er fjernet. Valget huskes for hvert spil.
+   - Uden valget rører VeyAmux ikke spillet. PS4-spil kan ikke vælge det endnu.
+4. **Ind i spillet** (`helper/hook.c`, `imports.c`, `room.c`). *Klar til test:* krogen går ind og måler, men laver ingen billeder.
+   - Bekræftet på 14.42: GTA VI, Phantom Blade Zero, Marvel's Wolverine og ACE COMBAT 8 bruger alle `sceAgcDcbSetFlip` og
+     `sceVideoOutRegisterBuffers2` direkte fra spillet. VeyAmux finder dem ud fra navnet. PS4-spil (The Order: 1886) bruger
+     `sceVideoOutSubmitFlip`/`sceGnm...` og skal have deres egen krog.
+   - **Brug aldrig ptrace på et spil.** Første forsøg lånte en af spillets tråde for at skaffe hukommelse, og GTA VI kom aldrig videre end
+     opstarten. Leonida (lowbit) har målt det samme. Nu holdes spillet med SIGSTOP, og koden (under 500 bytes) ligger i den ubrugte rest af
+     den sidste side bag spillets egen kode. Stedet regnes ud fra hovedet i spillets `eboot.bin`.
+   - Loggen (`fg:`) viser trin, buffere, format, komprimering, billeder pr. sekund og ledig grafikhukommelse. Det skal bruges til trin 5.
 5. **Et ekstra billede i ét spil,** offline: først en ren kopi af det forrige billede for at få takten på plads, så MihawkGen. Takten fra XRS Sync (se nedenfor).
 6. **Flere spil,** en profil pr. spil, og valget i VeyAmux' launcher.
 7. **Emulatorer:** 48 kerner er med, også N64, Dreamcast og PSP (se nedenfor). *Klar til test.*

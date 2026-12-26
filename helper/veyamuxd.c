@@ -17,15 +17,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stddef.h>
-#include <sys/mman.h>
 #include <sys/socket.h>
 #ifndef VEYD_HOST
 #include <sys/sysctl.h>
 #include <ps5/kernel.h>
 #include "hook.h"
 #include "imports.h"
-#include "inside.h"
+#include "room.h"
 #endif
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -36,7 +34,7 @@
 
 static const char *root = "";                       /* "" on the console */
 static char pending[VEYD_TITLE + 1];                /* the game to start when VeyAmux is gone */
-static int pending_ticks;
+static int pending_ticks, pending_fg;                /* pending_fg: with frame generation */
 
 static void note(const char *format, ...) __attribute__((format(printf, 1, 2)));
 static void note(const char *format, ...) { va_list a; va_start(a, format); printf("[veyamuxd] "); vprintf(format, a); printf("\n"); va_end(a); fflush(stdout); }
@@ -67,56 +65,15 @@ static int running(char *id, size_t size) { (void)size; id[0] = 0; return 0; }
 static int launch(const char *id) { note("would start %s", id); return 0; }
 #endif
 
-/* ---- the touch pad test: the first step towards VeyAmux's menu inside the console's own games. While a game that VeyAmux
- * started is in front, the controller is read through the console's own interface (inside.h); the touch pad held for 3 seconds
- * gives a message on the screen. What happened is in /data/veyamux/games.log, which VeyAmux copies into its own log. */
+/* ---- frame generation: the way into a game while it starts (hook.h). Only for a game that was started with it; every other one is not
+ * touched at all. This version goes in and measures; it makes no pictures yet. What happened is in /data/veyamux/games.log, which VeyAmux
+ * copies into its own log. */
 static void game_name(const char *id, char *out, size_t size);
-static int watching = -1;                           /* the language, -1: off */
-static char watched[VEYD_TITLE + 1];                /* the game */
-static const char *const heard[8] = {
-    "VeyAmux saw the touch pad held for 3 seconds. The test works; the menu itself is not made yet.",
-    "VeyAmux så, at du holdt touchpad'en i 3 sekunder. Testen virker; selve menuen er ikke lavet endnu.",
-    "VeyAmux hat das Touchpad 3 Sekunden lang erkannt. Der Test klappt; das Menü selbst gibt es noch nicht.",
-    "VeyAmux detectó el panel táctil pulsado 3 segundos. La prueba funciona; el menú aún no está hecho.",
-    "VeyAmux a vu le pavé tactile maintenu 3 secondes. Le test marche ; le menu n'existe pas encore.",
-    "VeyAmux såg att pekplattan hölls in i 3 sekunder. Testet fungerar; själva menyn är inte gjord ännu.",
-    "VeyAmux så at pekeplaten ble holdt inne i 3 sekunder. Testen virker; selve menyen er ikke laget ennå.",
-    "VeyAmux заметил удержание сенсорной панели 3 секунды. Проверка работает; само меню ещё не готово." };
-static const char *const deaf[8] = {                /* # is where it stopped */
-    "VeyAmux could not read the controller (step #). Open VeyAmux again and send veyamux.log.",
-    "VeyAmux kunne ikke læse controlleren (trin #). Åbn VeyAmux igen, og send veyamux.log.",
-    "VeyAmux konnte den Controller nicht lesen (Schritt #). Öffne VeyAmux erneut und sende veyamux.log.",
-    "VeyAmux no pudo leer el mando (paso #). Abre VeyAmux de nuevo y envía veyamux.log.",
-    "VeyAmux n'a pas pu lire la manette (étape #). Rouvre VeyAmux et envoie veyamux.log.",
-    "VeyAmux kunde inte läsa handkontrollen (steg #). Öppna VeyAmux igen och skicka veyamux.log.",
-    "VeyAmux kunne ikke lese kontrolleren (trinn #). Åpne VeyAmux igjen, og send veyamux.log.",
-    "VeyAmux не смог прочитать контроллер (шаг #). Откройте VeyAmux снова и отправьте veyamux.log." };
-static const char *const nowindow[8] = {            /* the same */
-    "VeyAmux could not put its window in this game (step #). Open VeyAmux again and send veyamux.log.",
-    "VeyAmux kunne ikke vise sit vindue i dette spil (trin #). Åbn VeyAmux igen, og send veyamux.log.",
-    "VeyAmux konnte sein Fenster in diesem Spiel nicht zeigen (Schritt #). Öffne VeyAmux erneut und sende veyamux.log.",
-    "VeyAmux no pudo mostrar su ventana en este juego (paso #). Abre VeyAmux de nuevo y envía veyamux.log.",
-    "VeyAmux n'a pas pu afficher sa fenêtre dans ce jeu (étape #). Rouvre VeyAmux et envoie veyamux.log.",
-    "VeyAmux kunde inte visa sitt fönster i det här spelet (steg #). Öppna VeyAmux igen och skicka veyamux.log.",
-    "VeyAmux kunne ikke vise vinduet sitt i dette spillet (trinn #). Åpne VeyAmux igjen, og send veyamux.log.",
-    "VeyAmux не смог показать своё окно в этой игре (шаг #). Откройте VeyAmux снова и отправьте veyamux.log." };
-/* 3 seconds without a break, once a hold; ms: since the last look. Returns 1 at the moment it is full. */
-static int held(int down, unsigned ms) {
-    static unsigned sum; static int done;
-    if (!down) { sum = 0; done = 0; return 0; }
-    if (done) return 0;
-    sum += ms; if (sum < 3000) return 0;
-    done = 1; return 1;
-}
 #ifndef VEYD_HOST
-#define PAD_TOUCH 0x100000u
-typedef struct { char unused[45]; char message[3075]; } notification;
-extern int sceKernelSendNotificationRequest(int, notification *, size_t, int);
-static void toast(const char *text) { notification n; memset(&n, 0, sizeof(n)); snprintf(n.message, sizeof(n.message), "%s", text); sceKernelSendNotificationRequest(0, &n, sizeof(n), 0); }
 static void record(const char *format, ...) __attribute__((format(printf, 1, 2)));
 static void record(const char *format, ...) {
     char text[600]; va_list a; va_start(a, format); vsnprintf(text, sizeof(text), format, a); va_end(a); note("%s", text);
-    struct stat st; const int fresh = stat("/data/veyamux/games.log", &st) != 0 || st.st_size > (1 << 20); FILE *f = fopen("/data/veyamux/games.log", fresh ? "w" : "a");
+    struct stat st; const int fresh = stat("/data/veyamux/games.log", &st) != 0 || st.st_size > (1 << 18); FILE *f = fopen("/data/veyamux/games.log", fresh ? "w" : "a");
     if (f) { fprintf(f, "%s\n", text); fclose(f); if (fresh) chmod("/data/veyamux/games.log", 0666); }
 }
 extern int sceKernelGetAppInfo(pid_t, void *);
@@ -125,123 +82,88 @@ static int is_title(pid_t pid, const char *id) {    /* (other programs are calle
     for (size_t i = 0; i + VEYD_TITLE <= sizeof(info); ++i) if (memcmp(info + i, id, VEYD_TITLE) == 0) return 1;
     return 0;
 }
-static pid_t process(const char *called, const char *id) {   /* id: only the one with this title id; NULL: any */
+static pid_t process(const char *id) {              /* the game with this title id, -1: it does not run */
     int name[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0 }; size_t size = 0; pid_t found = -1;
     if (sysctl(name, 4, NULL, &size, NULL, 0) != 0) return -1;
     size += 1 << 16; unsigned char *all = malloc(size); if (!all) return -1;
     if (sysctl(name, 4, all, &size, NULL, 0) == 0)
         for (size_t at = 0; at + 464 <= size;) {        /* the console's kinfo_proc: size, pid at 72, name at 447 */
             int length, pid; memcpy(&length, all + at, 4); if (length < 464 || at + (size_t)length > size) break;
-            memcpy(&pid, all + at + 72, 4); if (strcmp((const char *)all + at + 447, called) == 0 && (!id || is_title(pid, id))) found = pid;
+            memcpy(&pid, all + at + 72, 4); if (strcmp((const char *)all + at + 447, "eboot.bin") == 0 && is_title(pid, id) && hook_alive(pid)) found = pid;
             at += (size_t)length;
         }
     free(all); return found;
 }
-static void sorry_for(const char *text, int step) { char t[400]; const char *h = strchr(text, '#'); snprintf(t, sizeof(t), "%.*s%d%s", (int)(h - text), text, step, h + 1); toast(t); }
-static void sorry(int step) { sorry_for(deaf[watching], step); }
-/* Where this game hands its picture over: the place a window and frame generation can go in, found without knowing the game. Only read. */
-static void survey(const char *id) {
-    const pid_t game = process("eboot.bin", id); struct import all[48]; int modules = 0, ways = 0;
-    const int n = game > 0 ? imports_find(game, all, 48, &modules, 0) : -1;
-    if (n < 0) { record("flip: the tables of %s could not be read (process %d)", id, (int)game); return; }
+static int room_of(const char *id, struct room *code, struct room *data) {     /* from the head of the game's program */
+    static const char *const places[] = { "/mnt/sandbox/%s_000/app0/eboot.bin", "/mnt/sandbox/%s_001/app0/eboot.bin", "/system_ex/app/%s/eboot.bin", "/user/app/%s/eboot.bin" };
+    int said = -9;
+    for (size_t i = 0; i < sizeof(places) / sizeof(places[0]); ++i) {
+        char path[128]; unsigned char head[0x2000]; snprintf(path, sizeof(path), places[i], id); FILE *f = fopen(path, "rb"); if (!f) continue;
+        const size_t n = fread(head, 1, sizeof(head), f); fclose(f); const int e = room_find(head, n, code, data);
+        record("fg: %s: %d; room behind the code %llx (%llu), behind the data %llx (%llu)", path, e, (unsigned long long)code->at, (unsigned long long)code->size, (unsigned long long)data->at, (unsigned long long)data->size);
+        if (e == 0) return 0;
+        said = e;
+    }
+    return said;
+}
+enum { FG_OFF, FG_START, FG_LINK, FG_SET, FG_RUNS };
+static struct { char id[VEYD_TITLE + 1]; int state, tries, said; unsigned ms, age; pid_t game; struct hook_place at; uint32_t flips; } fg;
+static void fg_end(const char *why, int number) { record("fg: %s (%d)", why, number); fg.state = FG_OFF; }
+static void fg_begin(const char *id) { char name[256]; memset(&fg, 0, sizeof(fg)); snprintf(fg.id, sizeof(fg.id), "%s", id); fg.state = FG_START; game_name(id, name, sizeof(name)); record("---- %s (%s), firmware %08x: frame generation", id, name, kernel_get_fw_version()); }
+static int fg_quick(void) { return fg.state == FG_START || fg.state == FG_LINK; }
+static void fg_link(void) {                         /* the program is there within moments; then the console fills its pointers in */
+    struct import all[FLIP_KINDS]; int modules, linked = 0, detail = 0, others = 0; const int n = imports_find(fg.game, all, FLIP_KINDS, &modules, 1); uint64_t base = 0;
+    if (n <= 0) return;
+    fg.at.flip = fg.at.set = 0;
     for (int i = 0; i < n; ++i) {
-        const struct import *const m = &all[i];
-        record("flip: %s%s calls %s: slot %llx (+%llx), protection %d, %s", m->system ? "(console) " : "", m->module, import_names[m->kind], (unsigned long long)m->slot,
-            (unsigned long long)(m->slot ? m->slot - m->base : 0), m->slot ? kernel_get_vmem_protection(game, (intptr_t)m->slot, 8) : -1, !m->slot ? "NO slot" : m->linked ? "linked" : "not linked yet");
-        if (!m->system && m->slot && m->kind <= FLIP_GNM_WORK) ++ways;
+        if (all[i].kind == FLIP_AGC) fg.at.flip = all[i].slot; else if (all[i].kind == FLIP_BUFFERS2) fg.at.set = all[i].slot; else { others += all[i].kind != FLIP_PAD; continue; }
+        linked += all[i].linked; base = all[i].base;
     }
-    record("flip: %s: %d modules, %d way%s in from the game itself", id, modules, ways, ways == 1 ? "" : "s");
-}
-#define NOTE_OF_PAGE "/system_tmp/veyamux_inside"
-/* The page in the console's interface: the one from before when it still lives, else a new one. 0, or the step that failed. */
-static int go_inside(pid_t shell, uint64_t *page) {
-    struct inside a, b; long pid = 0; unsigned long long at = 0; int detail = 0; FILE *f = fopen(NOTE_OF_PAGE, "r");
-    if (f) { if (fscanf(f, "%ld %llx", &pid, &at) != 2) pid = 0; fclose(f); }
-    if (pid == shell && inside_look(shell, at, &a) && a.version == INSIDE_VERSION) { usleep(1500000); if (inside_look(shell, at, &b) && b.beats != a.beats) { *page = at; record("already inside, %u", (unsigned)b.beats); return 0; } record("inside, but it stands still"); return 20; }
-    if (pid == shell && pid && inside_look(shell, at, &a)) record("an older thread is there (v%u); leaving it and going in again", (unsigned)a.version);
-    else if (pid == shell && pid) record("the page is gone; going in again");
-    static const char *const others[] = { "/system_tmp/padoverlay_shellui.pid", "/system_tmp/commonfps_shellui.stage" };
-    for (int i = 0; i < 2; ++i) if ((f = fopen(others[i], "r"))) { long other = 0; const int n = fscanf(f, "%ld", &other); fclose(f); if (n == 1 && other == shell) { record("another overlay is there: %s", others[i]); return 22; } }
-    const int e = inside_enter(shell, page, &detail, 0); record("into the interface (%d): step %d, %08x", (int)shell, e, (unsigned)detail);
-    if (e) return e;
-    if ((f = fopen(NOTE_OF_PAGE, "w"))) { fprintf(f, "%ld %llx\n", (long)shell, (unsigned long long)*page); fclose(f); }
-    return 0;
-}
-/* ---- the window: two pointers of the game are changed while it starts, before it has shown anything (hook.h). hooked: 0 no, 1 yes,
- * else what stood in the way: 100 + hook_enter's step, 50 no such flip in this game, 51 it never got that far, 52 not allowed in */
-static pid_t hooked_game; static uint64_t hooked_page; static int hooked;
-static void nap(unsigned ms) { usleep(ms * 1000); }
-static void hook_game(const char *id) {
-    struct import all[FLIP_KINDS]; struct hook_place at = { 0, 0 }; pid_t game = -1; int n = -1, modules = 0, ms = 0, detail = 0, other = 0, tries = 0;
-    hooked = 51; hooked_page = 0; hooked_game = -1; record("---- %s starts: the window's place", id);
-    { const int d = inside_debug(); if (d) { record("hook: not allowed into other programs (%d)", d); hooked = 52; return; } }
-    for (; ms < 30000 && game <= 0; ms += 20) { game = process("eboot.bin", id); if (game <= 0) nap(20); }
-    if (game <= 0) { record("hook: it did not start in 30 s"); return; }
-    for (int i = 0; i < 1500; ++i, nap(10)) {       /* its tables are there within moments; then the console fills in the pointers */
-        if (kill(game, 0) != 0) { record("hook: it ended while it started"); return; }
-        if (!at.flip || !at.set) {
-            if ((n = imports_find(game, all, FLIP_KINDS, &modules, 1)) <= 0) continue;
-            other = 0;
-            for (int k = 0; k < n; ++k) { if (all[k].kind == FLIP_AGC) at.flip = all[k].slot; else if (all[k].kind == FLIP_BUFFERS2) at.set = all[k].slot; else if (all[k].kind != FLIP_PAD) ++other; }
-            if (!at.flip || !at.set) { record("hook: this game shows its picture another way (%d others)", other); hooked = 50; return; }
-        }
-        n = imports_find(game, all, FLIP_KINDS, &modules, 1); int linked = 0;
-        for (int k = 0; k < n; ++k) if ((all[k].kind == FLIP_AGC || all[k].kind == FLIP_BUFFERS2) && all[k].linked) ++linked;
-        if (linked < 2) continue;
-        const int e = hook_enter(game, &at, &hooked_page, &detail); record("hook: process %d after %d looks: step %d, %08x", (int)game, i, e, (unsigned)detail);
-        if (e == 0 || e == 11) { hooked = 1; hooked_game = game; } else if (e != 4 || ++tries >= 20) { hooked = 100 + e; return; }
-        if (hooked == 1) return;
-        nap(100);
+    if (!fg.at.flip || !fg.at.set) { fg_end("this game shows its picture in a way that is not supported yet", others); return; }
+    if (linked < 2) return;
+    if (!fg.at.code) {
+        struct room code, data; const int e = room_of(fg.id, &code, &data); if (e) { fg_end("no room found in this game", e); return; }
+        fg.at.code = base + code.at; fg.at.code_room = code.size; fg.at.data = base + data.at; fg.at.data_room = data.size;
     }
-    record("hook: the console did not fill in its pointers in time");
+    const int e = hook_enter(fg.game, &fg.at, &detail);
+    if (e == HOOK_FUNCTIONS && ++fg.tries < 10) return;             /* (not yet) */
+    record("fg: process %d, %u ms after it was seen: step %d, %x", (int)fg.game, fg.age, e, (unsigned)detail);
+    if (e != HOOK_IN) { fg_end("the game runs without it", e); return; }
+    fg.state = FG_SET; fg.age = 0;
 }
-static int hook_said(const char *when, struct hook *h) {
-    if (hooked != 1 || kill(hooked_game, 0) != 0 || !hook_look(hooked_game, hooked_page, h)) { record("window, %s: not to be read (%d)", when, hooked); return 0; }
-    const struct hook_buffer *const b = &h->buffers[h->index % HOOK_BUFFERS];
-    record("window, %s: show %u, flips %u, drawn %u, done %u, unfit %u, no room %u; buffer %u of mode %u: %llx, %u x %u, format %llx, tiling %u, compression %x at %llx; registered %u times (%08x), memory %llx (%08x)", when,
-        h->show, h->flips, h->drawn, h->done, h->unfit, h->no_room, h->index, h->mode, (unsigned long long)b->data, b->width, b->height, (unsigned long long)b->format, b->tiling, b->dcc, (unsigned long long)b->meta,
-        h->registers, h->register_said, (unsigned long long)h->memory, (unsigned)h->memory_said);
-    return 1;
+static void fg_say(const char *when, const struct hook *h) {
+    const struct hook_buffer *const b = &h->buffers[h->index < HOOK_BUFFERS ? h->index : 0]; int buffers = 0; for (unsigned i = 0; i < HOOK_BUFFERS; ++i) buffers += h->buffers[i].data != 0;
+    record("fg, %s: calls %u/%u (%08x), pictures %u, last %d mode %u; %d buffers, %u x %u, format %llx, tiling %u, compression %x at %llx, at %llx; free %llu KiB (%08x)", when, h->entered, h->registers, h->register_said, h->flips, (int)h->index, h->mode,
+        buffers, b->width, b->height, (unsigned long long)b->format, b->tiling, b->dcc, (unsigned long long)b->meta, (unsigned long long)b->data, (unsigned long long)(h->free >> 10), (unsigned)h->free_said);
 }
-static void window(unsigned ms, int now) {          /* now: the touch pad was held for 3 seconds just now */
-    static int on; static unsigned since = 100000; struct hook h;
-    if (now) {
-        if (hooked != 1) { on = 0; record("window: not in this game (%d)", hooked); if (hooked == 50) toast(heard[watching]); else sorry_for(nowindow[watching], hooked); return; }
-        if (!hook_said("before", &h)) { sorry_for(nowindow[watching], 60); return; }
-        on = !h.show; const int e = hook_show(hooked_game, hooked_page, on); record("window: %s (%d)", on ? "on" : "off", e); since = 0;
-        if (e) sorry_for(nowindow[watching], 61);
+static void fg_step(unsigned ms) {
+    struct hook h;
+    if (fg.state == FG_OFF) return;
+    fg.ms += ms; fg.age += ms;
+    if (fg.state == FG_START) {
+        if ((fg.game = process(fg.id)) > 0) { fg.state = FG_LINK; fg.age = 0; } else if (fg.age > 40000) fg_end("the game did not start", 0);
         return;
     }
-    if (since < 2000 && (since += ms) >= 2000 && hook_said("2 seconds later", &h) && on && !h.drawn) sorry_for(nowindow[watching], !h.memory ? 62 : h.unfit ? 63 : h.no_room ? 64 : 65);
-}
-static void watch(unsigned ms) {
-    static int state, still; static unsigned since = 1000, playing; static char front[32]; static pid_t shell; static uint64_t page; static uint32_t beats, seen;
-    if (watching < 0 || !watched[0]) { state = 0; return; }
-    if ((since += ms) >= 1000) { since = 0; if (!running(front, sizeof(front))) front[0] = 0; }
-    if (strncmp(front, watched, VEYD_TITLE) != 0) { if (state == 2) { record("%s has ended", watched); watched[0] = 0; } state = 0; playing = 0; held(0, 0); return; }
-    if (state == 3) return;                         /* it did not work: not tried again in this game */
-    if (state < 2) {                                /* the interface settles first */
-        if ((playing += ms) < 12000) return;
-        shell = process("SceShellUI", NULL); char name[256]; game_name(watched, name, sizeof(name)); record("---- %s (%s), firmware %08x, interface %d", watched, name, kernel_get_fw_version(), (int)shell);
-        survey(watched); if (hooked == 1) { struct hook h; hook_said("the game runs", &h); }
-        const int e = shell > 0 ? go_inside(shell, &page) : 23; if (e) { sorry(e); state = 3; return; }
-        state = 2; still = 0; beats = seen = 0; return;
+    if (fg.state == FG_LINK) {
+        if (!hook_alive(fg.game)) fg_end("the game ended while it started, before anything was changed", 0); else if (fg.age > 20000) fg_end("the game was not linked in time", fg.tries); else fg_link();
+        return;
     }
-    struct inside s; if (!inside_look(shell, page, &s)) { record("the page cannot be read"); sorry(24); state = 3; return; }
-    if (s.beats == beats) { if ((still += (int)ms) > 5000) { record("it stands still at %u: handle %d, %08x", (unsigned)s.beats, (int)s.handle, (unsigned)s.error); sorry(25); state = 3; } return; }
-    beats = s.beats; still = 0;
-    if (s.buttons && !seen) { seen = 1; record("the controller is read: handle %08x, buttons %08x", (unsigned)s.handle, (unsigned)s.buttons); }
-    if (!seen && beats > 40 && s.handle < 0) { record("no controller there: %08x", (unsigned)s.error); sorry(26); state = 3; return; }
-    /* (a window drawn from here, in the console's interface, brought the game down on 14.42: it goes in at the game's flip instead) */
-    const int now = held((s.buttons & PAD_TOUCH) != 0, ms); if (now) record("the touch pad was held for 3 seconds");
-    window(ms, now);
+    if (fg.ms < 1000) return;
+    fg.ms = 0;
+    if (!hook_alive(fg.game)) { record("fg: %s has ended after %u s", fg.id, fg.age / 1000); fg.state = FG_OFF; return; }
+    if (!hook_look(fg.game, fg.at.data, &h)) return;
+    if (fg.state == FG_SET) {
+        if (h.registers && h.flips) { fg_say("the first pictures", &h); fg.state = FG_RUNS; fg.age = 0; fg.flips = h.flips; }
+        else if (fg.age > 30000 && !fg.said) { fg.said = 1; fg_say("nothing shown in 30 s", &h); }
+        return;
+    }
+    static const unsigned when[3] = { 10, 30, 120 };                /* seconds */
+    if (fg.said < 5) { if (fg.said < 2) fg.said = 2; if (fg.age / 1000 >= when[fg.said - 2]) { char t[64]; snprintf(t, sizeof(t), "after %u s, %u a second", fg.age / 1000, (h.flips - fg.flips) / (fg.age / 1000)); fg_say(t, &h); ++fg.said; } }
 }
 #else
-static void hook_game(const char *id) { (void)id; (void)nowindow; }
-static void watch(unsigned ms) {                    /* (on a PC a file stands for the finger) */
-    char path[512]; snprintf(path, sizeof(path), "%s/touch", root); (void)deaf;
-    if (watching >= 0 && watched[0] && held(access(path, F_OK) == 0, ms)) note("held: %s", heard[watching]);
-}
+static void fg_begin(const char *id) { note("frame generation in %s", id); }
+static int fg_quick(void) { return 0; }
+static void fg_step(unsigned ms) { (void)ms; }
 #endif
 
 static int valid(const char *id) {                  /* PPSA12345, CUSA12345: nothing that could leave the folder */
@@ -368,18 +290,22 @@ static void serve(int client) {
     setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)); setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
     while (n + 1 < sizeof(line)) { if (recv(client, line + n, 1, 0) != 1) return; if (line[n] == '\n') break; ++n; }
     line[n] = 0; if (n && line[n - 1] == '\r') line[n - 1] = 0;
+    if (strlen(line) + 1 < n) return;               /* (nothing hidden behind a zero) */
     char *id = strchr(line, ' '); if (id) *id++ = 0;
     if (strcmp(line, "HELLO") == 0) answer(client, "OK 0 veyamuxd " VEYD_VERSION "\n", NULL, 0);
     else if (strcmp(line, "LIST") == 0) list(client);
     else if (strcmp(line, "STOP") == 0) { answer(client, "OK 0\n", NULL, 0); stop = 1; }
-    else if (strcmp(line, "WATCH") == 0 && id && (strcmp(id, "OFF") == 0 || (id[0] >= '0' && id[0] <= '7' && !id[1]))) { watching = id[0] == 'O' ? -1 : id[0] - '0'; answer(client, "OK 0\n", NULL, 0); }
+    else if (strcmp(line, "LAUNCH") == 0 && id && strlen(id) == VEYD_TITLE + 3 && strcmp(id + VEYD_TITLE, " FG") == 0 && (id[VEYD_TITLE] = 0, valid(id))) {
+        snprintf(pending, sizeof(pending), "%s", id); pending_ticks = 0; pending_fg = 1;
+        answer(client, "OK 0\n", NULL, 0); note("%s starts with frame generation when VeyAmux has closed", id);
+    }
     else if (!id || !valid(id)) answer(client, "ERR not a request\n", NULL, 0);
     else if (strcmp(line, "ICON") == 0) {
         char path[512], head[32]; size_t size; char *data;
         if (!meta_file(id, "icon0.png", path, sizeof(path)) || (data = slurp(path, VEYD_MAX_BODY, &size)) == NULL) { answer(client, "ERR no picture\n", NULL, 0); return; }
         snprintf(head, sizeof(head), "OK %zu\n", size); answer(client, head, data, size); free(data);
     } else if (strcmp(line, "LAUNCH") == 0) {
-        snprintf(pending, sizeof(pending), "%s", id); pending_ticks = 0;
+        snprintf(pending, sizeof(pending), "%s", id); pending_ticks = 0; pending_fg = 0;
         answer(client, "OK 0\n", NULL, 0); note("%s starts when VeyAmux has closed", id);
     } else answer(client, "ERR not a request\n", NULL, 0);
 }
@@ -397,16 +323,17 @@ int main(int argc, char **argv) {
     if (s < 0 || bind(s, (struct sockaddr *)&a, sizeof(a)) != 0 || listen(s, 4) != 0) { note("port %d: %s (already running?)", VEYD_PORT, strerror(errno)); return 1; }
     note("version " VEYD_VERSION " answers on 127.0.0.1:%d", VEYD_PORT);
     while (!stop) {
-        const int quick = watching >= 0 && watched[0] && !pending[0];     /* (20 looks a second while a game is watched) */
-        fd_set set; struct timeval tv = { 0, quick ? 50000 : 250000 }; FD_ZERO(&set); FD_SET(s, &set);
+        fd_set set; struct timeval tv = { 0, fg_quick() ? 10000 : 250000 };      /* (a game that starts does not wait) */
+        FD_ZERO(&set); FD_SET(s, &set);
         if (select(s + 1, &set, NULL, NULL, &tv) > 0) { const int c = accept(s, NULL, NULL); if (c >= 0) { serve(c); close(c); } }
         struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); const uint64_t now = (uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u;
-        static uint64_t last; const unsigned gone = last ? (unsigned)(now - last) : 0; last = now; watch(gone > 500 ? 0 : gone);   /* (rest mode is not a long hold) */
+        static uint64_t last; const unsigned gone = last ? (unsigned)(now - last) : 0; last = now; fg_step(gone > 2000 ? 0 : gone);   /* (rest mode does not count) */
         if (pending[0]) {                           /* wait until nothing runs in front, at most 20 s */
             char id[32];
             if (!running(id, sizeof(id)) && ++pending_ticks >= 2) {
-                const int said = launch(pending); note("start %s: 0x%08x", pending, (unsigned)said); memcpy(watched, pending, sizeof(watched)); pending[0] = 0;
-                if (said >= 0 && watching >= 0) { hook_game(watched); last = 0; }
+                const int said = launch(pending); note("start %s: 0x%08x", pending, (unsigned)said);
+                if (pending_fg && said >= 0) fg_begin(pending);
+                pending[0] = 0;
             }
             else if (id[0] && ++pending_ticks > 80) { note("%s still runs: %s is not started", id, pending); pending[0] = 0; }
         }

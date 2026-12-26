@@ -1,6 +1,7 @@
 // VeyAmux's pages: what they show, and what the pad does on them. No Vulkan and nothing of the console in here.
 #pragma once
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -18,7 +19,7 @@ namespace vey {
 
 enum class Page { Start, GameList, RetroList, Play, Demo, Settings, Update };
 
-struct Settings { int theme = Vice, language = 0, volume = 5; bool music = true, moving = true, tv = false, smooth = true, touchTest = false, tests = false; std::map<std::string, std::string> core; };   // core: the one picked for a system
+struct Settings { int theme = Vice, language = 0, volume = 5; bool music = true, moving = true, tv = false, smooth = true, tests = false; std::map<std::string, std::string> core; std::set<std::string> frames; };   // core: the one picked for a system; frames: the PS5 games with frame generation
 
 struct Demo {
     int preset = 0, rate = 30, wanted = 120, shown = 60;     // the game's fps, the fps wanted, and what the screen can show of it
@@ -66,7 +67,7 @@ private:
     void hints(const std::vector<Hint> &list, float y);
     void button(const char *glyph, float x, float y, float size);
     void primary(float x, float y, float w, float h, const std::string &text, bool lit);
-    void drawStart(); void drawGames(); void drawDemo(); void drawSettings(); void drawUpdate(); void drawRetro(); void drawPlay();
+    void drawStart(); void drawGames(); void drawChoice(); void drawDemo(); void drawSettings(); void drawUpdate(); void drawRetro(); void drawPlay();
     std::string cut(std::string text, const Ui::Style &s, float width) const;
     void startRetro(); void leaveRetro(); void menuPress(int dx, bool ok);
     std::vector<int> menuItems() const;
@@ -79,6 +80,8 @@ private:
     float scroll_ = 0, fade_ = 0, leaving_ = -1, closing_ = 0, repeat_ = 0, glowTime_ = 0;
     uint32_t repeating_ = 0;
     std::vector<Game> list_;
+    Game chosen_;                                      // the game whose choices are open (empty: none)
+    static bool framesFit(const Game &g) { return g.id.compare(0, 4, "PPSA") == 0; }    // (PS4 games show their picture another way)
     Games::State state_ = Games::State::Looking;
     // retro games
     std::vector<RetroSystem> systems_;

@@ -2,7 +2,6 @@
 // itself: the helper is a small payload that lists them, hands over their pictures and starts the one that is picked.
 // It only answers this console (127.0.0.1). Everything here runs on a thread of its own; the page reads snapshots.
 #pragma once
-#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -27,14 +26,13 @@ public:
     void want(const std::string &id);                          // fetch this game's picture (once)
     void forget(const std::string &id);                       // its picture is gone: want() fetches it again
     bool take(Picture &out);                                   // a picture that has arrived
-    std::atomic<int> watch{ -1 };                              // the touch pad test in the game that starts: the language to answer in, -1 off
-    void start(const std::string &id);
+    void start(const std::string &id, bool frames);            // frames: with frame generation
     enum class Launch { None, Asked, Accepted, Refused };
     Launch launch(std::string *why = nullptr);
     static constexpr int kPicture = 512;
 
 private:
-    struct Job { int kind; std::string id; };                  // 0 list, 1 picture, 2 start
+    struct Job { int kind; std::string id; bool frames = false; };   // 0 list, 1 picture, 2 start
     void run();
     void push(Job job, bool first);
     bool wake();
