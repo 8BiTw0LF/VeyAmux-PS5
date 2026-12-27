@@ -120,7 +120,7 @@ Picture *Film::draw(VkCommandBuffer cmd, uint32_t slot, const Player::Moment &m,
     const double every = 1 / std::max(refresh, 24.); generating_ = smooth && fits && m.step > every * 1.4; double part = m.part;
     if (twice && generating_) { part = .5; if (m.part < .5 - every / m.step * .1) return &from; }                            // one picture between two, each for as long as the other
     if (!generating_ || part < every / m.step * .2) return &from;
-    if (!tried_) { tried_ = true; std::string error; const bool made = between_.open(device_, shaders_ + "fg-", from.width, from.height, slots_, error, true, slow_ ? "" : network_); if (!error.empty()) logLine("film: %s", error.c_str()); if (made) logLine("film: frame generation at %u x %u%s", from.width, from.height, between_.network() ? ", with MihawkGen" : ""); }
+    if (!tried_) { tried_ = true; std::string error; const bool made = between_.open(device_, shaders_ + "fg-", from.width, from.height, slots_, error, true, slow_ ? "" : network_); if (!error.empty()) logLine("film: %s", error.c_str()); added_ = 0; if (made) logLine("film: frame generation at %u x %u%s", from.width, from.height, between_.network() ? ", with MihawkGen" : ""); }
     // more than half of the time a picture has, again and again: the network is left out, then
     if (between_.network() && ms_ > 550 * m.step) { if (++busy_ > 60) { logLine("film: %.1f ms for each added picture is too much: without MihawkGen", double(ms_)); slow_ = true; busy_ = 0; ms_ = 0; vkDeviceWaitIdle(device_->logicalDevice); between_.close(); tried_ = false; generating_ = false; return &from; } } else busy_ = 0;
     if (!between_.ready()) { generating_ = false; return &from; }
@@ -128,7 +128,7 @@ Picture *Film::draw(VkCommandBuffer cmd, uint32_t slot, const Player::Moment &m,
     if (fresh) { if (!convert(cmd, slot, 1, m.to, to)) return &from; number_[(m.number + 1) % 3] = m.number + 1; }
     const int64_t pair = m.number + (count_ << 32); const bool work = pair != pair_; if (!work && (twice || (ms_ > 1000 * every * .8 && (++turn_ & 1)))) return &made_;     // too much for every refresh: every other one then
     const bool time = timer_ && work; if (time) { vkCmdResetQueryPool(cmd, timer_, slot * 2, 2); vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, timer_, slot * 2); }
-    Gpu::to(cmd, made_, VK_IMAGE_LAYOUT_GENERAL, true); between_.record(cmd, slot, pair, from.view, to.view, float(part), made_.view); pair_ = pair;
+    Gpu::to(cmd, made_, VK_IMAGE_LAYOUT_GENERAL, true); between_.record(cmd, slot, pair, from.view, to.view, float(part), made_.view); pair_ = pair; if (++added_ == 200) logLine("film: %.1f ms for each added picture, of %.1f", double(ms_), 1000 * m.step);
     if (time) { vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, timer_, slot * 2 + 1); timed_[slot] = 1; }
     Gpu::to(cmd, made_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL); return &made_;
 }
