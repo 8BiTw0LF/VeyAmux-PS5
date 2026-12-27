@@ -147,8 +147,12 @@ public:
         app_.test = ps5.frameBudget > 0;
         app_.load();
         app_.library.titleRoot = PS5_APP_ROOT; net::start(PS5_APP_ROOT "/assets/cacert.pem"); film_.open(vulkanDevice, getShadersPath() + "veyamux/", maxConcurrentFrames);
+        app_.player.room = &film_;
 #if defined(PS5_HOST_REFERENCE)
         app_.dataFolder = PS5_APP_ROOT "/data/veyamux";
+#endif
+        app_.ra.open(app_.dataFolder + "/achievements");
+#if defined(PS5_HOST_REFERENCE)
         app_.library.roots = { PS5_APP_ROOT "/data/veyamux", PS5_APP_ROOT "/usb0/veyamux" };
 #endif
         app_.retro.vulkan = [] { return reinterpret_cast<void *>(vkGetInstanceProcAddr); };
@@ -157,14 +161,15 @@ public:
         if (std::getenv("VEYAMUX_HZ")) demoRate_ = std::atoi(std::getenv("VEYAMUX_HZ"));
 #endif
         const std::string m[Music::kStyles] = { a + "nexus3.ogg", a + "nexus3-code.ogg", a + "nexus3-inferno.ogg", a + "nexus3-retro.ogg" };
-        if (!app_.test && music_.load(m)) { applySettings(); sound_ = audio_start([](int16_t *f, int n, void *u) {
+        if (!app_.test && music_.load(m)) { applySettings(); sound_ = audio_start([](int16_t *f, int n, int channels, void *u) {
             auto *self = static_cast<VulkanExample *>(u);
-            self->music_.fill(f, n);
             static int16_t game[2 * 1024]; if (n > 1024) return;
-            self->app_.retro.audio(game, n); self->app_.player.audio(f, n);
-            for (int i = 0; i < 2 * n; ++i) f[i] = int16_t(std::clamp(int(f[i]) + int(game[i]), -32768, 32767));
+            const auto add = [&](int i, int k, int v) { int16_t &x = f[channels * i + k]; x = int16_t(std::clamp(int(x) + v, -32768, 32767)); };      // (stereo goes to the two in front)
+            self->music_.fill(game, n); for (int i = 0; i < 2 * n; ++i) add(i / 2, i & 1, game[i]);
+            self->app_.retro.audio(game, n); for (int i = 0; i < 2 * n; ++i) add(i / 2, i & 1, game[i]);
+            self->app_.player.audio(f, n, channels, self->headphones_);
             static float loud = 0; const float want = self->sceneLoud_;
-            if (loud > .001f || want > 0) { self->synth_.render(game, n); for (int i = 0; i < n; ++i) { loud += (want - loud) * .0002f; for (int k = 0; k < 2; ++k) f[2 * i + k] = int16_t(std::clamp(int(f[2 * i + k]) + int(float(game[2 * i + k]) * loud), -32768, 32767)); } } }, this); }
+            if (loud > .001f || want > 0) { self->synth_.render(game, n); for (int i = 0; i < n; ++i) { loud += (want - loud) * .0002f; for (int k = 0; k < 2; ++k) add(i, k, int(float(game[2 * i + k]) * loud)); } } }, this); }
         applySettings();
         logLine("start: sound %s", sound_ ? "ready" : "off");
         abyssal::lockQueues();
@@ -181,6 +186,8 @@ public:
         app_.update(dt);
         if (app_.changed) { app_.changed = false; applySettings(); }
         if (app_.quit) quit = true;
+        headphones_ = app_.set.speakers == 2;
+        if (const int speakers = app_.page == Page::Film && app_.set.speakers == 1 && app_.player.surround() ? 8 : 2; speakers != speakers_) { speakers_ = speakers; audio_channels(speakers); }
         measureRefresh();
         record();
         submitFrame();
@@ -188,6 +195,7 @@ public:
     }
 
 private:
+    std::atomic<bool> headphones_{ false }; int speakers_ = 2;
     void applySettings() {
         music_.setStyle(app_.set.theme); music_.setPlaying(app_.set.music && app_.page != Page::Demo && app_.page != Page::Play && app_.page != Page::Film); music_.setVolume(0.04f + 0.056f * float(app_.set.volume));
         const Theme &t = kThemes[app_.set.theme];

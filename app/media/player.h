@@ -10,6 +10,8 @@
 #include <thread>
 #include <vector>
 
+#include "chip.h"
+#include "head.h"
 #include "net.h"
 
 struct AVFrame; struct AVPacket; struct AVCodecContext; struct AVFormatContext; struct SwrContext;
@@ -20,8 +22,9 @@ class Player {
 public:
     enum class State { Closed, Opening, Playing, Ended, Failed };
     struct Moment { const AVFrame *from = nullptr, *to = nullptr; int64_t number = 0; double part = 0, step = 0; };     // from is picture `number`, to the one after it (or null); part: how far between them, 0..1; step: the time between them
-    struct Info { int width = 0, height = 0; double rate = 0, aspect = 0; std::string video, sound; bool hdr = false; };
+    struct Info { int width = 0, height = 0; double rate = 0, aspect = 0; std::string video, sound; bool hdr = false, chip = false; };        // chip: decoded by the console's own decoder
     ~Player() { close(); }
+    ChipRoom *room = nullptr;                          // memory for the console's decoder; none: FFmpeg does it all
     void open(const std::string &url, const std::vector<std::string> &headers, double start);
     void close();
     State state() const { return state_; }
@@ -44,7 +47,10 @@ public:
 
     // for the thread that draws: goes `dt` seconds on. The pictures are its until it calls again
     bool moment(double dt, Moment &out);
-    void audio(int16_t *to, int count);                // for the sound thread: 48 kHz stereo, added to what is there
+    // for the sound thread, 48 kHz, added to what is there. channels: 2, or 8 in the console's order (front left, right, middle, low, side left,
+    // right, back left, right). head: a film in surround is made for headphones (two channels)
+    void audio(int16_t *to, int count, int channels = 2, bool head = false);
+    bool surround() const { return heardWide_; }       // the film's sound has more than two channels
 
 private:
     struct Line { double from, to; std::string text; };
@@ -53,12 +59,13 @@ private:
     struct Piece { AVPacket *packet; int serial; };    // packet null: the end
     void read(std::string url, std::vector<std::string> headers, double start);
     void decode();
+    void software(const std::string &why);             // (decoding thread) FFmpeg goes on where the chip gave up
     bool sounding(AVFormatContext *f, int stream);     // (reading thread) opens this one's decoder
     void hear(AVFrame *frame, double base);
     void clear();                                      // everything on its way (m_ held)
     void fail(const std::string &why);
 
-    net::File file_; std::thread reader_, decoder_;
+    net::File file_; std::thread reader_, decoder_; std::atomic<bool> decoding_{ false }; std::shared_ptr<ChipDecoder> chip_;
     std::mutex m_; std::condition_variable cv_;
     std::atomic<State> state_{ State::Closed }; std::atomic<bool> stop_{ false }, paused_{ false }, waiting_{ true };
     std::atomic<double> seekTo_{ -1 }, clock_{ 0 }, duration_{ 0 };
@@ -66,6 +73,8 @@ private:
     std::deque<Piece> pieces_; size_t bytes_ = 0; double read_ = 0;                  // read_: the last piece's time
     std::deque<Shown> shown_; int64_t numbered_ = 0; int serial_ = 0; double from_ = 0; bool videoEnd_ = false, allRead_ = false;     // from_: what lies before it is not shown (after a seek)
     AVCodecContext *video_ = nullptr, *speaker_ = nullptr; SwrContext *mixer_ = nullptr; double videoBase_ = 0, begin_ = 0; int mixLayout_ = 0, mixRate_ = 0, mixFormat_ = -1;
+    std::atomic<bool> heardWide_{ false }; int heardOf_ = 2; Head head_;               // heardOf_: the channels in heard_, 2 or 8 (FFmpeg's order)
+    size_t heardCount() const { return (heard_.size() - heardAt_) / size_t(heardOf_); }
     std::vector<int16_t> heard_; size_t heardAt_ = 0; double heardTime_ = 0; bool rolling_ = false, silent_ = true;      // heard_[heardAt_..]: what comes, heardTime_: when its first lies
     std::vector<int> soundStreams_; std::vector<std::string> soundNames_; std::atomic<int> sound_{ 0 }, wantedSound_{ -1 }, subtitle_{ -1 };
     std::vector<Words> words_;

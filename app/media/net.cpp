@@ -7,6 +7,8 @@
 #include <cstring>
 
 #include <arpa/inet.h>
+#include <fcntl.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -39,12 +41,9 @@ std::string trusted;
 #if defined(PS5_HOST_REFERENCE)
 void begin() {}
 std::string lookUp(const std::string &) { return {}; }                                  // (the PC has its own way)
-void dontWait(int) {}
 #else
 int pool = -1;
 void begin() { sceNetInit(); sceNetCtlInit(); pool = sceNetPoolCreate("veyamux", 32 * 1024, 0); if (pool < 0) logLine("network: no memory for looking up names (%08x)", unsigned(pool)); }
-// The console's title sockets only take this one as "do not wait" (fcntl and ioctl are refused).
-void dontWait(int s) { const int on = 1; setsockopt(s, SOL_SOCKET, 0x1200, &on, sizeof(on)); }
 bool ask(const char *server, const std::string &host, uint32_t *found) {
     sockaddr_in to{}; to.sin_family = AF_INET; to.sin_port = htons(53);
     if (inet_pton(AF_INET, server, &to.sin_addr) != 1 || to.sin_addr.s_addr == 0) return false;
@@ -96,6 +95,23 @@ struct Call {                                          // what every request has
     std::string why(CURLcode e) const { return error[0] ? error : curl_easy_strerror(e); }
 };
 }  // namespace
+
+#if defined(PS5_HOST_REFERENCE)
+void dontWait(int s) { fcntl(s, F_SETFL, fcntl(s, F_GETFL) | O_NONBLOCK); }
+std::string here() { return "127.0.0.1"; }
+#else
+// The console's title sockets only take this one as "do not wait" (fcntl and ioctl are refused).
+void dontWait(int s) { const int on = 1; setsockopt(s, SOL_SOCKET, 0x1200, &on, sizeof(on)); }
+std::string here() { char own[256] = {}; if (sceNetCtlGetInfo(14, own) != 0) return {}; own[255] = 0; return own; }
+#endif
+bool address(const std::string &host, int port, sockaddr_in &out) {
+    out = {}; out.sin_family = AF_INET; out.sin_port = htons(uint16_t(port)); const std::string found = lookUp(host);
+    if (inet_pton(AF_INET, (found.empty() ? host : found).c_str(), &out.sin_addr) == 1) return true;
+#if defined(PS5_HOST_REFERENCE)
+    addrinfo hints{}, *a = nullptr; hints.ai_family = AF_INET; if (getaddrinfo(host.c_str(), nullptr, &hints, &a) == 0 && a) { out.sin_addr = reinterpret_cast<sockaddr_in *>(a->ai_addr)->sin_addr; freeaddrinfo(a); return true; }
+#endif
+    return false;
+}
 
 void start(const std::string &certificates) { static std::once_flag once; std::call_once(once, [&] { trusted = certificates; begin(); curl_global_init(CURL_GLOBAL_DEFAULT); }); }
 

@@ -374,15 +374,45 @@ static pthread_t audio_thread;
 static atomic_bool audio_running;
 static audio_fill_fn audio_fill;
 static void *audio_user;
+static atomic_int audio_wanted = 2;
+static int audio_now = 2;
+
+/* The system user's main port, 48 kHz, 16-bit: format 1 is stereo, 2 is eight channels. */
+static int32_t
+audio_open(int channels)
+{
+   return sceAudioOutOpen(0xff, 0, 0, AUDIO_GRAIN, 48000, channels == 8 ? 2 : 1);
+}
+
+void
+audio_channels(int channels)
+{
+   atomic_store(&audio_wanted, channels == 8 ? 8 : 2);
+}
 
 static void *
 audio_main(void *unused)
 {
    (void)unused;
-   static int16_t grain[AUDIO_GRAIN * 2] __attribute__((aligned(64)));
+   static int16_t grain[AUDIO_GRAIN * 8] __attribute__((aligned(64)));
    unsigned errors = 0;
    while (atomic_load(&audio_running)) {
-      audio_fill(grain, AUDIO_GRAIN, audio_user);
+      const int wanted = atomic_load(&audio_wanted);
+      if (wanted != audio_now) {
+         (void)sceAudioOutOutput(audio_port, NULL);
+         (void)sceAudioOutClose(audio_port);
+         audio_port = audio_open(wanted);
+         say("audio: %d channels: 0x%08x", wanted, (unsigned)audio_port);
+         audio_now = wanted;
+         if (audio_port < 0) {
+            /* refused: as before, and not asked for again until something else is */
+            audio_port = audio_open(2);
+            audio_now = 2;
+            atomic_store(&audio_wanted, 2);
+         }
+      }
+      memset(grain, 0, sizeof(int16_t) * AUDIO_GRAIN * (size_t)audio_now);
+      audio_fill(grain, AUDIO_GRAIN, audio_now, audio_user);
       /* Blocks for one grain: this is what paces the thread. An output that
        * stops taking grains is said once, not left to stall the program. */
       if (sceAudioOutOutput(audio_port, grain) < 0) {
@@ -405,8 +435,8 @@ audio_start(audio_fill_fn fill, void *user)
       say("audio: sceAudioOutInit 0x%08x", (unsigned)init);
       return false;
    }
-   /* The system user's main port: 256 frames, 48 kHz, 16-bit stereo. */
-   audio_port = sceAudioOutOpen(0xff, 0, 0, AUDIO_GRAIN, 48000, 1);
+   audio_now = 2;
+   audio_port = audio_open(2);
    if (audio_port < 0) {
       say("audio: sceAudioOutOpen 0x%08x", (unsigned)audio_port);
       audio_port = -1;

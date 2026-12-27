@@ -69,7 +69,7 @@ set_source_files_properties(${third_party_sources} PROPERTIES COMPILE_OPTIONS "-
 if(PS5_HOST_REFERENCE)
 	set(platform_source src/platform_host.c)
 	set(app_root ${PS5_HOST_APP_ROOT})
-	set(surface_platform VK_USE_PLATFORM_HEADLESS_EXT PS5_HOST_REFERENCE "PS5_APP_ROOT=\"${PS5_HOST_APP_ROOT}\"")
+	set(surface_platform VK_USE_PLATFORM_HEADLESS_EXT PS5_HOST_REFERENCE VEY_CHIP "PS5_APP_ROOT=\"${PS5_HOST_APP_ROOT}\"")
 else()
 	set(platform_source src/platform.c)
 	set(app_root /app0)
@@ -80,11 +80,18 @@ file(GLOB veyamux_sources CONFIGURE_DEPENDS ${ROOT}/app/*.cpp ${ROOT}/app/core/*
 if(PS5_HOST_REFERENCE)
 	list(FILTER veyamux_sources EXCLUDE REGEX "/app/core/")   # (the PC loads its own cores)
 	set(deps_for pc)
+	list(APPEND veyamux_sources ${ROOT}/tests/videodec2_fake.cpp)   # (the console's decoder, made up)
 else()
 	list(APPEND veyamux_sources ${ROOT}/installer/dns_packet.c)
 	set(deps_for ps5)
 endif()
 set_source_files_properties(${ROOT}/external/stb_vorbis.c PROPERTIES COMPILE_OPTIONS "-w")
+# RetroAchievements (rcheevos)
+file(GLOB rcheevos_sources ${ROOT}/external/rcheevos/src/*.c ${ROOT}/external/rcheevos/src/rapi/*.c ${ROOT}/external/rcheevos/src/rcheevos/*.c ${ROOT}/external/rcheevos/src/rhash/*.c)
+add_library(rcheevos OBJECT ${rcheevos_sources})
+target_include_directories(rcheevos PRIVATE ${ROOT}/external/rcheevos/include ${ROOT}/external/rcheevos/src ${ROOT}/external/libretro)
+target_compile_definitions(rcheevos PRIVATE RC_CLIENT_SUPPORTS_HASH RC_DISABLE_LUA NDEBUG)
+target_compile_options(rcheevos PRIVATE -O2 -g1 -w -ffunction-sections -fdata-sections -fno-omit-frame-pointer)
 add_library(samples OBJECT
 	${veyamux_sources}
 	${ROOT}/external/stb_vorbis.c
@@ -103,7 +110,8 @@ foreach(library media/${deps_for}/lib/libavformat.a media/${deps_for}/lib/libavc
 	list(APPEND media_libraries ${ROOT}/.deps/${library})
 endforeach()
 target_include_directories(samples SYSTEM PRIVATE ${ROOT}/.deps/media/${deps_for}/include ${ROOT}/.deps/net/${deps_for}/include)
-target_compile_definitions(samples PRIVATE CURL_STATICLIB
+target_include_directories(samples SYSTEM PRIVATE ${ROOT}/external/rcheevos/include ${ROOT}/external/rcheevos/src ${ROOT}/external/libretro)
+target_compile_definitions(samples PRIVATE CURL_STATICLIB RC_CLIENT_SUPPORTS_HASH RC_DISABLE_LUA
 	VK_EXAMPLE_PS5
 	"PS5_TITLE_NAME=\"${PS5_TITLE_NAME}\""
 	${surface_platform}
@@ -139,15 +147,15 @@ endif()
 
 if(PS5_HOST_REFERENCE)
 	add_executable(ps5-samples-host $<TARGET_OBJECTS:samples>)
-	target_link_libraries(ps5-samples-host PRIVATE ${media_libraries} dl pthread)
+	target_link_libraries(ps5-samples-host PRIVATE $<TARGET_OBJECTS:rcheevos> ${media_libraries} dl pthread)
 	return()
 endif()
 
 # Link, sign and package: the title folder in dist/<TITLE_ID>/
 add_custom_command(
 	OUTPUT ${CMAKE_BINARY_DIR}/eboot.elf
-	COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tools/link-title.sh ${CMAKE_BINARY_DIR} ${PS5_VULKAN_DIR} ${PS5_PAYLOAD_SDK} "$<TARGET_OBJECTS:samples>" ${media_libraries}
-	DEPENDS samples "$<TARGET_OBJECTS:samples>" ${CMAKE_CURRENT_SOURCE_DIR}/tools/link-title.sh
+	COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tools/link-title.sh ${CMAKE_BINARY_DIR} ${PS5_VULKAN_DIR} ${PS5_PAYLOAD_SDK} "$<TARGET_OBJECTS:samples>;$<TARGET_OBJECTS:rcheevos>" ${media_libraries}
+	DEPENDS samples rcheevos "$<TARGET_OBJECTS:samples>" "$<TARGET_OBJECTS:rcheevos>" ${CMAKE_CURRENT_SOURCE_DIR}/tools/link-title.sh
 	COMMAND_EXPAND_LISTS
 	VERBATIM)
 add_custom_target(title ALL DEPENDS ${CMAKE_BINARY_DIR}/eboot.elf)

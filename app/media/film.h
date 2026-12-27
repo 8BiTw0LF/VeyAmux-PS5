@@ -4,14 +4,17 @@
 #include "../between.h"
 #include "../gpu.h"
 #include "player.h"
+#include <mutex>
 
 namespace vey {
 
-class Film {
+class Film : public ChipRoom {
 public:
     void open(vks::VulkanDevice *device, const std::string &shaders, uint32_t slots) { device_ = device; shaders_ = shaders; slots_ = slots; }      // shaders: "<folder>/"
     void close();
     void begin();                                      // another film: nothing before belongs to it
+    bool make(size_t bytes, int count, uint8_t **at) override;                       // memory for the console's decoder (from its own thread)
+    ~Film() override = default;
     // the picture for this refresh (null: none yet). smooth: with pictures in between
     Picture *draw(VkCommandBuffer cmd, uint32_t slot, const Player::Moment &m, bool smooth, double refresh);
     float cost() const { return ms_; }                 // the graphics chip's time for a new pair of pictures, in ms
@@ -20,12 +23,15 @@ public:
 private:
     struct Numbers { float size[4], luma[4], chroma[4], red[4], green[4], blue[4]; int32_t kind[4]; };
     static constexpr uint32_t kSets = 2, kNumbers = 256;                             // two pictures at most are new at one refresh
+    struct Kept { VkBuffer buffer = VK_NULL_HANDLE; VkDeviceMemory memory = VK_NULL_HANDLE; uint8_t *at = nullptr; size_t bytes = 0; };
+    std::mutex keptM_; std::vector<Kept> kept_, old_;  // (old_: smaller ones a film before used; freed when nothing reads them)
+    static void let(VkDevice d, std::vector<Kept> &k);
     bool prepare(const AVFrame *f);
     bool convert(VkCommandBuffer cmd, uint32_t slot, uint32_t set, const AVFrame *f, Picture &to);
     void free();
     vks::VulkanDevice *device_ = nullptr; Gpu gpu_; std::string shaders_; uint32_t slots_ = 0;
     Picture plane_[3], real_[3], made_; int64_t number_[3] = { -1, -1, -1 }, count_ = 0, pair_ = -1; Between between_;
-    int format_ = -1, width_ = 0, height_ = 0; bool failed_ = false, tried_ = false, generating_ = false; uint32_t turn_ = 0;
+    int format_ = -1, planes_ = 3, width_ = 0, height_ = 0; bool failed_ = false, tried_ = false, generating_ = false; uint32_t turn_ = 0;
     VkDescriptorSetLayout layout_ = VK_NULL_HANDLE; VkPipelineLayout pipeLayout_ = VK_NULL_HANDLE; VkPipeline pipe_ = VK_NULL_HANDLE; VkDescriptorPool pool_ = VK_NULL_HANDLE; VkSampler sampler_ = VK_NULL_HANDLE; VkQueryPool timer_ = VK_NULL_HANDLE;
     std::vector<VkDescriptorSet> sets_; std::vector<vks::Buffer> staging_; std::vector<uint8_t> timed_; vks::Buffer numbers_; float ms_ = 0;
 };

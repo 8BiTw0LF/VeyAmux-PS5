@@ -9,6 +9,8 @@
 #include <thread>
 #include <vector>
 
+struct sockaddr_in;
+
 namespace vey::net {
 
 void start(const std::string &certificates);           // once, before anything else (the file with the certificates to trust)
@@ -19,6 +21,10 @@ Reply fetch(const Request &r);
 std::string escape(const std::string &text);
 std::string hostOf(const std::string &url);
 std::string serverOf(const std::string &url);          // "https://name:port"
+
+void dontWait(int socket);                            // calls on it come back at once
+bool address(const std::string &host, int port, sockaddr_in &out);     // a name or an address
+std::string here();                                    // this console's address at home ("": unknown)
 
 struct Found { std::string name, url; };
 std::vector<Found> findJellyfin(double seconds);       // the servers on the home network that answer

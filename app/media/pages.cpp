@@ -10,28 +10,18 @@ namespace vey {
 
 namespace {
 constexpr float W = 1920, H = 1080;
-constexpr const char *kKeys[4] = { "1234567890", "abcdefghij", "klmnopqrst", "uvwxyz.-:/" };
 std::string clock(double seconds) { const int s = std::max(0, int(seconds)); char t[24]; if (s >= 3600) std::snprintf(t, sizeof(t), "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60); else std::snprintf(t, sizeof(t), "%d:%02d", s / 60, s % 60); return t; }
 struct Grid { int columns; float w, h, gap, row; };
 Grid gridFor(const std::vector<MediaItem> &items) { const auto wide = std::count_if(items.begin(), items.end(), [](const MediaItem &m) { return m.wide; }); return size_t(wide) * 2 > items.size() ? Grid{ 5, 330, 186, 28, 268 } : Grid{ 7, 200, 300, 34, 376 }; }
 }  // namespace
 
 void App::openMedia(MediaLibrary::Kind kind) {
-    mediaKind_ = kind; mediaPicked_ = 0; mediaScroll_ = 0; mediaNumber_ = -1; typing_ = false; mediaChosen_ = false; places_.clear(); media.open(kind, dataFolder + "/media"); mediaView_ = media.view(); go(Page::Media);
+    mediaKind_ = kind; mediaPicked_ = 0; mediaScroll_ = 0; mediaNumber_ = -1; typing_ = Typing::Nothing; mediaChosen_ = false; places_.clear(); media.open(kind, dataFolder + "/media"); mediaView_ = media.view(); go(Page::Media);
 }
 
 // ---- the pad
 
 void App::mediaPress(uint32_t b, int dx, int dy) {
-    if (typing_) {
-        if (dx) keyX_ = (keyX_ + dx + 10) % 10;
-        if (dy) keyY_ = (keyY_ + dy + 4) % 4;
-        if (b == PAD_CROSS && typed_.size() < 80) typed_ += kKeys[keyY_][keyX_];
-        if (b == PAD_SQUARE && !typed_.empty()) typed_.pop_back();
-        if (b == PAD_CIRCLE) typing_ = false;
-        if (b == PAD_OPTIONS && !typed_.empty()) { typing_ = false; set.server = typed_; save(); media.signIn(typed_); }
-        return;
-    }
     const MediaLibrary::View &v = mediaView_; const int n = int(v.items.size());
     if (v.signIn) {
         if (b == PAD_CIRCLE) { if (!v.code.empty() && mediaKind_ == MediaLibrary::Kind::Jellyfin) media.search(); else if (!media.back()) go(Page::Stream); return; }
@@ -39,7 +29,7 @@ void App::mediaPress(uint32_t b, int dx, int dy) {
         if (!v.code.empty() || v.busy) return;
         const int rows = int(v.found.size()) + 1; if (dy) signRow_ = std::clamp(signRow_ + dy, 0, rows - 1); signRow_ = std::min(signRow_, rows - 1);
         if (b == PAD_SQUARE) media.search();
-        if (b == PAD_CROSS) { if (signRow_ < rows - 1) media.signIn(v.found[size_t(signRow_)].url); else { typing_ = true; typed_ = set.server; keyX_ = keyY_ = 0; } }
+        if (b == PAD_CROSS) { if (signRow_ < rows - 1) media.signIn(v.found[size_t(signRow_)].url); else type(Typing::Server, set.server); }
         return;
     }
     if (mediaChosen_) {
@@ -84,7 +74,7 @@ void App::filmPress(uint32_t b, int dx, int dy) {
     if (b == PAD_SQUARE) { const int n = int(player.sounds().size()); if (n > 1) player.setSound((player.sound() + 1) % n); }
     if (b == PAD_TRIANGLE) { const int n = int(player.subtitles().size()); if (n) player.setSubtitle(player.subtitle() + 1 >= n ? -1 : player.subtitle() + 1); }
     if (b == PAD_OPTIONS) { set.smooth = !set.smooth; save(); }
-    (void)dy;
+    if (dy && player.surround()) { set.speakers = (set.speakers + dy + 3) % 3; save(); }
 }
 
 // ---- time
@@ -124,7 +114,7 @@ bool App::poster(const MediaItem &m, float x, float y, float w, float h, float r
 
 void App::drawMedia() {
     const Theme &c = th(); const MediaLibrary::View &v = mediaView_; const bool plex = mediaKind_ == MediaLibrary::Kind::Plex; backdrop(.68f); top();
-    if (typing_) { drawKeys(); return; }
+    if (typing()) { drawKeys(); return; }
     if (v.signIn) { drawSignIn(); return; }
     std::string path = plex ? "Plex" : "Jellyfin"; for (size_t i = 0; i < v.path.size(); ++i) if (!v.path[i].empty()) path += "  ›  " + v.path[i];
     ui.text(cut(path, { c.head, 36 * c.headScale, c.heading }, W - 192), 96, 112, { c.head, 36 * c.headScale, c.heading, c.bg.alpha(.8f), 3, c.headCaps });
@@ -183,14 +173,6 @@ void App::drawSignIn() {
     if (list) hints({ { "×", t(tr::choose) }, { "□", t(tr::again) }, { "○", t(tr::back) } }, H - 58); else hints({ { "○", t(tr::back) } }, H - 58);
 }
 
-void App::drawKeys() {
-    const Theme &c = th(); const float key = 96, gap = 12, w = 10 * key + 9 * gap + 96, h = 640, x = (W - w) / 2, y = (H - h) / 2 - 10, r = 22 * c.round; ui.fill(x, y, w, h, c.surfaceDeep.alpha(.97f), r); ui.line(x, y, w, h, set.theme == Retro ? rgb(0) : c.accent.alpha(.5f), r, 1.8f);
-    ui.fit(t(tr::mediaTypeHow), W / 2, y + 30, w - 80, { c.body, 24, c.text }, Align::Center); ui.fill(x + 48, y + 80, w - 96, 72, c.surface, 12 * c.round); ui.line(x + 48, y + 80, w - 96, 72, c.accent, 12 * c.round, 2);
-    ui.fit(typed_ + (std::fmod(time, 1.f) < .5f ? "|" : " "), x + 72, y + 98, w - 150, { Mono, 30, c.heading });
-    for (int j = 0; j < 4; ++j) for (int i = 0; i < 10; ++i) { const float kx = x + 48 + float(i) * (key + gap), ky = y + 184 + float(j) * (key + gap); const bool on = i == keyX_ && j == keyY_; ui.fill(kx, ky, key, key, on ? c.accent : c.surface, 14 * c.round); ui.line(kx, ky, key, key, on ? c.accent2 : c.border, 14 * c.round, on ? 2.6f : 1.3f); ui.text(std::string(1, kKeys[j][i]), kx + key / 2, ky + 26, { MonoBold, 34, on ? c.accentInk : c.text }, Align::Center); }
-    hints({ { "×", t(tr::choose) }, { "□", t(tr::typeDelete) }, { "≡", t(tr::typeDone) }, { "○", t(tr::back) } }, H - 58);
-}
-
 void App::drawFilm() {
     const Theme &c = th(); ui.fill(0, 0, W, H, rgb(0)); const Player::State s = player.state();
     if (s == Player::State::Failed) {
@@ -216,7 +198,7 @@ void App::drawFilm() {
     ui.text(clock(at), x, y - 44, { c.strong, 25, rgb(0xffffff, shown) }); ui.text(clock(all), x + w, y - 44, { c.body, 25, rgb(0xffffff, .8f * shown) }, Align::Right); if (player.paused()) ui.text(t(tr::filmPause), W / 2, y - 46, { c.strong, 27, rgb(0xffffff, shown) }, Align::Center);
     const std::vector<std::string> sounds = player.sounds(), texts = player.subtitles(); const int a = player.sound(), u = player.subtitle(); std::string sound = t(tr::filmSound), text = t(tr::filmText);
     if (a >= 0 && a < int(sounds.size())) sound += ": " + sounds[size_t(a)]; text += std::string(": ") + (u >= 0 && u < int(texts.size()) ? texts[size_t(u)] : t(tr::off)); const Ui::Style s2{ c.body, 19, c.text }; sound = cut(sound, s2, 330); text = cut(text, s2, 330);
-    std::vector<Hint> list{ { "×", t(player.paused() ? tr::mediaPlay : tr::filmPause) } }; if (sounds.size() > 1) list.push_back({ "□", sound.c_str() }); if (!texts.empty()) list.push_back({ "△", text.c_str() }); list.push_back({ "≡", t(set.smooth ? tr::framesHintOn : tr::framesHintOff) }); list.push_back({ "○", t(tr::filmStop) }); hints(list, H - 76);
+    std::vector<Hint> list{ { "×", t(player.paused() ? tr::mediaPlay : tr::filmPause) } }; if (sounds.size() > 1) list.push_back({ "□", sound.c_str() }); if (!texts.empty()) list.push_back({ "△", text.c_str() }); if (player.surround()) list.push_back({ "+", t(set.speakers == 0 ? tr::soundStereo : set.speakers == 1 ? tr::soundWide : tr::soundHead) }); list.push_back({ "≡", t(set.smooth ? tr::framesHintOn : tr::framesHintOff) }); list.push_back({ "○", t(tr::filmStop) }); hints(list, H - 76);
 }
 
 }  // namespace vey

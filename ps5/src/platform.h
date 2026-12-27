@@ -98,7 +98,10 @@ void pad_player_light_bar(int player, uint8_t r, uint8_t g, uint8_t b);
  * its own calls fill for 256 frames at a time and blocks while the console
  * plays them, so fill paces itself and must never wait on the render loop.
  * false when there is no output (the host reference build has none). */
-typedef void (*audio_fill_fn)(int16_t *frames, int count, void *user);
+/* channels: 2, or 8 (front left, right, middle, low, side left, right, back left, right). Silence is filled in beforehand. */
+typedef void (*audio_fill_fn)(int16_t *frames, int count, int channels, void *user);
+/* 2 or 8 from the next grain on; the port is opened anew. A console that refuses 8 stays at 2. */
+void audio_channels(int channels);
 bool audio_start(audio_fill_fn fill, void *user);
 /* Stops the thread and closes the output; call it before what fill uses goes. */
 void audio_stop(void);

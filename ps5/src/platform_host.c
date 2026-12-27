@@ -129,6 +129,12 @@ audio_start(audio_fill_fn fill, void *user)
 }
 
 void
+audio_channels(int channels)
+{
+   (void)channels;
+}
+
+void
 audio_stop(void)
 {
 }

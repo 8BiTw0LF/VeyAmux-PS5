@@ -88,6 +88,7 @@ struct RetroCore {
     float strong = 0, weak = 0;
     Core3d gpu; bool draws3d = false; retro_hw_render_callback hw{}; const retro_hw_render_context_negotiation_interface_vulkan *negotiation = nullptr;
     retro_frame_time_callback frameTime{}; retro_audio_callback audioCall{};
+    std::vector<retro_memory_descriptor> pieces; retro_memory_map map{}; bool silent = false;       // silent: this picture is only run again to catch up
 
     bool load(const std::string &file, std::string &error) {
         path = file;
@@ -218,7 +219,10 @@ bool RetroCore::environment(unsigned command, void *data) {
             if (d->port == 0 && (d->device & RETRO_DEVICE_MASK) == RETRO_DEVICE_ANALOG && d->index == RETRO_DEVICE_INDEX_ANALOG_LEFT) c.analog = true;
         return true;
     case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO: case RETRO_ENVIRONMENT_SET_SUBSYSTEM_INFO: case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME: case RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS:
-    case RETRO_ENVIRONMENT_SET_MEMORY_MAPS: case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS: case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY: case RETRO_ENVIRONMENT_SET_MINIMUM_AUDIO_LATENCY:
+    case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS: case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY: case RETRO_ENVIRONMENT_SET_MINIMUM_AUDIO_LATENCY:
+        return true;
+    case RETRO_ENVIRONMENT_SET_MEMORY_MAPS:            // (where the game's memory lies: achievements look at it)
+        if (const auto *m = static_cast<const retro_memory_map *>(data); m && m->descriptors) { c.pieces.assign(m->descriptors, m->descriptors + m->num_descriptors); c.map.descriptors = c.pieces.data(); c.map.num_descriptors = unsigned(c.pieces.size()); }
         return true;
     case RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK: return true;
     case RETRO_ENVIRONMENT_SET_FRAME_TIME_CALLBACK: if (!data) return false; c.frameTime = *static_cast<retro_frame_time_callback *>(data); return true;
@@ -275,11 +279,11 @@ bool RetroCore::environment(unsigned command, void *data) {
 }
 
 void RetroCore::video(const void *data, unsigned w, unsigned h, size_t pitch) {
-    if (!core || !core->owner || !data || !w || !h) return;
+    if (!core || !core->owner || !data || !w || !h || core->silent) return;
     if (data != RETRO_HW_FRAME_BUFFER_VALID) core->owner->picture(data, w, h, pitch);
     else if (core->gpu.isOpen() && !core->gpu.finish(w, h, [](const uint8_t *p, unsigned pw, unsigned ph, size_t pp) { core->owner->picture(p, pw, ph, pp, true); })) core->shutdown = true;
 }
-size_t RetroCore::batch(const int16_t *data, size_t frames) { if (core && core->owner) core->owner->sound(data, frames); return frames; }
+size_t RetroCore::batch(const int16_t *data, size_t frames) { if (core && core->owner && !core->silent) core->owner->sound(data, frames); return frames; }
 
 int16_t RetroCore::input(unsigned port, unsigned device, unsigned index, unsigned id) {
     if (!core || !core->owner || port > 3) return 0;
@@ -381,18 +385,22 @@ std::string RetroPlayer::statePath(const RetroGame &g, const char *kind) {
     std::string c = stem(g.core); if (const size_t p = c.rfind("_libretro"); p != std::string::npos) c.resize(p);
     return g.stateDir + "/" + stem(g.rom) + "." + c + "." + kind;
 }
-void RetroPlayer::say(const std::string &text) { std::lock_guard l(m_); message_ = text; }
+void RetroPlayer::say(const Text &text, const std::string &extra) { std::lock_guard l(m_); if (notes_.size() < 8) notes_.push_back({ &text, extra }); }
 std::string RetroPlayer::error() { std::lock_guard l(m_); return error_; }
-std::string RetroPlayer::message() { std::lock_guard l(m_); std::string s; s.swap(message_); return s; }
+RetroPlayer::Note RetroPlayer::message() { std::lock_guard l(m_); if (notes_.empty()) return {}; Note n = notes_.front(); notes_.pop_front(); return n; }
 std::string RetroPlayer::coreName() { std::lock_guard l(m_); return name_; }
 void RetroPlayer::pads(const RetroPad *p, int count) { std::lock_guard l(m_); for (int i = 0; i < std::min(count, 4); ++i) pads_[i] = p[i]; }
-void RetroPlayer::pause(bool on) { paused_ = on; if (on && rumble) rumble(0, 0); cv_.notify_all(); }
+void RetroPlayer::pause(bool on) {
+    on = on && !net_.active(); paused_ = on;           // (two who play together: neither stops the other)
+    if (on && rumble) rumble(0, 0);
+    cv_.notify_all();
+}
 void RetroPlayer::command(std::function<void()> f) { { std::lock_guard l(m_); jobs_.push_back(std::move(f)); } cv_.notify_all(); }
 
 void RetroPlayer::open(const RetroGame &game) {
     close();
     game_ = game; quit_ = false; paused_ = false; due_ = 0; pending_ = 0; asked_ = false; ms_ = 100; discs_ = 0; disc_ = 0; fps_ = 60;
-    { std::lock_guard l(m_); error_.clear(); message_.clear(); name_.clear(); jobs_.clear(); for (RetroPad &p : pads_) p = {}; }
+    { std::lock_guard l(m_); error_.clear(); notes_.clear(); name_.clear(); jobs_.clear(); for (RetroPad &p : pads_) p = {}; }
     { std::lock_guard l(frameM_); frame_ = {}; }
     { std::lock_guard l(soundM_); ring_.assign(48000 * 2, 0); head_ = count_ = 0; at_ = 0; rate_ = 48000; primed_ = false; }
     state_ = State::Loading;
@@ -524,36 +532,60 @@ void RetroPlayer::run() {
     };
     const auto readState = [&](const char *kind) { const std::vector<uint8_t> s = readFile(statePath(game_, kind)); return !s.empty() && c.unserialize(s.data(), s.size()); };
     if (c.audioCall.set_state) c.audioCall.set_state(true);
+    { Achievements::Game g; g.user = game_.raUser; g.token = game_.raToken; g.system = game_.system; if (c.rom.empty()) g.path = c.romPath; else { g.data = c.rom.data(); g.size = c.rom.size(); }
+      g.map = c.pieces.empty() ? nullptr : &c.map; g.memory = [](unsigned id) { return core->memory(id); }; g.memorySize = [](unsigned id) { return core->memorySize(id); }; g.say = [this](const Text &t, const std::string &x) { say(t, x); }; cheevos_.start(g); }
+    Netplay::Hooks hooks; hooks.core = coreName(); hooks.fps = fps_;
+    { std::vector<uint8_t> head; if (!c.rom.empty()) { hooks.romSize = c.rom.size(); head.assign(c.rom.begin(), c.rom.begin() + std::ptrdiff_t(std::min<size_t>(c.rom.size(), 4u << 20))); }
+      else if (std::ifstream f(c.romPath, std::ios::binary | std::ios::ate); f) { hooks.romSize = uint64_t(f.tellg()); head.resize(std::min<size_t>(hooks.romSize, 4u << 20)); f.seekg(0); f.read(reinterpret_cast<char *>(head.data()), std::streamsize(head.size())); }
+      hooks.romCrc = Netplay::crc32(head.data(), head.size()); }
+    bool guest = false;                                // it is the host's game from here: nothing of it is kept over one's own
+    hooks.serialize = [&](std::vector<uint8_t> &o) { o.resize(c.stateSize()); return !o.empty() && c.serialize(o.data(), o.size()); };
+    hooks.unserialize = [&](const std::vector<uint8_t> &i) { guest = true; return c.unserialize(i.data(), i.size()); };
+    const auto controllers = [&](const NetInput &in) { for (int p = 0; p < 4; ++p) { now_[p] = {}; if (p < 2) { now_[p].buttons = in.buttons[p]; float *const a[4] = { &now_[p].lx, &now_[p].ly, &now_[p].rx, &now_[p].ry }; for (int k = 0; k < 4; ++k) *a[k] = float(in.axes[p][k]) / 32767; } } };
+    hooks.runSilent = [&](const NetInput &in) { controllers(in); c.silent = true; c.run(); c.silent = false; };
+    hooks.abort = [&] { return quit_.load(); }; hooks.say = [this](const Text &t, const std::string &x) { say(t, x); };
     state_ = State::Running;
     uint64_t frames = 0;
     while (!quit_ && !c.shutdown) {
         std::vector<std::function<void()>> jobs;
-        bool go = false;
+        bool go = false, idle = false;
         { std::unique_lock l(m_);
-          cv_.wait(l, [&] { return quit_ || !jobs_.empty() || pending_ != 0 || (due_ >= 1 - 1e-6 && !paused_); });
+          idle = !cv_.wait_for(l, std::chrono::milliseconds(200), [&] { return quit_ || !jobs_.empty() || pending_ != 0 || (due_ >= 1 - 1e-6 && !paused_); });
           jobs.swap(jobs_);
           if (due_ >= 1 - 1e-6 && !paused_) { due_ -= 1; if (due_ < 0) due_ = 0; go = true; }
           for (int i = 0; i < 4; ++i) now_[i] = pads_[i]; }
         for (auto &j : jobs) j();
         if (const int k = pending_.exchange(0); k && frames) {   // (also while the menu is open)
-            if (k & 1) say(writeState("state") ? "saved" : "failed");
-            if (k & 2) say(readState("state") ? "loaded" : "failed");
+            if (net_.playing()) say(tr::netNotNow);
+            else {
+                if (k & 1) { const bool ok = writeState("state"); if (ok) cheevos_.saved(statePath(game_, "state")); say(ok ? tr::saved : tr::failed); }
+                if (k & 2) { const bool ok = readState("state"); if (ok) cheevos_.loaded(statePath(game_, "state")); say(ok ? tr::loaded : tr::failed); }
+            }
         }
+        if (idle && !quit_) cheevos_.idle();
         if (!go || quit_) continue;
         if (c.discIn > 0 && --c.discIn == 0 && c.eject) c.eject(false);
         if (c.frameTime.callback) c.frameTime.callback(retro_usec_t(1e6 / fps_));
+        bool together = false;
+        if (net_.active()) {                           // every controller here is this side's player
+            RetroPad mine; for (const RetroPad &p : now_) { mine.buttons |= p.buttons; for (float RetroPad::*a : { &RetroPad::lx, &RetroPad::ly, &RetroPad::rx, &RetroPad::ry }) if (std::fabs(p.*a) > std::fabs(mine.*a)) mine.*a = p.*a; }
+            const int16_t axes[4] = { int16_t(mine.lx * 32767), int16_t(mine.ly * 32767), int16_t(mine.rx * 32767), int16_t(mine.ry * 32767) }; NetInput in;
+            together = net_.step(hooks, mine.buttons, axes, in); if (quit_) break;
+            if (together) controllers(in);
+        }
         const auto began = std::chrono::steady_clock::now();
         try { c.run(); } catch (const std::exception &e) { logLine("the core gave up: %s", e.what()); c.shutdown = true; } catch (...) { logLine("the core gave up"); c.shutdown = true; }
         ms_ = ms_ * 0.9f + 0.1f * std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count();
         { std::lock_guard l(frameM_); asked_ = false; } frameCv_.notify_all();
         if (c.audioCall.callback) c.audioCall.callback();
+        cheevos_.frame(); if (together) net_.after(hooks);
         // where the game was left is read after its first picture: some cores are not ready before
         if (++frames == 1) { if (game_.resume && readState("auto")) logLine("going on where it was left"); if (c.discCount) { discs_ = int(c.discCount()); disc_ = c.discIndex ? int(c.discIndex()) : 0; } }
-        if (frames % 600 == 0) writeSave();            // (every ten seconds, if anything changed)
+        if (frames % 600 == 0 && !guest) writeSave();            // (every ten seconds, if anything changed)
     }
-    writeSave();
-    if (frames > 60 && !c.shutdown) writeState("auto");
-    if (rumble) rumble(0, 0);
+    net_.stop(); if (!guest) writeSave();
+    if (frames > 60 && !c.shutdown && !guest) writeState("auto");
+    cheevos_.stop(); if (rumble) rumble(0, 0);
     if (c.gpu.isOpen() && c.hw.context_destroy) c.hw.context_destroy();
     c.unloadGame(); c.deinit(); c.gpu.close(); c.unload();
     core = nullptr;
@@ -563,10 +595,13 @@ void RetroPlayer::run() {
 
 void RetroPlayer::saveState() { { std::lock_guard l(m_); pending_ |= 1; } cv_.notify_all(); }
 void RetroPlayer::loadState() { { std::lock_guard l(m_); pending_ |= 2; } cv_.notify_all(); }
-void RetroPlayer::reset() { command([] { core->reset(); }); }
+void RetroPlayer::reset() { command([this] { if (net_.playing()) { say(tr::netNotNow); return; } core->reset(); cheevos_.reset(); }); }
+void RetroPlayer::host(int port) { command([this, port] { std::string e; if (!net_.host(port, e)) { say(tr::netClosed, " (" + e + ")"); logLine("netplay: no port: %s", e.c_str()); } }); paused_ = false; }
+void RetroPlayer::join(const std::string &a, int port) { command([this, a, port] { std::string e; if (!net_.join(a, port, e)) say(tr::netNoHost, " (" + e + ")"); }); paused_ = false; }
+void RetroPlayer::netStop() { command([this] { net_.stop(); }); }
 void RetroPlayer::nextDisc() {
     command([this] {
-        RetroCore &c = *core;
+        RetroCore &c = *core; if (net_.playing()) { say(tr::netNotNow); return; }
         if (!c.eject || !c.setDisc || !c.discCount || c.discCount() < 2) return;
         c.eject(true); disc_ = (disc_ + 1) % int(c.discCount()); c.setDisc(unsigned(int(disc_))); c.discIn = 60;   // (a second with the lid open)
     });

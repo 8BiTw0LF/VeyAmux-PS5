@@ -8,12 +8,16 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <mutex>
 #include <string>
 #include <vector>
 
 #include <pthread.h>
+
+#include "achievements.h"
+#include "netplay.h"
 
 namespace vey {
 
@@ -22,6 +26,7 @@ struct RetroGame {
     std::string systemDir, saveDir, stateDir, optionsDir, tempDir;
     bool stick = true;                                 // the left stick also is the direction buttons
     bool resume = true;                                // go on where the game was left
+    std::string system, raUser, raToken;               // for RetroAchievements; the last two: who is signed in
 };
 struct RetroPad { uint32_t buttons = 0; float lx = 0, ly = 0, rx = 0, ry = 0; };   // buttons: bits of RETRO_DEVICE_ID_JOYPAD_*
 
@@ -47,7 +52,13 @@ public:
     void saveState(); void loadState(); void reset(); void nextDisc();
     int discs() const { return discs_; }
     int disc() const { return disc_; }
-    std::string message();                             // "saved", "loaded", ... once
+    struct Note { const Text *text = nullptr; std::string extra; };
+    Note message();                                    // something for the player to know, once
+    // netplay: two consoles (or a PC with VeyAmux) run the same game with the same emulator, picture for picture
+    static constexpr int kNetPort = 55435;
+    void host(int port = kNetPort); void join(const std::string &address, int port = kNetPort); void netStop();
+    Netplay::State net() const { return net_.state(); }
+    int ping() const { return net_.pingMs(); }
     double fps() const { return fps_; }
     std::string coreName();
     void *(*vulkan)() = nullptr;                       // gives vkGetInstanceProcAddr; none: no cores that draw with the graphics chip
@@ -64,7 +75,7 @@ private:
     void command(std::function<void()> f);
     void picture(const void *data, unsigned w, unsigned h, size_t pitch, bool rgba = false);
     void sound(const int16_t *data, size_t frames);
-    void say(const std::string &text);
+    void say(const Text &text, const std::string &extra = "");
 
     RetroGame game_;
     pthread_t thread_{};
@@ -75,7 +86,7 @@ private:
     std::atomic<double> fps_{ 60 };
     std::mutex m_;                                     // error_, message_, name_, due_, jobs_, pads_
     std::condition_variable cv_;
-    std::string error_, message_, name_;
+    std::string error_, name_; std::deque<Note> notes_; Netplay net_; Achievements cheevos_;
     double due_ = 0;
     std::vector<std::function<void()>> jobs_;
     RetroPad pads_[4], now_[4];

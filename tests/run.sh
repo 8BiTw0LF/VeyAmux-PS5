@@ -13,7 +13,14 @@ python3 "$root/tests/films.py" "$work/films" 2> /dev/null; python3 "$root/tests/
 curls=("$n"/lib/libcurl.a "$n"/lib/libmbedtls.a "$n"/lib/libmbedx509.a "$n"/lib/libmbedcrypto.a); film=("$m"/lib/libavformat.a "$m"/lib/libavcodec.a "$m"/lib/libswresample.a "$m"/lib/libavutil.a "$m"/lib/libdav1d.a)
 build=(g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -Wno-missing-field-initializers -Wno-deprecated-declarations -fsanitize=address,undefined -DPS5_HOST_REFERENCE -isystem "$n/include" -isystem "$m/include")
 "${build[@]}" "$root/tests/library_test.cpp" "$root/app/media/library.cpp" "$root/app/media/net.cpp" "${curls[@]}" -lpthread -o "$work/library"; "$work/library" http://127.0.0.1:18600 "$work/lib/media" "$work/media.log"
-"${build[@]}" "$root/tests/player_test.cpp" "$root/app/media/player.cpp" "$root/app/media/net.cpp" "${film[@]}" "${curls[@]}" -lpthread -lm -o "$work/player"; "$work/player" "$work/films"
+"${build[@]}" -DVEY_CHIP "$root/tests/player_test.cpp" "$root/tests/videodec2_fake.cpp" "$root"/app/media/{player,chip,head,net}.cpp "${film[@]}" "${curls[@]}" -lpthread -lm -o "$work/player"; "$work/player" "$work/films"; "$work/player" "$work/films" "" chip
+g++ -std=c++20 -O2 -Wall -Wextra -Werror "$root/tests/head_test.cpp" "$root/app/media/head.cpp" -o "$work/head"; "$work/head"
+# RetroAchievements and netplay: the real RetroPlayer with a made-up core, against a made-up server and another process
+ra=(-DRC_CLIENT_SUPPORTS_HASH -DRC_DISABLE_LUA -isystem "$root/external/rcheevos/include" -isystem "$root/external/rcheevos/src" -isystem "$root/external/libretro"); mkdir "$work/rc"
+(cd "$work/rc" && gcc -O1 -w -c "${ra[@]}" "$root"/external/rcheevos/src/*.c "$root"/external/rcheevos/src/r{api,cheevos,hash}/*.c); gcc -O1 -shared -fPIC "$root/tests/retro/core.c" -o "$work/fake_libretro.so"
+"${build[@]}" "${ra[@]}" -isystem "$root/external" -isystem "$root/external/tinygltf" "$root/tests/online_test.cpp" "$root"/app/{retro,core3d,achievements,netplay}.cpp "$root/app/media/net.cpp" "$work"/rc/*.o "${curls[@]}" -lpthread -ldl -o "$work/online"
+python3 "$root/tests/retro/server.py" 18700 "$work/ra.log" & club=$!; trap 'kill ${pid:-} ${server:-} ${club:-} 2>/dev/null || true; rm -r "$work"' EXIT; sleep .5
+VEYAMUX_RA=http://127.0.0.1:18700 "$work/online" "$work/online-files" "$work/fake_libretro.so" "$work/ra.log"
 gcc -Wall -Wextra -Werror -fsanitize=address,undefined -g -DVEYD_HOST "$root/helper/veyamuxd.c" -o "$work/veyamuxd"
 python3 "$root/tests/helper_test.py" "$work"
 gcc -Wall -Wextra -Werror -fsanitize=address,undefined -g -DIMPORTS_LOWEST=4096 -I"$root/tests/stubs" "$root/tests/imports_test.c" "$root/helper/imports.c" -o "$work/imports"; "$work/imports"

@@ -1,6 +1,7 @@
 #include "player.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <functional>
@@ -71,15 +72,18 @@ void Player::seek(double to) { { std::lock_guard l(m_); const double end = durat
 void Player::open(const std::string &url, const std::vector<std::string> &headers, double start) {
     close(); av_log_set_level(AV_LOG_FATAL);
     stop_ = false; paused_ = false; waiting_ = true; seekTo_ = -1; clock_ = start; duration_ = 0; error_.clear(); info_ = {}; bytes_ = 0; read_ = 0; numbered_ = 0; serial_ = counted_ = 0; heardOn_ = false; from_ = 0; videoEnd_ = allRead_ = false;
-    heardAt_ = 0; heard_.clear(); rolling_ = false; silent_ = true; soundStreams_.clear(); soundNames_.clear(); words_.clear(); sound_ = 0; wantedSound_ = -1; subtitle_ = -1; state_ = State::Opening;
+    heardAt_ = 0; heard_.clear(); heardOf_ = 2; heardWide_ = false; head_.clear(); rolling_ = false; silent_ = true; soundStreams_.clear(); soundNames_.clear(); words_.clear(); sound_ = 0; wantedSound_ = -1; subtitle_ = -1; state_ = State::Opening;
     reader_ = std::thread([this, url, headers, start] { read(url, headers, start); });
 }
 void Player::close() {
     { std::lock_guard l(m_); stop_ = true; } file_.stop(); cv_.notify_all();
     if (reader_.joinable()) reader_.join();
-    if (decoder_.joinable()) decoder_.join();
+    if (decoder_.joinable()) {
+        while (decoding_ && !(chip_ && chip_->stuck())) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        if (decoding_) { chip_->leave(); decoder_.detach(); decoding_ = false; } else decoder_.join();
+    }
     file_.close(); std::lock_guard l(m_); clear(); for (Shown &s : shown_) av_frame_free(&s.frame); shown_.clear();
-    avcodec_free_context(&video_); avcodec_free_context(&speaker_); swr_free(&mixer_); state_ = State::Closed;
+    chip_.reset(); avcodec_free_context(&video_); avcodec_free_context(&speaker_); swr_free(&mixer_); state_ = State::Closed;
 }
 void Player::clear() {
     for (Piece &p : pieces_) av_packet_free(&p.packet);
@@ -95,21 +99,24 @@ bool Player::sounding(AVFormatContext *f, int stream) {
 }
 void Player::hear(AVFrame *f, double base) {
     if (mixFormat_ != f->format || mixRate_ != f->sample_rate || mixLayout_ != f->ch_layout.nb_channels) {
-        swr_free(&mixer_); const AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO; AVChannelLayout from{}; if (f->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC) av_channel_layout_default(&from, f->ch_layout.nb_channels); else av_channel_layout_copy(&from, &f->ch_layout);
-        const int e = swr_alloc_set_opts2(&mixer_, &stereo, AV_SAMPLE_FMT_S16, kRate, &from, AVSampleFormat(f->format), f->sample_rate, 0, nullptr); av_channel_layout_uninit(&from);
+        swr_free(&mixer_); AVChannelLayout from{}; if (f->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC) av_channel_layout_default(&from, f->ch_layout.nb_channels); else av_channel_layout_copy(&from, &f->ch_layout);
+        if (mixFormat_ < 0) { std::lock_guard l(m_); heardOf_ = from.nb_channels > 2 ? 8 : 2; heardWide_ = heardOf_ == 8; }       // (the same for the whole track)
+        // the two behind in a set of 5.1 stand at the sides of one of 7.1
+        const AVChannelLayout behind = AV_CHANNEL_LAYOUT_5POINT1_BACK, four = AV_CHANNEL_LAYOUT_5POINT0_BACK, stereo = AV_CHANNEL_LAYOUT_STEREO, all = AV_CHANNEL_LAYOUT_7POINT1; if (av_channel_layout_compare(&from, &behind) == 0) from = AV_CHANNEL_LAYOUT_5POINT1; else if (av_channel_layout_compare(&from, &four) == 0) from = AV_CHANNEL_LAYOUT_5POINT0;
+        int e = swr_alloc_set_opts2(&mixer_, heardOf_ == 8 ? &all : &stereo, AV_SAMPLE_FMT_S16, kRate, &from, AVSampleFormat(f->format), f->sample_rate, 0, nullptr); av_channel_layout_uninit(&from);
         if (e < 0 || swr_init(mixer_) < 0) { swr_free(&mixer_); return; }
         mixFormat_ = f->format; mixRate_ = f->sample_rate; mixLayout_ = f->ch_layout.nb_channels;
     }
-    std::vector<int16_t> out(size_t(swr_get_out_samples(mixer_, f->nb_samples)) * 2); uint8_t *to = reinterpret_cast<uint8_t *>(out.data());
-    const int n = swr_convert(mixer_, &to, int(out.size() / 2), const_cast<const uint8_t **>(f->extended_data), f->nb_samples); if (n <= 0) return;
+    const size_t of = size_t(heardOf_); std::vector<int16_t> out(size_t(swr_get_out_samples(mixer_, f->nb_samples)) * of); uint8_t *to = reinterpret_cast<uint8_t *>(out.data());
+    const int n = swr_convert(mixer_, &to, int(out.size() / of), const_cast<const uint8_t **>(f->extended_data), f->nb_samples); if (n <= 0) return;
     const double at = f->best_effort_timestamp == AV_NOPTS_VALUE ? -1 : double(f->best_effort_timestamp) * base - begin_;
     std::lock_guard l(m_);
-    if (heardAt_ > size_t(kRate) * 2) { heard_.erase(heard_.begin(), heard_.begin() + std::ptrdiff_t(heardAt_)); heardAt_ = 0; }
-    double end = heardTime_ + double((heard_.size() - heardAt_) / 2) / kRate; size_t skip = 0;
+    if (heardAt_ > size_t(kRate) * of) { heard_.erase(heard_.begin(), heard_.begin() + std::ptrdiff_t(heardAt_)); heardAt_ = 0; }
+    double end = heardTime_ + double(heardCount()) / kRate; size_t skip = 0;
     if (heard_.size() == heardAt_) { if (at < 0) return; heardTime_ = end = at; }
-    else if (at >= 0 && at - end > .04 && at - end < 10) { heard_.resize(heard_.size() + size_t((at - end) * kRate) * 2, 0); end = at; }      // a hole in it
+    else if (at >= 0 && at - end > .04 && at - end < 10) { heard_.resize(heard_.size() + size_t((at - end) * kRate) * of, 0); end = at; }      // a hole in it
     if (end < from_) { skip = std::min(size_t(n), size_t((from_ - end) * kRate)); if (heard_.size() == heardAt_) heardTime_ += double(skip) / kRate; else skip = 0; }
-    heard_.insert(heard_.end(), out.begin() + std::ptrdiff_t(skip * 2), out.begin() + std::ptrdiff_t(n) * 2);
+    heard_.insert(heard_.end(), out.begin() + std::ptrdiff_t(skip * of), out.begin() + std::ptrdiff_t(size_t(n) * of));
 }
 
 void Player::read(std::string url, std::vector<std::string> headers, double start) {
@@ -131,11 +138,12 @@ void Player::read(std::string url, std::vector<std::string> headers, double star
     AVStream *vs = f->streams[v]; begin_ = f->start_time == AV_NOPTS_VALUE ? 0 : std::max(0., double(f->start_time) / AV_TIME_BASE);      // (below 0: only the sound's run-up)
     videoBase_ = av_q2d(vs->time_base); duration_ = f->duration == AV_NOPTS_VALUE ? 0 : double(f->duration) / AV_TIME_BASE;
     video_ = avcodec_alloc_context3(k); avcodec_parameters_to_context(video_, vs->codecpar); video_->pkt_timebase = vs->time_base; video_->thread_count = std::thread::hardware_concurrency() < 4 ? 8 : std::min(int(std::thread::hardware_concurrency()) - 2, 10); video_->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
-    if ((e = avcodec_open2(video_, k, nullptr)) < 0) { fail(why(e)); return; }
+    if (room && !ChipDecoder::given()) { std::string no; auto chip = std::make_shared<ChipDecoder>(); if (chip->open(vs->codecpar, *room, no)) { std::lock_guard l(m_); chip_ = chip; } else logLine("film: not on the chip: %s", no.c_str()); }
+    if (!chip_ && (e = avcodec_open2(video_, k, nullptr)) < 0) { fail(why(e)); return; }
     std::vector<std::unique_ptr<Subtitles>> text(f->nb_streams); std::vector<int> textAt(f->nb_streams, -1);
     { std::lock_guard l(m_);
       const AVCodecParameters *p = vs->codecpar; const AVRational r = av_guess_frame_rate(f, vs, nullptr), sar = av_guess_sample_aspect_ratio(f, vs, nullptr);
-      info_ = { p->width, p->height, r.den ? av_q2d(r) : 0, double(p->width) / std::max(1, p->height) * (sar.num > 0 && sar.den > 0 ? av_q2d(sar) : 1), avcodec_get_name(p->codec_id), "", p->color_trc == AVCOL_TRC_SMPTE2084 || p->color_trc == AVCOL_TRC_ARIB_STD_B67 };
+      info_ = { p->width, p->height, r.den ? av_q2d(r) : 0, double(p->width) / std::max(1, p->height) * (sar.num > 0 && sar.den > 0 ? av_q2d(sar) : 1), avcodec_get_name(p->codec_id), "", p->color_trc == AVCOL_TRC_SMPTE2084 || p->color_trc == AVCOL_TRC_ARIB_STD_B67, chip_ != nullptr };
       for (unsigned i = 0; i < f->nb_streams; ++i) {
           AVStream *s = f->streams[i]; s->discard = int(i) == v || (s->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
           if (s->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && avcodec_find_decoder(s->codecpar->codec_id)) { if (int(i) == a) sound_ = int(soundStreams_.size()); soundStreams_.push_back(int(i)); soundNames_.push_back(nameOf(s, true)); }
@@ -145,7 +153,7 @@ void Player::read(std::string url, std::vector<std::string> headers, double star
       if (sound_ < int(soundNames_.size())) info_.sound = soundNames_[size_t(sound_)]; }
     silent_ = !sounding(f, a); logLine("film: %s %dx%d%s, %.3f pictures a second, sound: %s", info_.video.c_str(), info_.width, info_.height, info_.hdr ? " HDR" : "", info_.rate, silent_ ? "none" : info_.sound.c_str());
     if (start > 0) seekTo_ = start;
-    decoder_ = std::thread([this] { decode(); }); state_ = State::Playing;
+    decoding_ = true; decoder_ = std::thread([this] { decode(); }); state_ = State::Playing;
 
     AVPacket *p = av_packet_alloc(); AVFrame *heard = av_frame_alloc(); bool end = false;
     while (!stop_) {
@@ -155,13 +163,14 @@ void Player::read(std::string url, std::vector<std::string> headers, double star
           cv_.wait(l, [&] {
               if (stop_ || seekTo_ >= 0) return true;
               if (end) return false;
-              const double sound = double((heard_.size() - heardAt_) / 2) / kRate; const bool pictures = pieces_.size() > 8 && read_ - clock_ > kAhead; return bytes_ < kBytes && !(pictures && (silent_ || sound > kSoundAhead));
+              const double sound = double(heardCount()) / kRate; const bool pictures = pieces_.size() > 8 && read_ - clock_ > kAhead; return bytes_ < kBytes && !(pictures && (silent_ || sound > kSoundAhead));
           });
           if (stop_) break;
           if (seekTo_ >= 0) { to = seekTo_; clear(); from_ = to; end = false; } }
         if (to >= 0) {
             if (const int w = wantedSound_.exchange(-1); w >= 0) { a = soundStreams_[size_t(w)]; sound_ = w; silent_ = !sounding(f, a); }
-            e = av_seek_frame(f, -1, int64_t((to + begin_) * AV_TIME_BASE), AVSEEK_FLAG_BACKWARD); if (e < 0) logLine("film: no way to %.0f s: %s", to, why(e).c_str());
+            const double back = std::strcmp(f->iformat->name, "mpegts") == 0 ? 4 : 0;      // (a broadcast has no list of its key pictures: far enough back that one comes before)
+            e = back > 0 && to <= back ? av_seek_frame(f, -1, 0, AVSEEK_FLAG_BYTE) : av_seek_frame(f, -1, int64_t((std::max(0., to - back) + begin_) * AV_TIME_BASE), AVSEEK_FLAG_BACKWARD); if (e < 0) logLine("film: no way to %.0f s: %s", to, why(e).c_str());
             if (speaker_) avcodec_flush_buffers(speaker_);
             { std::lock_guard l(m_); clock_ = to; read_ = to; if (e < 0) from_ = 0; if (seekTo_ == to) seekTo_ = -1; state_ = State::Playing; } cv_.notify_all(); continue;     // (another one may have come meanwhile)
         }
@@ -184,17 +193,25 @@ void Player::read(std::string url, std::vector<std::string> headers, double star
     av_packet_free(&p); av_frame_free(&heard);
 }
 
+void Player::software(const std::string &w) {
+    logLine("film: FFmpeg goes on: %s", w.c_str()); const int e = avcodec_open2(video_, video_->codec, nullptr); if (e < 0) { fail(why(e)); return; }
+    std::lock_guard l(m_); chip_.reset(); info_.chip = false; if (seekTo_ < 0) seekTo_ = clock_.load(); cv_.notify_all();       // (from the key picture before it)
+}
+
 void Player::decode() {
-    AVFrame *f = av_frame_alloc(); int serial = 0; bool ended = false; int bad = 0;
+    AVFrame *f = av_frame_alloc(); int serial = 0; bool ended = false, skip = false; int bad = 0; const std::shared_ptr<ChipDecoder> chip = chip_;       // skip: what comes belongs to the chip still
     while (!stop_) {
         Piece piece{};
         { std::unique_lock l(m_); cv_.wait(l, [&] { return stop_ || !pieces_.empty() || serial != serial_; }); if (stop_) break;
-          if (serial != serial_) { serial = serial_; l.unlock(); avcodec_flush_buffers(video_); ended = false; continue; }
+          if (serial != serial_) { serial = serial_; l.unlock(); ended = skip = false; if (!chip_) avcodec_flush_buffers(video_); else if (!chip->again()) { if (chip->left()) return; software("the chip did not start again"); skip = true; } continue; }
           piece = pieces_.front(); pieces_.pop_front(); if (piece.packet) bytes_ -= size_t(piece.packet->size); }
         cv_.notify_all();
-        const int e = avcodec_send_packet(video_, piece.packet); ended = !piece.packet; av_packet_free(&piece.packet);
+        if (skip) { av_packet_free(&piece.packet); continue; }
+        const int e = chip_ ? chip->send(piece.packet) : avcodec_send_packet(video_, piece.packet); if (chip && chip->left()) return;
+        if (chip_ && e < 0) { av_packet_free(&piece.packet); software("the chip cannot decode this"); skip = true; continue; }
+        ended = !piece.packet; av_packet_free(&piece.packet);
         if (e < 0 && e != AVERROR_EOF && ++bad <= 5) logLine("film: a picture could not be read: %s", why(e).c_str());
-        while (avcodec_receive_frame(video_, f) >= 0) {
+        while ((chip_ ? chip->receive(f) : avcodec_receive_frame(video_, f)) >= 0) {
             const double at = f->best_effort_timestamp == AV_NOPTS_VALUE ? -1 : double(f->best_effort_timestamp) * videoBase_ - begin_;
             std::unique_lock l(m_); cv_.wait(l, [&] { return stop_ || serial != serial_ || shown_.size() < kPictures; });
             if (stop_ || serial != serial_) { av_frame_unref(f); break; }
@@ -203,16 +220,17 @@ void Player::decode() {
             AVFrame *keep = av_frame_alloc(); av_frame_move_ref(keep, f); if (counted_ != serial) { counted_ = serial; ++numbered_; }     // (nothing lies between this one and the one before the seek)
             shown_.push_back({ keep, when, ++numbered_, serial });
         }
+        if (chip && chip->left()) return;
         if (ended) { std::lock_guard l(m_); if (serial == serial_) videoEnd_ = true; }
     }
-    av_frame_free(&f);
+    av_frame_free(&f); decoding_ = false;
 }
 
 bool Player::moment(double dt, Moment &out) {
     std::unique_lock l(m_); const State s = state_; if (s != State::Playing && s != State::Ended) return false;
     // after a seek the old picture stays until the first new one is there
     for (size_t i = shown_.size(); i-- > 1;) if (shown_[i].serial != serial_) { av_frame_free(&shown_[i].frame); shown_.erase(shown_.begin() + std::ptrdiff_t(i)); }
-    const bool stale = !shown_.empty() && shown_.front().serial != serial_; const size_t old = stale ? 1 : 0, ready = shown_.size() - old; const double sound = double((heard_.size() - heardAt_) / 2) / kRate;
+    const bool stale = !shown_.empty() && shown_.front().serial != serial_; const size_t old = stale ? 1 : 0, ready = shown_.size() - old; const double sound = double(heardCount()) / kRate;
     if (seekTo_ >= 0 || !rolling_) {
         const bool go = seekTo_ < 0 && ((ready >= std::min<size_t>(3, kPictures - 1 - old) && (silent_ || sound > .15 || allRead_)) || (videoEnd_ && allRead_));
         waiting_ = !go; if (go && !rolling_) { rolling_ = true; if (ready) clock_ = std::max(shown_[old].at, from_); }
@@ -234,15 +252,18 @@ bool Player::moment(double dt, Moment &out) {
     l.unlock(); cv_.notify_all(); return true;
 }
 
-void Player::audio(int16_t *to, int count) {
+void Player::audio(int16_t *to, int count, int channels, bool head) {
     std::unique_lock l(m_, std::try_to_lock); if (!l || state_ != State::Playing) return;
     heardOn_ = rolling_ && !paused_ && !silent_; if (!heardOn_) return;
-    size_t have = (heard_.size() - heardAt_) / 2; const double off = heardTime_ - clock_;
-    if (off < -.2 && have) { const size_t skip = std::min(have, size_t(-off * kRate)); heardAt_ += skip * 2; heardTime_ += double(skip) / kRate; have -= skip; }    // it is behind (after a pause in the network)
+    const size_t of = size_t(heardOf_); size_t have = heardCount(); const double off = heardTime_ - clock_;
+    if (off < -.2 && have) { const size_t skip = std::min(have, size_t(-off * kRate)); heardAt_ += skip * of; heardTime_ += double(skip) / kRate; have -= skip; }    // it is behind (after a pause in the network)
     else if (off > .2) return;                         // it is not its time yet
-    const size_t n = std::min(have, size_t(count));
-    for (size_t i = 0; i < n * 2; ++i) to[i] = int16_t(std::clamp(int(to[i]) + int(heard_[heardAt_ + i]), -32768, 32767));
-    heardAt_ += n * 2; heardTime_ += double(n) / kRate; l.unlock(); cv_.notify_all();
+    const size_t n = std::min(have, size_t(count)); const int16_t *from = heard_.data() + heardAt_; const auto add = [](int16_t &x, float v) { x = int16_t(std::clamp(int(x) + int(v), -32768, 32767)); };
+    if (of == 2) { for (size_t i = 0; i < n; ++i) for (size_t c = 0; c < 2; ++c) add(to[i * size_t(channels) + c], from[i * 2 + c]); }
+    else if (channels == 8) { static const size_t place[8] = { 0, 1, 2, 3, 6, 7, 4, 5 }; for (size_t i = 0; i < n; ++i) for (size_t c = 0; c < 8; ++c) add(to[i * 8 + c], from[i * 8 + place[c]]); }
+    else if (head) head_.add(from, int(n), to);
+    else for (size_t i = 0; i < n; ++i) for (size_t c = 0; c < 2; ++c) { const int16_t *s = from + i * 8; add(to[i * 2 + c], .3204f * (s[c] + .7071f * (float(s[2]) + s[4 + c] + s[6 + c]))); }        // (so that all of them at their loudest just fit)
+    heardAt_ += n * of; heardTime_ += double(n) / kRate; l.unlock(); cv_.notify_all();
 }
 
 // ---- subtitles

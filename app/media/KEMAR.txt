@@ -1,0 +1,8 @@
+The filters for virtual surround (app/media/head.inc) are made by tools/head.py from
+
+  Bill Gardner and Keith Martin, "HRTF Measurements of a KEMAR Dummy-Head Microphone",
+  MIT Media Lab Perceptual Computing Technical Report 280, May 1994.
+
+The data are Copyright 1994 by the MIT Media Laboratory, provided free with no
+restrictions on use, provided the authors are cited when the data are used in any
+research or commercial application.

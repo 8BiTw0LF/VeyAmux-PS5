@@ -1,11 +1,13 @@
 // VeyAmux's pages: what they show, and what the pad does on them. No Vulkan and nothing of the console in here.
 #pragma once
 #include <atomic>
+#include <deque>
 #include <map>
 #include <set>
 #include <string>
 #include <vector>
 
+#include "achievements.h"
 #include "games.h"
 #include "update.h"
 #include "library.h"
@@ -23,7 +25,7 @@ namespace vey {
 
 enum class Page { Start, GameList, RetroList, Remote, Stream, Play, Demo, Settings, Update, Media, Film };
 
-struct Settings { int theme = Vice, language = 0, volume = 5; bool music = true, moving = true, tv = false, smooth = true, tests = false; std::map<std::string, std::string> core; std::set<std::string> frames; std::string server; };   // server: the address typed last; core: the one picked for a system; frames: the PS5 games with frame generation
+struct Settings { int theme = Vice, language = 0, volume = 5; bool music = true, moving = true, tv = false, smooth = true, tests = false; std::map<std::string, std::string> core; std::set<std::string> frames; std::string server, host; int speakers = 1; };   // server, host: the addresses typed last; speakers: a film's sound: 0 stereo, 1 7.1, 2 made for headphones; core: the one picked for a system; frames: the PS5 games with frame generation
 
 struct Demo {
     int preset = 0, rate = 30, wanted = 120, shown = 60;     // the game's fps, the fps wanted, and what the screen can show of it
@@ -45,6 +47,7 @@ public:
     std::string built;                                       // the version with the day and time it was made, for test versions
     Demo demo;
     Library library;
+    RaAccount ra;                                            // RetroAchievements
     RetroPlayer retro;                                       // the game that runs on Page::Play
     float playAspect = 4.f / 3; int playLines = 224; bool playPicture = false;     // the picture the program has ready for it
     MediaLibrary media; Player player;                       // Jellyfin and Plex, and the film that plays
@@ -88,10 +91,16 @@ private:
     // Jellyfin and Plex (media/pages.cpp)
     void openMedia(MediaLibrary::Kind kind); void mediaPress(uint32_t b, int dx, int dy); void filmPress(uint32_t b, int dx, int dy); void mediaUpdate(float dt);
     void startFilm(const MediaItem &item, bool fromStart); void leaveFilm(); bool poster(const MediaItem &m, float x, float y, float w, float h, float radius, float a);
-    void drawMedia(); void drawSignIn(); void drawKeys(); void drawFilmChoice(); void drawFilm();
+    void drawMedia(); void drawSignIn(); void drawFilmChoice(); void drawFilm();
     MediaLibrary::Kind mediaKind_ = MediaLibrary::Kind::Jellyfin; MediaLibrary::View mediaView_; MediaItem chosenItem_, film_; std::vector<int> places_;      // places_: what was picked on each level above
-    int mediaPicked_ = 0, mediaNumber_ = -1, signRow_ = 0, keyX_ = 0, keyY_ = 0; float mediaScroll_ = 0, osd_ = 0, seekSoon_ = 0; double seekWanted_ = -1, skipTo_ = 0;
-    bool typing_ = false, mediaChosen_ = false, mediaStart_ = false, mediaPlaceKept_ = false, nextOffered_ = false, filmTold_ = false; std::string typed_;
+    int mediaPicked_ = 0, mediaNumber_ = -1, signRow_ = 0; float mediaScroll_ = 0, osd_ = 0, seekSoon_ = 0; double seekWanted_ = -1, skipTo_ = 0;
+    bool mediaChosen_ = false, mediaStart_ = false, mediaPlaceKept_ = false, nextOffered_ = false, filmTold_ = false;
+    // typing, netplay and RetroAchievements (online.cpp)
+    enum class Typing { Nothing, Server, Host, RaUser, RaPassword };
+    void type(Typing what, const std::string &start); void keysPress(uint32_t b, int dx, int dy); void drawKeys(); bool typing() const { return typing_ != Typing::Nothing; }
+    void card(const std::string &title, const std::string &text, const std::vector<std::string> &choices, int on);
+    std::string netText() const; void netPress(uint32_t b, int dy); void drawNet(); void raPress(uint32_t b); void drawRa();
+    Typing typing_ = Typing::Nothing; std::string typed_, raUser_, netHere_; int keyX_ = 0, keyY_ = 0, sheet_ = 0, netRow_ = 0; bool netOpen_ = false, raOpen_ = false;
 
     int row_ = 0, col_ = 0, picked_ = 0, option_ = 0, setting_ = 0;
     float scroll_ = 0, fade_ = 0, leaving_ = -1, closing_ = 0, repeat_ = 0, glowTime_ = 0;
@@ -108,7 +117,8 @@ private:
     int system_ = 0, file_ = 0, side_ = 0, menuRow_ = 0;       // side_: 0 the systems, 1 the games
     float systemScroll_ = 0, fileScroll_ = 0, touch_ = 0, select_ = 0, tip_ = 0, note_ = 0;
     bool menu_ = false, touchUsed_ = false, waitRelease_ = false;
-    std::string noteText_, systemId_;
+    struct Shown { std::string text; bool top; }; std::deque<Shown> notes_;      // top: achievements, at the top of the screen
+    std::string systemId_;
 };
 
 }  // namespace vey

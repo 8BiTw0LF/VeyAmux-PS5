@@ -18,8 +18,12 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
      WebRTC, så Xbox Cloud og GeForce NOW skal have egne klienter.
    - **Jellyfin og Plex er bygget (27. december 2026), ikke prøvet på konsollen.** `app/media/`: `net` (curl og Mbed TLS), `library` (samme kald som Linux'
      `MediaLibrary.cpp`), `player` (FFmpeg 7.1.2 og dav1d; lyden er uret), `film` (farver, HDR til SDR, og `Between` mellem filmens billeder), `pages`.
-     - Kun direkte afspilning: serveren omregner ikke (HLS mangler). Billed-undertekster (PGS) og surround mangler. Søgning mangler.
-     - Afkodning sker på processoren. Hardware (`sceVideodec2`) er næste skridt, hvis 4K er for tungt.
+     - Kun direkte afspilning: serveren omregner ikke (HLS mangler). Billed-undertekster (PGS), HDR ud til skærmen og søgning mangler.
+     - **Hardware-afkodning** (`chip.cpp`, `sceVideodec2`): H.264, HEVC og VP9; chippen skriver direkte i Vulkans hukommelse. AV1 går på processoren.
+       Siger chippen nej, fortsætter FFmpeg samme sted. Svarer den slet ikke, bruges den ikke igen, før VeyAmux genstartes. Loggen: `film: decoded by`.
+     - **Surround:** otte kanaler til konsollen (format 2; for, midte, bas, side, bag) eller virtuel surround til hovedtelefoner (`head.cpp`, KEMAR-målinger).
+       Valget ligger i Indstillinger og på op/ned under filmen. Afviser konsollen otte kanaler, bliver det stereo. Loggen: `audio: 8 channels`.
+     - Prøvet på pc med en opdigtet chip (`tests/videodec2_fake.cpp`), også når den fejler eller hænger. **Ikke prøvet på konsollen.**
      - En titels stikforbindelser kan kun gøres ikke-blokerende med `SO_NBIO` (0x1200). `umask`, `pipe2` og `if_nametoindex` findes ikke i en titel.
      - Nøglerne ligger i `/data/veyamux/media/servers.json` (kun læsbar for VeyAmux), aldrig i adresser eller log.
      - Usikkert på konsollen: om søgningen på netværket (UDP 7359) er tilladt, om skærmen dæmpes under en film, og farten.
@@ -60,7 +64,14 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
    - Plads: noterne fylder nu 1,8 KB, så i GTA VI ved siden af Leonida er der ikke plads til begge.
 6. **Flere spil,** en profil pr. spil, og valget i VeyAmux' launcher.
 7. **Emulatorer:** 48 kerner er med, også N64, Dreamcast og PSP (se nedenfor). *Klar til test.*
-8. Senere: Retro TV, opskalering, medier, Moonlight.
+8. Senere, ét ad gangen: Moonlight, Xbox Cloud, GeForce NOW, YouTube; Retro TV og opskalering.
+
+7a. **RetroAchievements og netspil** (27. december 2026), som i Linux-udgaven. *Bygget, ikke prøvet på konsollen.*
+   - `app/achievements.cpp` (rcheevos 12.5): softcore. Kun kontoens nøgle gemmes (`/data/veyamux/achievements`, kun læsbar for VeyAmux), aldrig adgangskoden.
+     Prøvet mod en opdigtet server; den rigtige har ikke været prøvet endnu.
+   - `app/netplay.cpp` er Linux' `RetroNetplay` med samme protokol (TCP 55435). PS5 og pc kan spille sammen, hvis emulatorens navn og version og
+     spilfilen er ens. Under netspil kan man ikke gemme, hente eller sætte på pause. Gæstens egne gemte spil røres ikke.
+   - `tests/online_test.cpp` kører begge dele med den rigtige `RetroPlayer`: to programmer, der spiller sammen, skal vise præcis de samme billeder.
 
 ## Hvorfor ikke et gennemsigtigt vindue
 Et vindue ovenpå kan hverken læse spillets billeder eller bestemme, hvornår de vises. Frame generation skal ind, hvor spillet
