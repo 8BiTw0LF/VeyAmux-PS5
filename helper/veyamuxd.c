@@ -353,6 +353,23 @@ static void serve(int client) {
     } else answer(client, "ERR not a request\n", NULL, 0);
 }
 
+/* VeyAmux's own pictures on the home screen: the console keeps a copy from when it was installed, and an update changes only the folder it lies in. So
+ * what differs is copied; only VeyAmux's own, and only where the console has a place for it */
+static void own_pictures(void) {
+    static const char *const names[] = { "icon0.png", "pic0.dds", "pic1.dds" }; char from[512], place[512], to[600], part[640]; struct stat st; int copied = 0;
+    snprintf(place, sizeof(place), "%s/user/appmeta/" VEYD_SELF, root); if (stat(place, &st) != 0 || !S_ISDIR(st.st_mode)) return;
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+        size_t n = 0, m = 0; snprintf(from, sizeof(from), "%s/data/homebrew/" VEYD_SELF "/sce_sys/%s", root, names[i]); snprintf(to, sizeof(to), "%s/%s", place, names[i]); snprintf(part, sizeof(part), "%s.new", to);
+        char *const a = slurp(from, 32u << 20, &n), *const b = a ? slurp(to, 32u << 20, &m) : NULL;
+        if (a && n && (!b || n != m || memcmp(a, b, n) != 0)) {
+            FILE *const f = fopen(part, "wb"); int ok = f && fwrite(a, 1, n, f) == n; if (f) ok = fclose(f) == 0 && ok;
+            if (ok && rename(part, to) == 0) ++copied; else unlink(part);
+        }
+        free(a); free(b);
+    }
+    if (copied) note("the home screen has %d new pictures of VeyAmux", copied);
+}
+
 int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN); signal(SIGHUP, SIG_IGN);
 #ifdef VEYD_HOST
@@ -365,6 +382,7 @@ int main(int argc, char **argv) {
     setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
     if (s < 0 || bind(s, (struct sockaddr *)&a, sizeof(a)) != 0 || listen(s, 4) != 0) { note("port %d: %s (already running?)", VEYD_PORT, strerror(errno)); return 1; }
     note("version " VEYD_VERSION " answers on 127.0.0.1:%d", VEYD_PORT);
+    own_pictures();
     while (!stop) {
         fd_set set; struct timeval tv = { 0, fg_quick() ? 10000 : 250000 };      /* (a game that starts does not wait) */
         FD_ZERO(&set); FD_SET(s, &set);

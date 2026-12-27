@@ -87,14 +87,14 @@ void YouTube::work(int which) {
 // ---- what is kept
 
 void YouTube::load() {
-    { std::ifstream f(folder_ + "/account.json"); const J j = J::parse(f, nullptr, false); clientId_ = str(j, "id"); clientSecret_ = str(j, "secret"); refresh_ = str(j, "refresh"); device_ = str(j, "device"); }
+    { std::ifstream f(folder_ + "/account.json"); const J j = J::parse(f, nullptr, false); clientId_ = str(j, "id"); clientSecret_ = str(j, "secret"); refresh_ = str(j, "refresh"); device_ = str(j, "device"); agent_ = str(j, "agent"); }
     std::ifstream f(folder_ + "/seen.json"); const J j = J::parse(f, nullptr, false); seen_.clear(); queue_.clear();
     if (j.is_object()) { if (const auto a = j.find("seen"); a != j.end() && a->is_array()) for (const J &x : *a) if (TubeItem v = item(x); !v.id.empty()) seen_.push_back({ v, num(x, "at"), num(x, "length") }); if (const auto a = j.find("queue"); a != j.end() && a->is_array()) for (const J &x : *a) if (TubeItem v = item(x); !v.id.empty()) queue_.push_back(v); }
     // pictures that nobody has looked at for long make room
     const std::string dir = folder_ + "/pictures"; std::vector<std::pair<time_t, std::string>> all; if (DIR *d = opendir(dir.c_str())) { while (const dirent *e = readdir(d)) { struct stat st{}; const std::string p = dir + "/" + e->d_name; if (e->d_name[0] != '.' && stat(p.c_str(), &st) == 0) all.push_back({ st.st_mtime, p }); } closedir(d); }
     if (all.size() > 1200) { std::sort(all.begin(), all.end()); for (size_t i = 0; i < all.size() - 800; ++i) unlink(all[i].second.c_str()); }
 }
-void YouTube::save() { if (!put(folder_ + "/account.json", J{ { "id", clientId_ }, { "secret", clientSecret_ }, { "refresh", refresh_ }, { "device", device_ } }.dump(), 0600)) logLine("tube: the account could not be kept"); }
+void YouTube::save() { if (!put(folder_ + "/account.json", J{ { "id", clientId_ }, { "secret", clientSecret_ }, { "refresh", refresh_ }, { "device", device_ }, { "agent", agent_ } }.dump(), 0600)) logLine("tube: the account could not be kept"); }
 void YouTube::keepSeen() {                                // (m_ held)
     J s = J::array(), q = J::array(); while (seen_.size() > 300) seen_.pop_back();
     for (const Seen &x : seen_) { J j = write(x.item); j["at"] = x.at; j["length"] = x.length; s.push_back(j); }
@@ -137,32 +137,42 @@ void YouTube::about(net::Line &line, bool mine) {
 
 std::string YouTube::token() {
     std::lock_guard k(keyM_); std::string refresh, id, secret; { std::lock_guard l(m_); if (refresh_.empty()) return {}; if (!access_.empty() && clockNow() < accessUntil_) return access_; refresh = refresh_; id = clientId_; secret = clientSecret_; }
-    net::Request r; r.url = root() + "/o/oauth2/token"; r.post = true; r.seconds = 15; r.headers = { "Content-Type: application/json", std::string("User-Agent: ") + kVoices[Tv].agent }; r.body = J{ { "refresh_token", refresh }, { "client_id", id }, { "client_secret", secret }, { "grant_type", "refresh_token" } }.dump();
+    net::Request r; r.url = root() + "/o/oauth2/token"; r.post = true; r.seconds = 15; r.headers = { "Content-Type: application/json", "User-Agent: " + agent() }; r.body = J{ { "refresh_token", refresh }, { "client_id", id }, { "client_secret", secret }, { "grant_type", "refresh_token" } }.dump();
     const net::Reply a = net::fetch(r); const J j = J::parse(a.body, nullptr, false); const std::string key = str(j, "access_token"); std::lock_guard l(m_);
     if (key.empty()) { const std::string e = str(j, "error"); logLine("tube: no access key: %d %s", a.status, e == "invalid_grant" ? "invalid_grant" : ""); if (e == "invalid_grant") { refresh_.clear(); save(); } return {}; }
     access_ = key; accessUntil_ = clockNow() + std::max(60., num(j, "expires_in") - 120); return access_;
 }
 bool YouTube::television() {
     { std::lock_guard l(m_); if (!clientId_.empty() && !clientSecret_.empty()) return true; }
-    const auto get = [&](const std::string &url) { net::Request r; r.url = url; r.headers = { std::string("User-Agent: ") + kVoices[Tv].agent, "Cookie: SOCS=CAI" }; r.seconds = 25; r.stop = &quit_; return net::fetch(r); };
-    const net::Reply page = get(root() + "/tv"); if (!page.ok()) return false;
-    std::vector<std::string> scripts; const auto add = [&](std::string u, bool front) { for (size_t i; (i = u.find("&amp;")) != std::string::npos;) u.replace(i, 5, "&"); if (u.compare(0, 23, "https://www.youtube.com") == 0) u.erase(0, 23); if (u.compare(0, 3, "/s/") != 0 || std::find(scripts.begin(), scripts.end(), u) != scripts.end()) return; if (front) scripts.insert(scripts.begin(), u); else if (scripts.size() < 8) scripts.push_back(u); };
-    for (size_t p = page.body.find("src=\""); p != std::string::npos; p = page.body.find("src=\"", p + 5)) { const size_t e = page.body.find('"', p + 5); if (e == std::string::npos) break; const size_t tag = page.body.rfind('<', p); add(page.body.substr(p + 5, e - p - 5), tag != std::string::npos && page.body.substr(tag, page.body.find('>', e) - tag).find("base-js") != std::string::npos); }
-    for (const std::string &s : scripts) {
-        const net::Reply a = get(root() + s); std::string id, secret; if (!a.ok() || !tube::television(a.body, id, secret)) continue;
-        std::lock_guard l(m_); clientId_ = id; clientSecret_ = secret; if (device_.empty()) { char t[40]; std::snprintf(t, sizeof(t), "%08x-%04x-4%03x-8%03x-%08x%04x", chance(), chance() & 0xffff, chance() & 0xfff, chance() & 0xfff, chance(), chance() & 0xffff); device_ = t; } save(); return true;
+    // YouTube shows each kind of television another page, and not all of them say it
+    static const char *const agents[] = { kVoices[Tv].agent, kVoices[OldTv].agent, "Mozilla/5.0(SMART-TV; Linux; Tizen 4.0.0.2) AppleWebkit/605.1.15 (KHTML, like Gecko) SamsungBrowser/9.2 TV Safari/605.1.15" };
+    int fetched = 0; std::string id, secret, how; net::Line line; line.cookies = true;
+    for (const char *agent : agents) {
+        const auto get = [&](const std::string &path) { net::Request r; r.url = root() + path; r.headers = { "Accept: */*", std::string("User-Agent: ") + agent, "Cookie: SOCS=CAI" }; r.seconds = 40; r.stop = &quit_; r.line = &line; return net::fetch(r); };
+        const auto done = [&] { std::lock_guard l(m_); clientId_ = id; clientSecret_ = secret; agent_ = agent; if (device_.empty()) { char t[40]; std::snprintf(t, sizeof(t), "%08x-%04x-4%03x-8%03x-%08x%04x", chance(), chance() & 0xffff, chance() & 0xfff, chance() & 0xfff, chance(), chance() & 0xffff); device_ = t; } save(); logLine("tube: the way to sign in was found (%d scripts)", fetched); return true; };
+        const net::Reply page = get("/tv"); std::vector<std::string> queue; if (page.ok()) { if (tube::television(page.body, id, secret)) return done(); queue = tube::scripts(page.body); }
+        how += " " + std::to_string(page.status) + "/" + std::to_string(page.body.size() / 1024) + "k/" + std::to_string(queue.size()) + (page.body.find("consent.youtube.com") != std::string::npos ? " consent" : "") + (page.body.find("unusual traffic") != std::string::npos ? " refused" : "");
+        for (size_t i = 0; i < queue.size() && fetched < 14 && !quit_; ++i) {
+            const net::Reply a = get(queue[i]); ++fetched; if (!a.ok()) { how += " (" + std::to_string(a.status) + ")"; continue; }
+            if (tube::television(a.body, id, secret)) return done();
+            const auto more = [&](const std::string &u) { if (queue.size() < 8 && std::find(queue.begin(), queue.end(), u) == queue.end()) queue.push_back(u); };
+            std::string other = queue[i]; if (const size_t p = other.find("/dg=0/"); p != std::string::npos) other.replace(p, 6, "/exm=base/ed=1/");         // (the loader has the rest of the app beside it)
+            if (const size_t p = other.find("/m=base"); p != std::string::npos) other.replace(p, 7, "/m=main");
+            more(other); for (const std::string &u : tube::scripts(a.body)) more(u);
+        }
     }
-    logLine("tube: YouTube's page for televisions did not say how to sign in (%zu scripts)", scripts.size()); return false;
+    logLine("tube: YouTube's pages for televisions did not say how to sign in:%s", how.c_str()); return false;
 }
+std::string YouTube::agent() { std::lock_guard l(m_); return agent_.empty() ? kVoices[Tv].agent : agent_; }
 void YouTube::signIn() { const int number = ++sign_; { std::lock_guard l(m_); ++changes_; view_.busy = true; view_.message = nullptr; view_.code.clear(); } push(3, [this, number] { code(number); }); }
 void YouTube::signOut() { { std::lock_guard k(keyM_); std::lock_guard l(m_); refresh_.clear(); access_.clear(); known_[1] = {}; save(); } go(Home); }
 void YouTube::code(int number) {
     const auto over = [&](const Text *t) { std::lock_guard l(m_); ++changes_; if (number == sign_) { view_.busy = false; view_.code.clear(); view_.message = t; } };
     if (!television()) { over(&tr::tubeAway); return; }
     std::string id, secret, device; { std::lock_guard l(m_); id = clientId_; secret = clientSecret_; device = device_; }
-    const auto post = [&](const char *path, const J &body) { net::Request r; r.url = root() + path; r.post = true; r.body = body.dump(); r.headers = { "Content-Type: application/json", std::string("User-Agent: ") + kVoices[Tv].agent }; r.stop = &quit_; return net::fetch(r); };
+    const auto post = [&](const char *path, const J &body) { net::Request r; r.url = root() + path; r.post = true; r.body = body.dump(); r.headers = { "Content-Type: application/json", "User-Agent: " + agent() }; r.stop = &quit_; return net::fetch(r); };
     const net::Reply a = post("/o/oauth2/device/code", { { "client_id", id }, { "device_id", device }, { "model_name", "ytlr::" }, { "scope", "http://gdata.youtube.com https://www.googleapis.com/auth/youtube-paid-content" } }); const J j = J::parse(a.body, nullptr, false);
-    const std::string secretCode = str(j, "device_code"), shown = str(j, "user_code"); std::string where = str(j, "verification_url"); if (secretCode.empty() || shown.empty()) { logLine("tube: no code to sign in with: %d", a.status); { std::lock_guard l(m_); clientId_.clear(); } over(&tr::tubeAway); return; }
+    const std::string secretCode = str(j, "device_code"), shown = str(j, "user_code"); std::string where = str(j, "verification_url"); if (secretCode.empty() || shown.empty()) { logLine("tube: no code to sign in with: %d %s", a.status, str(j, "error").substr(0, 40).c_str()); { std::lock_guard l(m_); clientId_.clear(); } over(&tr::tubeAway); return; }
     if (where.empty()) where = "https://www.youtube.com/activate";
     if (const size_t p = where.find("://"); p != std::string::npos) where.erase(0, p + 3);
     { std::lock_guard l(m_); if (number != sign_) return; ++changes_; view_.busy = false; view_.code = shown; view_.address = where; }
@@ -172,7 +182,7 @@ void YouTube::code(int number) {
         const net::Reply t = post("/o/oauth2/token", { { "code", secretCode }, { "client_id", id }, { "client_secret", secret }, { "grant_type", "http://oauth.net/grant_type/device/1.0" } }); if (number != sign_ || quit_) return;
         const J k = J::parse(t.body, nullptr, false); const std::string error = str(k, "error"), refresh = str(k, "refresh_token"); if (t.status == 0 || error == "authorization_pending") continue;
         if (error == "slow_down") { every += 5; continue; }
-        if (refresh.empty()) break;
+        if (refresh.empty()) { logLine("tube: not signed in: %d %s", t.status, error.substr(0, 40).c_str()); break; }
         { std::lock_guard l(m_); refresh_ = refresh; access_ = str(k, "access_token"); accessUntil_ = clockNow() + std::max(60., num(k, "expires_in") - 120); known_[1] = {}; view_.code.clear(); save(); } logLine("tube: signed in"); go(Home); return;
     }
     over(&tr::mediaFailed);

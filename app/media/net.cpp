@@ -134,6 +134,7 @@ Reply fetch(const Request &r) {
     Reply out; Call call(r.url, r.headers, r.stop, r.line); if (!call.c) { out.error = "no memory"; return out; }
     curl_easy_setopt(call.c, CURLOPT_WRITEFUNCTION, keep); curl_easy_setopt(call.c, CURLOPT_WRITEDATA, &out.body); curl_easy_setopt(call.c, CURLOPT_CONNECTTIMEOUT, long(std::min(r.seconds, 10))); curl_easy_setopt(call.c, CURLOPT_TIMEOUT, long(r.seconds));
     if (r.post) { curl_easy_setopt(call.c, CURLOPT_POST, 1L); curl_easy_setopt(call.c, CURLOPT_POSTFIELDS, r.body.c_str()); curl_easy_setopt(call.c, CURLOPT_POSTFIELDSIZE, long(r.body.size())); }
+    if (r.gone) curl_easy_setopt(call.c, CURLOPT_CUSTOMREQUEST, "DELETE");
     if (!r.only.empty()) {
         curl_easy_setopt(call.c, CURLOPT_FOLLOWLOCATION, 0L); curl_easy_setopt(call.c, CURLOPT_SSL_VERIFYPEER, 0L); curl_easy_setopt(call.c, CURLOPT_SSL_VERIFYHOST, 0L); curl_easy_setopt(call.c, CURLOPT_FORBID_REUSE, 1L);
         curl_blob c{ const_cast<char *>(r.certificate.c_str()), r.certificate.size() + 1, CURL_BLOB_COPY }, k{ const_cast<char *>(r.key.c_str()), r.key.size() + 1, CURL_BLOB_COPY };

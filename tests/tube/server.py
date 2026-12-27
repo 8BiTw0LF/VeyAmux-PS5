@@ -103,9 +103,10 @@ class H(http.server.BaseHTTPRequestHandler):
         except OSError: pass
     def do_GET(self):
         u = urlparse(self.path); p = u.path; q = parse_qs(u.query)
-        if p == '/tv': return self.send(200, '<html><script id="base-js" src="/s/_/ytlr/m=base.js"></script><script>{"INNERTUBE_CLIENT_VERSION":"7.20261220.10.00","VISITOR_DATA":"VIS\\u003d","PLAYER_JS_URL":"\\/s\\/player\\/abc\\/base.js"}</script>', 'text/html')
+        if p == '/tv': return self.send(200, '<html><script id="base-js" src="/s/_/ytlr/dg=0/m=base.js"></script><script>{"INNERTUBE_CLIENT_VERSION":"7.20261220.10.00","VISITOR_DATA":"VIS\\u003d","PLAYER_JS_URL":"\\/s\\/player\\/abc\\/base.js"}</script>', 'text/html')
         if p == '/s/player/abc/base.js': return self.send(200, 'var a={signatureTimestamp:20451,b:1}')
-        if p == '/s/_/ytlr/m=base.js': return self.send(200, 'x;var c={clientId:"861-abc.apps.googleusercontent.com",vb:"theSecret"};')
+        if p == '/s/_/ytlr/dg=0/m=base.js': return self.send(200, 'x;var n={clientId:"no.example",vb:"x"};load("\\/s\\/_\\/ytlr\\/none\\/m=other.js")')      # (the loader does not say it; the app beside it does)
+        if p == '/s/_/ytlr/exm=base/ed=1/m=main.js': return self.send(200, "x;var c={ clientId : '861-abc.apps.googleusercontent.com', vb:\"theSecret\"};")
         if p == '/words': log.write(f"words {q.get('tlang', [''])[0]}\n"); return self.send(200, 'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nHej verden\n', 'text/vtt')
         if p == '/live/master.m3u8': return self.send(200, '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,CODECS="avc1.4d401f,mp4a.40.2",RESOLUTION=640x360,FRAME-RATE=30\nlist.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=9000000,CODECS="avc1.4d401f,mp4a.40.2",RESOLUTION=7680x4320,FRAME-RATE=30\nbig.m3u8\n')
         if p == '/live/list.m3u8': n = 4+int((time.time()-start)/2) % 7; return self.send(200, f'#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:{max(0, n-4)}\n'+''.join(f'#EXTINF:2.0,\n/files/s{i:03}.ts\n' for i in range(max(0, n-4), n)))
@@ -117,7 +118,7 @@ class H(http.server.BaseHTTPRequestHandler):
             assert re.fullmatch('[0-9a-f]{4}', p.split('/')[-1]) and 'sponsor' in unquote(u.query); return self.send(200, [{'videoID': 'someoneelse', 'segments': [{'segment': [0, 99], 'category': 'sponsor', 'actionType': 'skip'}]}]+[{'videoID': v, 'segments': [{'segment': [6, 12], 'category': 'sponsor', 'actionType': 'skip'}, {'segment': [14, 16], 'category': 'intro', 'actionType': 'skip'}, {'segment': [20, 20], 'category': 'poi_highlight', 'actionType': 'poi'}, {'segment': [1, 2], 'category': 'sponsor', 'actionType': 'mute'}]} for v in ('whole000001', 'pieces00001') if hashlib.sha256(v.encode()).hexdigest()[:4] == p[-4:]])
         if p.startswith('/api/branding/'): return self.send(200, {'whole000001': {'titles': [{'title': 'An >iPhone honest title', 'original': False, 'votes': 3, 'locked': False}]}, 'pieces00001': {'titles': [{'title': 'x', 'original': True, 'votes': 9}]}})
         if p.startswith('/api/stats/'): log.write(f"stats {p.split('/')[-1]} {q['docid'][0]} {q['cmt'][0]} {self.headers.get('Authorization')}\n"); return self.send(204)
-        self.send(404)
+        log.write(f'nothing at {self.path}\n'); self.send(404)
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get('Content-Length', 0))); u = urlparse(self.path); p = u.path
         if p.startswith('/videoplayback'): return self.send(200, sabr(body, parse_qs(u.query)['v'][0]), 'application/vnd.yt-ump')

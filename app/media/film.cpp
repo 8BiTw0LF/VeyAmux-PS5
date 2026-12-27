@@ -111,20 +111,22 @@ bool Film::convert(VkCommandBuffer cmd, uint32_t slot, uint32_t set, const AVFra
     Gpu::to(cmd, to, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL); return true;
 }
 
-Picture *Film::draw(VkCommandBuffer cmd, uint32_t slot, const Player::Moment &m, bool smooth, double refresh) {
+Picture *Film::draw(VkCommandBuffer cmd, uint32_t slot, const Player::Moment &m, bool smooth, double refresh, bool twice) {
     if (!device_ || !m.from || !prepare(m.from)) return nullptr;
     if (timer_ && timed_[slot]) { uint64_t t[2] = {}; timed_[slot] = 0; if (vkGetQueryPoolResults(device_->logicalDevice, timer_, slot * 2, 2, sizeof(t), t, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS && t[1] > t[0]) { const float ms = float(double(t[1] - t[0]) * double(device_->properties.limits.timestampPeriod) / 1e6); ms_ = ms_ <= 0 ? ms : ms_ * .9f + ms * .1f; } }
     // (a picture is on the screen for several refreshes: what is here already is used again)
     const bool fits = m.to && m.to->format == m.from->format && m.to->width == m.from->width && m.to->height == m.from->height; Picture &from = real_[m.number % 3];
     if (number_[m.number % 3] != m.number) { if (!convert(cmd, slot, 0, m.from, from)) return nullptr; number_[m.number % 3] = m.number; }
-    const double every = 1 / std::max(refresh, 24.); generating_ = smooth && fits && m.step > every * 1.4; if (!generating_ || m.part < every / m.step * .2) return &from;
+    const double every = 1 / std::max(refresh, 24.); generating_ = smooth && fits && m.step > every * 1.4; double part = m.part;
+    if (twice && generating_) { part = .5; if (m.part < .5 - every / m.step * .1) return &from; }                            // one picture between two, each for as long as the other
+    if (!generating_ || part < every / m.step * .2) return &from;
     if (!tried_) { tried_ = true; std::string error; if (!between_.open(device_, shaders_ + "fg-", from.width, from.height, slots_, error)) logLine("film: %s", error.c_str()); }
     if (!between_.ready()) { generating_ = false; return &from; }
     Picture &to = real_[(m.number + 1) % 3]; const bool fresh = number_[(m.number + 1) % 3] != m.number + 1;
     if (fresh) { if (!convert(cmd, slot, 1, m.to, to)) return &from; number_[(m.number + 1) % 3] = m.number + 1; }
-    const int64_t pair = m.number + (count_ << 32); const bool work = pair != pair_; if (!work && ms_ > 1000 * every * .8 && (++turn_ & 1)) return &made_;     // too much for every refresh: every other one then
+    const int64_t pair = m.number + (count_ << 32); const bool work = pair != pair_; if (!work && (twice || (ms_ > 1000 * every * .8 && (++turn_ & 1)))) return &made_;     // too much for every refresh: every other one then
     const bool time = timer_ && work; if (time) { vkCmdResetQueryPool(cmd, timer_, slot * 2, 2); vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, timer_, slot * 2); }
-    Gpu::to(cmd, made_, VK_IMAGE_LAYOUT_GENERAL, true); between_.record(cmd, slot, pair, from.view, to.view, float(m.part), made_.view); pair_ = pair;
+    Gpu::to(cmd, made_, VK_IMAGE_LAYOUT_GENERAL, true); between_.record(cmd, slot, pair, from.view, to.view, float(part), made_.view); pair_ = pair;
     if (time) { vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, timer_, slot * 2 + 1); timed_[slot] = 1; }
     Gpu::to(cmd, made_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL); return &made_;
 }

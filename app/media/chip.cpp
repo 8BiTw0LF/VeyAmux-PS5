@@ -81,7 +81,7 @@ bool vp9Shown(const uint8_t *f, size_t size) {
 namespace { std::atomic<bool> gone{ false }; int64_t now() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() + 1; } }
 bool ChipDecoder::given() { return gone; }
 
-struct ChipDecoder::Slots { std::atomic<bool> held[kSlots] = {}; uint8_t *at[kSlots] = {}; size_t bytes = 0; int next = 0; };
+struct ChipDecoder::Slots { std::atomic<bool> held[kSlots] = {}; bool marked[kSlots] = {}; uint8_t *at[kSlots] = {}; size_t bytes = 0; int next = 0; };
 
 #if defined(PS5_HOST_REFERENCE) && !defined(VEY_CHIP)
 
@@ -164,6 +164,8 @@ bool ChipDecoder::open(const AVCodecParameters *p, ChipRoom &room, std::string &
 }
 
 void ChipDecoder::close() {
+    if (hidden_) logLine("film: %d pictures that are never shown were left out", hidden_);
+    hidden_ = 0;
     for (AVFrame *f : ready_) av_frame_free(&f);
     ready_.clear(); times_.clear(); av_bsf_free(&filter_); avcodec_parameters_free(&p_); av_packet_free(&in_); av_packet_free(&out_); filterName_ = nullptr;
     if (left_) { (void)c_.release(); return; }         // (a thread is still in there: its memory is left alone)
@@ -184,10 +186,31 @@ bool ChipDecoder::again() {
     return filter();
 }
 
+// VP9 has pictures that are never shown and only others are made from. The chip works on four at a time, and such a one takes its turn like the rest: it
+// is said to be there, but its memory still holds what was shown long ago (known from PStube, GPL-3.0). So some marks are put there first, and when all
+// of them are there afterwards, there is no picture. (The marks go past the processor's cache: the chip reads and writes the memory itself.)
+namespace {
+constexpr int kMarks = 64; constexpr uint64_t kMark = 0x9a3cc5718e27d46bull;
+size_t markAt(int k, size_t size) { return (size / kMarks * size_t(k) + size_t(k) * 1216 % (size / kMarks)) & ~size_t(63); }
+void past(const void *line) { __builtin_ia32_clflush(line); }
+}
+void ChipDecoder::mark(int i) {
+    const size_t size = size_t(c_->config.width) * size_t(c_->config.height) * 3 / 2; slots_->marked[i] = true;
+    for (int k = 0; k < kMarks; ++k) { uint64_t v[8]; for (uint64_t &x : v) x = kMark + uint64_t(k); uint8_t *at = slots_->at[i] + markAt(k, size); std::memcpy(at, v, sizeof(v)); past(at); }
+    __builtin_ia32_mfence();
+}
+bool ChipDecoder::written(int i) const {
+    if (!slots_->marked[i]) return true;
+    const size_t size = size_t(c_->config.width) * size_t(c_->config.height) * 3 / 2; for (int k = 0; k < kMarks; ++k) past(slots_->at[i] + markAt(k, size));
+    __builtin_ia32_mfence(); for (int k = 0; k < kMarks; ++k) { uint64_t v[8]; std::memcpy(v, slots_->at[i] + markAt(k, size), sizeof(v)); for (const uint64_t x : v) if (x != kMark + uint64_t(k)) return true; }
+    return false;
+}
+
 // a picture came out: it goes in a frame of FFmpeg's that lets go of the slot by itself. They come in the order they are shown, without their times
 int ChipDecoder::take(const void *output) {
     const DecoderOutput &o = *static_cast<const DecoderOutput *>(output); if (!o.valid || !o.pictures) return 0;
-    bad_ = 0; int64_t t = AV_NOPTS_VALUE; if (!times_.empty()) { t = *times_.begin(); times_.erase(times_.begin()); }
+    bad_ = 0; if (vp9_) { int k = 0; while (k < kSlots && slots_->at[k] != o.buffer) ++k; if (times_.empty() || (k < kSlots && !written(k))) { ++hidden_; return 0; } }
+    int64_t t = AV_NOPTS_VALUE; if (!times_.empty()) { t = *times_.begin(); times_.erase(times_.begin()); }
     int i = 0; while (i < kSlots && slots_->at[i] != o.buffer) ++i;
     const uint32_t pitch = std::max(o.pitchBytes, o.pitch * (deep_ ? 2u : 1u)); if (i == kSlots || int(o.width) < p_->width || int(o.height) < p_->height || !pitch || size_t(pitch) * o.height * 3 / 2 > slots_->bytes) { logLine("film: the chip gave a picture of %u x %u, %u bytes a row", o.width, o.height, pitch); return AVERROR_EXTERNAL; }
     struct Hold { std::shared_ptr<Slots> s; int i; }; slots_->held[i] = true; AVFrame *f = av_frame_alloc(); f->buf[0] = av_buffer_create(slots_->at[i], slots_->bytes, [](void *h, uint8_t *) { auto *x = static_cast<Hold *>(h); x->s->held[x->i] = false; delete x; }, new Hold{ slots_, i }, AV_BUFFER_FLAG_READONLY);
@@ -210,6 +233,7 @@ int ChipDecoder::one(const uint8_t *au, size_t size, int64_t pts, bool shown, bo
     if (size > kInput) return AVERROR(ENOMEM);
     uint8_t *in = static_cast<uint8_t *>(c_->input.at) + size_t(inputs_++ % kInputs) * kInput; std::memcpy(in, au, size);
     const int i = slot(); if (i < 0) return AVERROR(ENOMEM);
+    if (vp9_) mark(i);
     if (live_ && failed_) { failed_ = false; if (const int e = call([&] { return sceVideodec2Reset(c_->decoder); }); e || left_) return AVERROR_EXTERNAL; }      // (this is the key picture it waited for)
     DecoderInput di{ sizeof(di), in, size, uint64_t(pts), ~uint64_t(0), 0 }; DecoderFrame df{ sizeof(df), slots_->at[i], slots_->bytes, 0, 0 }; DecoderOutput o{}; o.size = sizeof(o);
     int e = call([&] { return sceVideodec2Decode(c_->decoder, &di, &df, &o); }); if (left_) return AVERROR_EXTERNAL;
@@ -226,7 +250,6 @@ int ChipDecoder::one(const uint8_t *au, size_t size, int64_t pts, bool shown, bo
     if (key) badKeys_ = 0;
     if (shown) times_.insert(pts);
     while (times_.size() > 40) times_.erase(times_.begin());
-    if (!shown && o.valid) return 0;
     return take(&o);
 }
 
@@ -247,9 +270,13 @@ int ChipDecoder::slot() {
     return -1;
 }
 bool ChipDecoder::drain() {
-    const int i = slot(); if (i < 0 || left_ || !c_ || !c_->decoder) return false;
-    DecoderFrame df{ sizeof(df), slots_->at[i], slots_->bytes, 0, 0 }; DecoderOutput o{}; o.size = sizeof(o);
-    return !call([&] { return sceVideodec2Flush(c_->decoder, &df, &o); }) && !left_ && o.valid && o.pictures && take(&o) == 0 && !ready_.empty();
+    for (int tries = 0; tries < 16 && ready_.empty(); ++tries) {
+        const int i = slot(); if (i < 0 || left_ || !c_ || !c_->decoder) return false;
+        if (vp9_) mark(i);
+        DecoderFrame df{ sizeof(df), slots_->at[i], slots_->bytes, 0, 0 }; DecoderOutput o{}; o.size = sizeof(o);
+        if (call([&] { return sceVideodec2Flush(c_->decoder, &df, &o); }) || left_ || !o.valid || !o.pictures || take(&o) != 0) return false;
+    }
+    return !ready_.empty();
 }
 int ChipDecoder::receive(AVFrame *out) {
     if (ready_.empty() && !(ended_ && drain())) return ended_ ? AVERROR_EOF : AVERROR(EAGAIN);

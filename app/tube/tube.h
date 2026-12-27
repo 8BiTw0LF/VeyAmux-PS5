@@ -40,6 +40,7 @@ bool pick(const Answer &a, int height, bool sabr, Format &picture, Format &sound
 std::vector<TubeSkip> skips(const std::string &json, const std::string &id);
 std::string titleFrom(const std::string &json, const std::string &id);                               // DeArrow's title ("": none)
 bool television(const std::string &script, std::string &id, std::string &secret);                     // who YouTube's own TV app says it is
+std::vector<std::string> scripts(const std::string &page);                                           // where a page's or a script's further scripts lie: "/s/..."
 }  // namespace tube
 
 class YouTube {
@@ -79,13 +80,13 @@ private:
     void show(Level l, bool deeper); void list(Level l, int number); void done(TubePage p, int number, const Text *message);
     std::string ask(int voice, const std::string &endpoint, const std::string &fields, int &status, bool mine, int seconds = 20, const std::string &visitor = "", net::Line *line = nullptr);
     std::string token();                               // a fresh access key ("": not signed in)
-    void clean(TubePage &p); void code(int number); bool television(); void about(net::Line &line, bool mine);
+    void clean(TubePage &p); void code(int number); bool television(); std::string agent(); void about(net::Line &line, bool mine);
     void look(TubeItem item, double from, int film); void extras(TubeItem item, int film); void picture();
     static const Voice kVoices[5];
 
     Wish wish_; std::atomic<int> language_{ 0 }; Wish wishes(); std::string folder_; std::mutex m_; std::condition_variable cv_; std::thread threads_[4]; std::deque<std::function<void()>> jobs_[4]; std::atomic<bool> quit_{ false };       // 0 lists, 1 pictures, 2 the video, 3 what is told to YouTube
     std::atomic<int> changes_{ 1 }, number_{ 0 }, sign_{ 0 }, film_{ 0 }; std::vector<Level> levels_; View view_; std::deque<TubeItem> queue_; std::string pageMore_;
-    std::string clientId_, clientSecret_, refresh_, access_, device_; double accessUntil_ = 0; std::mutex keyM_;
+    std::string clientId_, clientSecret_, refresh_, access_, device_, agent_; double accessUntil_ = 0; std::mutex keyM_;
     struct Known { std::string version, visitor, script; int stamp = 0; double until = 0; } known_[2]; int lastVoice_ = 0;     // [1]: signed in
     std::deque<TubeItem> wanted_; std::map<std::string, std::string> files_, titles_; std::set<std::string> asked_;
     State state_ = State::None; Reel reel_; const Text *why_ = nullptr; std::string whyMore_; TubeItem now_, next_; bool hasNext_ = false; std::vector<TubeSkip> skips_; std::vector<std::pair<std::string, std::string>> words_;

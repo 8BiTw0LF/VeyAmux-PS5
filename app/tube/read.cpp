@@ -169,18 +169,50 @@ std::string titleFrom(const std::string &json, const std::string &id) {
     return {};
 }
 
-bool television(const std::string &s, std::string &id, std::string &secret) {
-    static const std::string end = ".apps.googleusercontent.com";
-    for (size_t e = s.find(end); e != std::string::npos; e = s.find(end, e + 1)) {      // clientId:"….apps.googleusercontent.com",xx:"secret"
-        const size_t q = s.rfind('"', e), after = e + end.size(); if (q == std::string::npos || e - q > 400 || q < 9 || after >= s.size() || s[after] != '"') continue;
-        const std::string before = s.substr(q - 9, 9); if (before.find("clientId:") == std::string::npos) continue;
-        size_t p = after + 1; while (p < s.size() && s[p] == ' ') ++p; if (p >= s.size() || s[p++] != ',') continue;
-        while (p < s.size() && (std::isalnum(uint8_t(s[p])) || s[p] == '_' || s[p] == '$' || s[p] == ' ')) ++p;
-        if (p + 1 >= s.size() || s[p] != ':') continue;
-        ++p; while (p < s.size() && s[p] == ' ') ++p; if (p >= s.size() || s[p] != '"') continue; const size_t f = s.find('"', p + 1); if (f == std::string::npos || f - p > 400 || f == p + 1) continue;
-        id = s.substr(q + 1, after - q - 1); secret = s.substr(p + 1, f - p - 1); return true;
+// (what follows is read out of scripts as text, never run; after PStube's tv_oauth.cpp, GPL-3.0)
+namespace {
+bool letter(char c) { return std::isalnum(uint8_t(c)) || c == '_' || c == '$'; }
+void blanks(const std::string &s, size_t &p) { while (p < s.size() && std::isspace(uint8_t(s[p]))) ++p; }
+bool quoted(const std::string &s, size_t &p, std::string &out) {         // "..." or '...', with what stands for a letter put right
+    out.clear(); if (p >= s.size() || (s[p] != '"' && s[p] != '\'')) return false;
+    for (const char end = s[p++]; p < s.size() && out.size() < 8192;) {
+        char c = s[p++]; if (c == end) return true;
+        if (c == '\\') { if (p >= s.size()) return false; c = s[p++]; if (c == 'u' || c == 'x') { const size_t n = c == 'u' ? 4 : 2; if (p + n > s.size()) return false; const long v = std::strtol(s.substr(p, n).c_str(), nullptr, 16); p += n; if (v < 32 || v > 126) return false; c = char(v); } }
+        if (uint8_t(c) < 32) return false;
+        out += c;
     }
     return false;
+}
+bool plain(const std::string &s, const char *also) { return !s.empty() && s.size() <= 512 && std::all_of(s.begin(), s.end(), [&](char c) { return std::isalnum(uint8_t(c)) || std::strchr(also, c); }); }
+bool pair(const std::string &s, const char *name, bool any, std::string &id, std::string &secret) {             // name: "....apps.googleusercontent.com", next: "..."
+    static const std::string end = ".apps.googleusercontent.com";
+    for (size_t at = 0, n = std::strlen(name); (at = s.find(name, at)) != std::string::npos; at += n) {
+        size_t p = at + n; if (at && letter(s[at - 1])) continue;
+        if (p < s.size() && (s[p] == '"' || s[p] == '\'')) ++p;
+        blanks(s, p); if (p >= s.size() || s[p++] != ':') continue;
+        std::string a, key, b; blanks(s, p); if (!quoted(s, p, a) || a.size() <= end.size() || a.compare(a.size() - end.size(), end.size(), end) != 0 || !plain(a, "-_.")) continue;
+        blanks(s, p); if (p >= s.size() || s[p++] != ',') continue;
+        blanks(s, p); if (p < s.size() && (s[p] == '"' || s[p] == '\'')) { if (!quoted(s, p, key)) continue; } else while (p < s.size() && letter(s[p])) key += s[p++];
+        blanks(s, p); if (key.empty() || (!any && key != "client_secret") || p >= s.size() || s[p++] != ':') continue;
+        blanks(s, p); if (!quoted(s, p, b) || !plain(b, "-_")) continue;
+        id = a; secret = b; return true;
+    }
+    return false;
+}
+}  // namespace
+bool television(const std::string &s, std::string &id, std::string &secret) { return pair(s, "clientId", true, id, secret) || pair(s, "client_id", false, id, secret); }
+std::vector<std::string> scripts(const std::string &page) {
+    std::vector<std::string> out; const auto add = [&](std::string u, bool first) {
+        for (size_t p; (p = u.find("&amp;")) != std::string::npos;) u.replace(p, 5, "&");
+        for (const char *front : { "https://www.youtube.com", "//www.youtube.com" }) if (u.compare(0, std::strlen(front), front) == 0) u.erase(0, std::strlen(front));
+        if (u.compare(0, 3, "/s/") != 0 || u.size() > 8192 || u.find_first_of("\r\n\t \\#") != std::string::npos || u.find("..") != std::string::npos) return;
+        if (u.find("/kabuki/") == std::string::npos && u.find("/tv/") == std::string::npos && u.find("ytlr") == std::string::npos && u.find("kabuki.") == std::string::npos && u.find("m=base") == std::string::npos && u.find("m=main") == std::string::npos) return;
+        if (out.size() < 8 && std::find(out.begin(), out.end(), u) == out.end()) out.insert(first ? out.begin() : out.end(), u);
+    };
+    for (size_t p = 0; (p = page.find("<script", p)) != std::string::npos;) { const size_t e = page.find('>', p); if (e == std::string::npos) break; const std::string tag = page.substr(p, e - p); p = e; if (size_t q = tag.find("src="); q != std::string::npos) { std::string u; q += 4; if (quoted(tag, q, u)) add(u, tag.find("base-js") != std::string::npos); } }
+    // others stand in the page's or a script's own text
+    for (const char *mark : { "/s/_/", "\\/s\\/_\\/", "/s/player", "\\u002fs\\u002f_" }) for (size_t p = 0; (p = page.find(mark, p)) != std::string::npos; ++p) { size_t q = page.find_last_of("\"'", p); std::string u; if (q != std::string::npos && p - q < 64 && quoted(page, q, u)) add(u, u.find("m=base") != std::string::npos || u.find("m=main") != std::string::npos); }
+    return out;
 }
 
 }  // namespace vey::tube

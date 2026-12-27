@@ -1,5 +1,5 @@
 // A film on the graphics chip: its pictures as they come from the player, and the ones VeyAmux's own frame generation puts between them, so that
-// a film of 24 pictures a second fills every refresh of the screen.
+// a film has twice as many of them.
 #pragma once
 #include "../between.h"
 #include "../gpu.h"
@@ -15,8 +15,8 @@ public:
     void begin();                                      // another film: nothing before belongs to it
     bool make(size_t bytes, int count, uint8_t **at) override;                       // memory for the console's decoder (from its own thread)
     ~Film() override = default;
-    // the picture for this refresh (null: none yet). smooth: with pictures in between
-    Picture *draw(VkCommandBuffer cmd, uint32_t slot, const Player::Moment &m, bool smooth, double refresh);
+    // the picture for this refresh (null: none yet). smooth: with pictures in between; twice: never more than one between two (films: more looks unreal)
+    Picture *draw(VkCommandBuffer cmd, uint32_t slot, const Player::Moment &m, bool smooth, double refresh, bool twice = false);
     float cost() const { return ms_; }                 // the graphics chip's time for a new pair of pictures, in ms
     float aspect() const { return height_ ? float(width_) / float(height_) : 16.f / 9; }
     bool generating() const { return generating_; }

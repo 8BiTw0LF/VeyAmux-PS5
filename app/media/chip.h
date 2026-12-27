@@ -49,13 +49,14 @@ private:
     static constexpr size_t kInput = size_t(8) << 20;
     int one(const uint8_t *au, size_t size, int64_t pts, bool shown, bool marked);
     int take(const void *output);
+    void mark(int i); bool written(int i) const;       // VP9: whether the chip put a picture in a slot, or only says so
     int slot();                                        // the one used longest ago that nobody holds
     bool drain();                                      // one more of what is still in there, after the end
     bool filter();
     template <class F> int call(F f);
     std::unique_ptr<Console> c_; std::shared_ptr<Slots> slots_; std::vector<AVFrame *> ready_; std::multiset<int64_t> times_;
     AVCodecParameters *p_ = nullptr; AVBSFContext *filter_ = nullptr; const char *filterName_ = nullptr; AVPacket *in_ = nullptr, *out_ = nullptr; std::vector<uint8_t> clean_, first_, sets_;
-    int waited_ = 0, inputs_ = 0, given_ = 0, bad_ = 0, badKeys_ = 0; bool hevc_ = false, vp9_ = false, deep_ = false, lead_ = true, start_ = true, needKey_ = false, ended_ = false, told_ = false, live_ = false, failed_ = false;
+    int waited_ = 0, inputs_ = 0, given_ = 0, hidden_ = 0, bad_ = 0, badKeys_ = 0; bool hevc_ = false, vp9_ = false, deep_ = false, lead_ = true, start_ = true, needKey_ = false, ended_ = false, told_ = false, live_ = false, failed_ = false;
     std::atomic<int64_t> since_{ 0 }; std::atomic<bool> left_{ false };
 };
 

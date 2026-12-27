@@ -18,6 +18,7 @@ game('PPSA00006', {'param.json': param(localizedParameters={'defaultLanguage': '
 game('PPSA00008', {'param.json': param(applicationCategoryType=65536, titleName='Films', attribute3=524352)}); game('CUSA00009', {'param.sfo': sfo([(b'CATEGORY', b'gde'), (b'TITLE', b'Old films')])}); game('CUSA00010', {'param.sfo': sfo([(b'CATEGORY', b'gd'), (b'TITLE', b'Old game')])})
 os.makedirs(f'{root}/user/home/1a2b3c4d/savedata_prospero/PPSA00001'); open(f'{root}/user/home/1a2b3c4d/savedata_prospero/PPSA00001/sdimg', 'w').close(); os.utime(f'{root}/user/home/1a2b3c4d/savedata_prospero/PPSA00001/sdimg', (5000, 5000)); os.makedirs(f'{root}/user/home/1a2b3c4d/savedata/CUSA00002'); open(f'{root}/user/home/1a2b3c4d/savedata/CUSA00002/a', 'w').close(); os.utime(f'{root}/user/home/1a2b3c4d/savedata/CUSA00002/a', (7000, 7000))
 game('PPSA99271', {}); game('NPXS00007', {}); game('not-a-game', {})
+os.makedirs(f'{root}/data/homebrew/PPSA99271/sce_sys'); [open(f'{root}/data/homebrew/PPSA99271/sce_sys/{n}', 'wb').write(d) for n, d in (('icon0.png', b'same'), ('pic0.dds', b'new'), ('pic1.dds', b'newer'))]; [open(f'{root}/user/appmeta/PPSA99271/{n}', 'wb').write(d) for n, d in (('icon0.png', b'same'), ('pic0.dds', b'old'))]; os.utime(f'{root}/user/appmeta/PPSA99271/icon0.png', (9, 9))
 open(work+'/secret', 'w').write('secret')
 p = subprocess.Popen([work+'/veyamuxd', root], stdout=open(work+'/log', 'w'), stderr=subprocess.STDOUT); atexit.register(p.kill); time.sleep(.6)
 if p.poll() is not None: sys.exit("port 9271 is in use: another helper runs")
@@ -29,6 +30,7 @@ def ask(line):
     return b
 def check(ok, what):
     global bad; print('ok  ' if ok else 'FAIL', what); bad += not ok
+own = f'{root}/user/appmeta/PPSA99271'; check(open(own+'/pic0.dds').read() == 'new' and open(own+'/pic1.dds').read() == 'newer' and os.stat(own+'/icon0.png').st_mtime == 9 and sorted(os.listdir(own)) == ['icon0.png', 'pic0.dds', 'pic1.dds'], "VeyAmux's own new pictures reach the home screen, and only what is new is written")
 rows = [r.split('\t') for r in ask(b'LIST\n').decode().split('\n')[1:-1]]; names = {r[0]: r[1] for r in rows}
 check({r[0]: r[4] for r in rows if r[4] != '0'} == {'PPSA00001': '5000', 'CUSA00002': '7000'}, 'when a game was played last, from its saves')
 check({r[0]: r[5] for r in rows if r[5] != '-1'} == {'PPSA00008': '524352'}, 'what a game says about 120 Hz')

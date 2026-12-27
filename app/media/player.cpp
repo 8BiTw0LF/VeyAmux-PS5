@@ -269,7 +269,7 @@ bool Player::moment(double dt, Moment &out) {
     }
     if (!paused_ && s == State::Playing) {
         double t = clock_ + dt * speed_; const double heard = heardTime_ - 2 * 256. / kRate;
-        if (!silent_ && heard_.size() > heardAt_ && heardOn_) { const double off = heard - t; t += std::fabs(off) > .2 ? off : off * .03; }
+        if (!silent_ && heard_.size() > heardAt_ && heardOn_) { const double off = heard - t; t += std::fabs(off) > .2 ? off : std::fabs(off) > .015 ? off * .03 : off * .002; }
         const double last = shown_.empty() ? t : shown_.back().at;
         if (shown_.size() < 2 && !videoEnd_ && t > last + .1) { t = last; rolling_ = false; waiting_ = true; }     // the network is too slow: wait for more
         clock_ = t;

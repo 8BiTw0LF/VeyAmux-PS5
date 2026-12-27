@@ -1,9 +1,12 @@
 // The console's video decoder, made up for the PC: FFmpeg behind the same calls, as strict as the real one is known to be. It refuses wrong sizes,
 // a level too low for the picture, a start without a key picture and its parameter sets, Dolby Vision's extra parts, and a parameter set given twice.
+// VP9, four at a time: a picture comes three calls after it was asked for, and one that is never shown takes its turn too: said to be there, but its
+// memory is as it was before.
 // VEYAMUX_CHIP_FAIL=n: the n'th picture and all after it are refused; VEYAMUX_CHIP_HANG=n: that one never comes back.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <mutex>
 #include <sys/mman.h>
@@ -19,7 +22,7 @@ namespace vey {
 }
 using namespace vey;
 namespace {
-struct Fake { AVCodecContext *c = nullptr; DecoderConfig config{}; bool started = false, ending = false; int given = 0; AVFrame *kept = nullptr; };
+struct Fake { AVCodecContext *c = nullptr; DecoderConfig config{}; bool started = false, ending = false; int given = 0; AVFrame *kept = nullptr; std::deque<bool> turns; std::deque<AVFrame *> made; void forget() { turns.clear(); for (AVFrame *x : made) av_frame_free(&x); made.clear(); av_frame_free(&kept); } };
 int alive = 0; std::mutex m; std::map<int64_t, size_t> direct; int64_t nextStart = 0x100000;
 int numberOf(const char *name) { const char *v = std::getenv(name); return v ? std::atoi(v) : -1; }
 struct Tell { ~Tell() { if (alive || !direct.empty()) { std::printf("FAIL the chip's things are left behind: %d decoders and queues, %zu pieces of memory\n", alive, direct.size()); std::fflush(stdout); if (!std::getenv("VEYAMUX_CHIP_HANG")) _exit(3); } } } tell;
@@ -33,6 +36,11 @@ bool out(Fake &f, DecoderFrame *to, DecoderOutput *o) {
         o->valid = 1; o->pictures = 1; o->codec = f.config.codec; o->width = w; o->height = h; o->pitch = pitch; o->pitchBytes = bytes; o->buffer = to->buffer; o->bytes = to->bytes;
     }
     av_frame_free(&p); return have;
+}
+bool turn(Fake &f, DecoderFrame *to, DecoderOutput *o) {
+    if (f.turns.empty()) return false;
+    const bool shown = f.turns.front(); f.turns.pop_front(); if (shown && !f.made.empty()) { f.kept = f.made.front(); f.made.pop_front(); return out(f, to, o); }
+    const uint32_t w = uint32_t(f.config.width), h = uint32_t(f.config.height); o->valid = 1; o->pictures = 1; o->codec = f.config.codec; o->width = w; o->height = h; o->pitch = o->pitchBytes = (w + 255) & ~255u; o->buffer = to->buffer; o->bytes = to->bytes; return true;
 }
 }  // namespace
 extern "C" {
@@ -57,8 +65,8 @@ int sceVideodec2CreateDecoder(const DecoderConfig *c, const DecoderMemory *b, vo
     auto *f = new Fake; f->config = *c; f->c = avcodec_alloc_context3(avcodec_find_decoder(c->codec == 1 ? AV_CODEC_ID_H264 : c->codec == 974921 ? AV_CODEC_ID_HEVC : AV_CODEC_ID_VP9)); f->c->thread_count = 1; if (c->depth == 1) f->c->flags |= AV_CODEC_FLAG_LOW_DELAY; if (avcodec_open2(f->c, nullptr, nullptr) < 0) return -1;
     *d = f; ++alive; return 0;
 }
-int sceVideodec2DeleteDecoder(void *d) { auto *f = static_cast<Fake *>(d); av_frame_free(&f->kept); avcodec_free_context(&f->c); delete f; --alive; return 0; }
-int sceVideodec2Reset(void *d) { auto *f = static_cast<Fake *>(d); av_frame_free(&f->kept); avcodec_flush_buffers(f->c); f->started = f->ending = false; return 0; }
+int sceVideodec2DeleteDecoder(void *d) { auto *f = static_cast<Fake *>(d); f->forget(); avcodec_free_context(&f->c); delete f; --alive; return 0; }
+int sceVideodec2Reset(void *d) { auto *f = static_cast<Fake *>(d); f->forget(); avcodec_flush_buffers(f->c); f->started = f->ending = false; return 0; }
 int sceVideodec2Decode(void *d, DecoderInput *in, DecoderFrame *to, DecoderOutput *o) {
     auto *f = static_cast<Fake *>(d); if (in->size != 48 || to->size != 32 || o->size != 56 || !in->bytes) return -1;
     ++f->given; if (const int n = numberOf("VEYAMUX_CHIP_HANG"); n >= 0 && f->given >= n) for (;;) pause();
@@ -73,7 +81,8 @@ int sceVideodec2Decode(void *d, DecoderInput *in, DecoderFrame *to, DecoderOutpu
     } else if ((a[in->bytes - 1] & 0xe0) == 0xc0) return int(0x811d0305);     // several pictures in one
     f->started = true; AVPacket *p = av_packet_alloc(); av_new_packet(p, int(in->bytes)); std::memcpy(p->data, a, in->bytes); const int e = avcodec_send_packet(f->c, p); av_packet_free(&p); to->accepted = 1; if (e < 0) return int(0x811d0302);
     if (f->config.depth == 1) { AVFrame *k = av_frame_alloc(); if (avcodec_receive_frame(f->c, k) >= 0) f->kept = k; else av_frame_free(&k); return 0; }
+    if (f->config.codec == 2382845) { AVFrame *k = av_frame_alloc(); const bool shown = avcodec_receive_frame(f->c, k) >= 0; f->turns.push_back(shown); if (shown) f->made.push_back(k); else av_frame_free(&k); if (f->turns.size() > 3) turn(*f, to, o); return 0; }
     out(*f, to, o); return 0;
 }
-int sceVideodec2Flush(void *d, DecoderFrame *to, DecoderOutput *o) { auto *f = static_cast<Fake *>(d); if (f->kept) { out(*f, to, o); return 0; } if (!f->ending) { avcodec_send_packet(f->c, nullptr); f->ending = true; } out(*f, to, o); return 0; }
+int sceVideodec2Flush(void *d, DecoderFrame *to, DecoderOutput *o) { auto *f = static_cast<Fake *>(d); if (f->kept) { out(*f, to, o); return 0; } if (!f->turns.empty()) { turn(*f, to, o); return 0; } if (!f->ending) { avcodec_send_packet(f->c, nullptr); f->ending = true; } out(*f, to, o); return 0; }
 }

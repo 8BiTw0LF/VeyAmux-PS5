@@ -8,7 +8,7 @@ def beep(first): t = np.arange(480000) / 48000; s = np.sin(t * 2 * np.pi * 880) 
 (d/'a.raw').write_bytes(beep(2)); (d/'b.raw').write_bytes(beep(3))
 for name, rate, video in (('h264.mkv', '24000/1001', 'libx264 -preset veryfast -bf 3 -g 100 -pix_fmt yuv420p'), ('hevc10.mkv', '30', 'libx265 -preset ultrafast -x265-params log-level=none:bframes=3:keyint=60 -pix_fmt yuv420p10le'), ('av1.mp4', '25', 'libsvtav1 -preset 12 -g 100 -pix_fmt yuv420p10le'),
                           ('h264.ts', '25', 'libx264 -preset veryfast -bf 3 -g 50 -pix_fmt yuv420p'), ('open.mkv', '24', 'libx265 -preset ultrafast -x265-params log-level=none:bframes=4:open-gop=1:keyint=48:repeat-headers=1 -pix_fmt yuv420p'),
-                          ('vp9.webm', '30', 'libvpx-vp9 -deadline realtime -cpu-used 8 -auto-alt-ref 1 -lag-in-frames 12 -b:v 600k -g 60 -pix_fmt yuv420p')):
+                          ('vp9.webm', '30', 'libvpx-vp9 -deadline good -cpu-used 5 -auto-alt-ref 1 -lag-in-frames 25 -b:v 600k -g 60 -pix_fmt yuv420p')):
     r = eval(rate); two = name == 'h264.mkv'
     cmd = ['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', f'{W}x{H}', '-r', rate, '-i', '-', '-f', 's16le', '-ar', '48000', '-ac', '2', '-i', d/'a.raw']
     if two: cmd += ['-f', 's16le', '-ar', '48000', '-ac', '2', '-i', d/'b.raw', '-i', d/'text.srt', '-map', '0', '-map', '1', '-map', '2', '-map', '3', '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=dan', '-metadata:s:s:0', 'language=dan', '-c:s', 'srt']
@@ -18,6 +18,9 @@ for name, rate, video in (('h264.mkv', '24000/1001', 'libx264 -preset veryfast -
         for i in range(12): f[:64, W * i // 12:W * (i + 1) // 12] = 220 if n >> i & 1 else 30
         p.stdin.write(f.tobytes())
     p.stdin.close(); assert p.wait() == 0, name
+    if name == 'vp9.webm':                             # twice, as YouTube does it: only then has it pictures that are never shown, which others are made from
+        (d/name).rename(d/'once.webm'); two = ['ffmpeg', '-v', 'error', '-y', '-i', d/'once.webm', '-c:v'] + video.split() + ['-passlogfile', d/'pass', '-pass']
+        subprocess.run(two + ['1', '-an', '-f', 'null', '-'], check=True); subprocess.run(two + ['2', '-c:a', 'copy', d/name], check=True); (d/'once.webm').unlink(); [x.unlink() for x in d.glob('pass*')]
 # surround: speaker number k (in FFmpeg's order) is the only one to be heard from second k to second k + .9
 for name, layout, count, codec in (('wide.mkv', '7.1', 8, 'flac'), ('six.mkv', '5.1', 6, 'ac3')):
     t = np.arange(480000) / 48000; s = np.stack([np.sin(t * 2 * np.pi * (50 if k == 3 else 600)) * .5 * ((t >= k + .05) & (t < k + .9)) for k in range(count)], 1); (d/'s.raw').write_bytes((s * 32767).astype('<i2').tobytes())

@@ -45,7 +45,9 @@ bool Live::software() {
     return avcodec_open2(video_, c, nullptr) >= 0;
 }
 bool Live::pictures(Codec codec, int width, int height, bool deep) {
+    if (decoding_ && codec == codec_) { std::lock_guard l(m_); logLine("live: now %d x %d", width, height); width_ = width; height_ = height; resized_ = true; return true; }
     if (state_ != State::Opening || decoder_.joinable()) return false;
+    resized_ = false;
     codec_ = codec; width_ = width; height_ = height; deep_ = deep; std::shared_ptr<ChipDecoder> chip;
     if (room && codec != Codec::Av1) {
         AVCodecParameters *p = avcodec_parameters_alloc(); p->codec_type = AVMEDIA_TYPE_VIDEO; p->codec_id = idOf(codec); p->width = width; p->height = height; p->format = deep ? AV_PIX_FMT_YUV420P10LE : AV_PIX_FMT_YUV420P;
@@ -70,6 +72,7 @@ void Live::decode(std::shared_ptr<ChipDecoder> chip) {
     AVPacket *p = av_packet_alloc(); AVFrame *f = av_frame_alloc(); int64_t count = 0;
     while (!stop_) {
         Piece piece; { std::unique_lock l(m_); cv_.wait(l, [&] { return stop_ || !pieces_.empty(); }); if (stop_) break; piece = std::move(pieces_.front()); pieces_.pop_front(); }
+        if (chip && resized_.exchange(false)) { { std::lock_guard l(m_); chip_.reset(); } chip.reset(); logLine("live: FFmpeg goes on: the chip was opened for another size"); if (!software()) { end(&tr::liveNoDecoder); break; } }
         const auto began = Clock::now(); av_packet_unref(p); p->data = piece.data.data(); p->size = int(piece.data.size() - AV_INPUT_BUFFER_PADDING_SIZE); p->pts = p->dts = count++; if (piece.key) p->flags |= AV_PKT_FLAG_KEY;
         const int e = chip ? chip->send(p) : avcodec_send_packet(video_, p); if (chip && chip->left()) return;
         if (chip && e < 0) { logLine("live: FFmpeg goes on: the chip cannot decode this"); { std::lock_guard l(m_); chip_.reset(); } chip.reset(); if (!software()) { end(&tr::liveNoDecoder); break; } wantKey_ = true; continue; }
@@ -95,7 +98,7 @@ bool Live::moment(double refresh, bool smooth, Player::Moment &out) {
         const Shown s = ready_.front(); ready_.pop_front(); const double apart = ms(s.at - now_.at) / 1000;
         av_frame_free(&before_.frame); before_ = now_; now_ = s; now_.number = ++number_;
         // the time between them, as it has been lately; a still picture (nothing came for long) has no way to it
-        if (apart > .1 || !before_.frame) part_ = 1; else { step_ += .2 * (std::max(apart, .004) - step_); part_ = 0; }
+        if (apart > .1 || !before_.frame || before_.frame->width != now_.frame->width || before_.frame->height != now_.frame->height) part_ = 1; else { step_ += .2 * (std::max(apart, .004) - step_); part_ = 0; }
         // (they all come just too late for a refresh: the way to one is left out, and from then on they are shown a refresh earlier)
         waited_ = ms(Clock::now() - s.there) / 1000 > every * 1.02 ? waited_ + 1 : 0; const bool sooner = waited_ > 8; if (sooner) waited_ = 0;
         if (direct || more || sooner) part_ = 1;

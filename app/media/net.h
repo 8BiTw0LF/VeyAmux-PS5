@@ -17,8 +17,8 @@ void start(const std::string &certificates);           // once, before anything 
 
 // Kept open between requests to the same server, or with the cookies that belong together. One thread at a time.
 class Line { public: Line() = default; ~Line(); Line(const Line &) = delete; Line &operator=(const Line &) = delete; void *curl = nullptr; bool cookies = false; };
-struct Request { std::string url; std::vector<std::string> headers; std::string body; bool post = false; int seconds = 20; const std::atomic<bool> *stop = nullptr; Line *line = nullptr;
-                 std::string certificate, key, only; };           // for a PC at home: who asks (PEM), and the one key it may answer with ("sha256//..."), instead of the known certificates
+struct Request { std::string url; std::vector<std::string> headers; std::string body; bool post = false, gone = false; int seconds = 20; const std::atomic<bool> *stop = nullptr; Line *line = nullptr;
+                 std::string certificate, key, only; };           // gone: DELETE. For a PC at home: who asks (PEM), and the one key it may answer with ("sha256//..."), instead of the known certificates
 struct Reply { int status = 0; std::string body, error; bool ok() const { return status == 200 || status == 201 || status == 204; } };   // status 0: no answer
 Reply fetch(const Request &r);
 std::string escape(const std::string &text);
