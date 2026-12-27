@@ -4,7 +4,7 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
 
 ## Trin
 1. **Programmet starter på konsollen** (Pro og almindelig): billede i 4K, 60/120 Hz, controller, musik, temaer. *Klar til test.*
-2. **Demoen:** Abyssal Garden fra Linux-udgaven (`app/abyssal`, brugerens ønske 27. december 2026), 1080p forstørret til 4K, med MihawkGen ved 30, 40 og 60 fps.
+2. **Demoen:** Abyssal Garden fra Linux-udgaven (`app/abyssal`, brugerens ønske 27. december 2026), 1080p forstørret til 4K, med VeyAmux' egen metode ved 30, 40 og 60 fps.
    Scenens egen kode kører på et lille WebGPU-lag over titlens Vulkan (`webgpu_vk.cpp`); shaderne er lavet på forhånd (`tools/abyssal.sh`). På pc er
    billedet pixel for pixel Linux-udgavens (`tests/abyssal.sh`). Verdenen bygges én gang, ca. 15-20 s. Farten på konsollen er ukendt. Mål tiden pr. billede på begge modeller (tallet står øverst til højre). *Klar til test.*
 3. **Spil:** hjælperen finder spillene, og det valgte starter. *Klar til test; stierne til navne og billeder er ikke bekræftet på en konsol.*

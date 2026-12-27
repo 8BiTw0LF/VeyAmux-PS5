@@ -15,7 +15,7 @@ It is the console's side of [VeyAmux for Linux](https://github.com/8BiTw0LF/VeyA
 - **Retro games:** 48 libretro cores for 46 systems, from the NES to the Nintendo 64, Dreamcast and PSP, with save states, going on where you left a game,
   the picture of an old TV, four controllers, and 60 → 120 fps with frame generation. Two games need no files at all: Mr. Boom and
   2048. **[Add your own games, BIOS files and cores](docs/CORES.md).** No games or BIOS files are included.
-- **Try frame generation:** [Abyssal Garden](https://github.com/Noniv/abyssal-garden), a world under water, at 30, 40 or 60 fps, with [MihawkGen](https://github.com/mihawk-99/PS5_MihawkGen)
+- **Try frame generation:** [Abyssal Garden](https://github.com/Noniv/abyssal-garden), a world under water, at 30, 40 or 60 fps, with VeyAmux' own method from the Linux version
   making the frames in between, up to 120 fps. Compare side by side, or in slow motion, and see what a frame costs.
 - **Four themes** with moving backgrounds, each with its own style of the music, and **eight languages**.
 
@@ -70,13 +70,13 @@ tests/cores.sh                                           # the PS5's cores, run 
 | `helper/` | `veyamuxd`, the payload that lists and starts games, and what the two say to each other |
 | `ci/`, `.github/` | the automatic build: every push to `main` is a test version, a tag `VeyAmux-PS5-V.*` is a release |
 | `installer/` | `VeyAmux-Installer.elf`, the payload that installs and updates VeyAmux |
-| `framegen/` | MihawkGen |
+| `framegen/` | VeyAmux' own frame generation |
 | `shaders/glsl/veyamux/` | the backgrounds (from VeyAmux for Linux), the interface, the demo's street |
 | `base/`, `external/`, `ps5/` | the foundation: Mihawk's PS5 Vulkan Template, on Sascha Willems' Vulkan examples |
 
 ## Licence and thanks
 VeyAmux is **GPL-3.0-or-later** (`LICENSE`); the foundation is MIT (`LICENSE-foundation.md`). The tune "Nexus 3" is by 8BiTw0LF.
-Built on the work of **Mihawk** (PS5 Vulkan Template, PS5_Vulkan, PS5_Mesa, MihawkGen, and the core loader from PS5_RetroArch), the **libretro** project and every core's authors, **Sascha Willems** (Vulkan examples), the
+Built on the work of **Mihawk** (PS5 Vulkan Template, PS5_Vulkan, PS5_Mesa, and the core loader from PS5_RetroArch), the **libretro** project and every core's authors, **Sascha Willems** (Vulkan examples), the
 **Mesa** developers (RADV), **John Törnblom** and ps5-payload-dev (the payload SDK) **Rich Geldreich** (miniz, MIT), **itsPLK** (Payload Manager's DNS lookup, GPL-3.0), **erickdavestech** and **porhe911** (ps5-dualsense-overlay and Common FPS for PS5: the way into the console's interface, GPL-3.0), **Daniel Stenberg** (curl), **Mbed TLS**, Mozilla's certificate list (MPL-2.0) and **Sean Barrett** (stb). Fonts: Inter,
 Cinzel, Press Start 2P (OFL 1.1), DejaVu Sans Mono. Every asset and its licence: `ps5/ASSETS.md`.
 

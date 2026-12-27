@@ -757,7 +757,7 @@ void App::drawSettings() {
         if (i == 3) { for (int k = 0; k < 10; ++k) ui.fill(vx - 124 + float(k) * 26, ry + 25, 20, 26, k < set.volume ? mix(c.g0, c.g1, float(k) / 9) : c.text.alpha(.13f), 5 * c.round); }
         else if (i < 7) { ui.fit(rows[i].value, vx, ry + 22, 260, { c.strong, 25, on ? c.heading : c.label }, Align::Center); if (on && i < 6) { ui.text("‹", vx - 168, ry + 18, { Bold, 32, c.accent2 }); ui.text("›", vx + 156, ry + 18, { Bold, 32, c.accent2 }); } }
     }
-    ui.text("VeyAmux " VEYAMUX_VERSION " · GPL-3.0 · Nexus 3: 8BiTw0LF · MihawkGen, PS5 Vulkan: Mihawk · Mesa RADV", W / 2, y + h + 30, { c.body, 18, c.label, c.bg.alpha(.8f), 2 }, Align::Center);
+    ui.text("VeyAmux " VEYAMUX_VERSION " · GPL-3.0 · Nexus 3: 8BiTw0LF · PS5 Vulkan: Mihawk · Mesa RADV", W / 2, y + h + 30, { c.body, 18, c.label, c.bg.alpha(.8f), 2 }, Align::Center);
     hints({ { "×", t(tr::choose) }, { "○", t(tr::back) } }, H - 78);
 }
 

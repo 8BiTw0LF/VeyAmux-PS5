@@ -69,7 +69,7 @@
 #include "../../app/music.h"
 #include "../../app/pacing.h"
 #include "../../app/cut.h"
-#include "../../framegen/include/framegen.h"
+#include "../../app/between.h"
 
 // The UI module's glue and, through it, the kit's headers (ps5/ui/, when the
 // title has it)

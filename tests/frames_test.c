@@ -44,7 +44,7 @@ int main(void) {
         }
     }
     check(all, "the commands are the planned passes, in order, each after what it reads is finished; no two images share memory");
-    check(frames_build(3840, 2176, base, game, 1, block + FRAMES_MADE, &f) == FRAMES_SIZE && frames_build(800, 600, base, game, 1, block + FRAMES_MADE, &f) == FRAMES_SIZE && frames_build(3840, 2160, base + 0x8000, game, 1, block + FRAMES_MADE, &f) == FRAMES_PLACE && frames_build(3840, 2160, 0x300000000ull, game, 1, block + FRAMES_MADE, &f) == FRAMES_SHADER, "a size or a place it is not made for is refused");
+    check(frames_build(3840, 2176, base, game, 1, block + FRAMES_MADE, &f) == FRAMES_SIZE && frames_build(320, 240, base, game, 1, block + FRAMES_MADE, &f) == FRAMES_SIZE && frames_build(3840, 2160, base + 0x8000, game, 1, block + FRAMES_MADE, &f) == FRAMES_PLACE && frames_build(3840, 2160, 0x300000000ull, game, 1, block + FRAMES_MADE, &f) == FRAMES_SHADER, "a size or a place it is not made for is refused");
     static uint32_t p[4096]; const int n = 4096; int k = 0; srand(1);
 #define FILL(e) for (int i = 0; i < n; ++i) { const uint32_t r = (uint32_t)rand(), q = (uint32_t)i; (void)r; (void)q; p[i] = (e); }
     FILL(0xff000000u | (r & 0xffffff)); k += frames_bits(p, n) == 8; FILL(0xc0000000u | (r & 0x3fffffff)); k += frames_bits(p, n) == 10; FILL(0xc0000000u | (r & 0xfffff)); k += frames_bits(p, n) == 10; FILL(r & 0x3fffffff); k += frames_bits(p, n) == 10; FILL(0xff808080u); k += frames_bits(p, n) == 0; FILL(0); k += frames_bits(p, n) == 0; FILL(q < 4000 ? 0xc0000000u : 0xc0001234u + q); k += frames_bits(p, n) == 0; FILL(r); k += frames_bits(p, n) == 8;

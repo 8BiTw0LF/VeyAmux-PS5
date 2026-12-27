@@ -41,12 +41,12 @@ class VulkanExample : public VulkanExampleBase {
     std::string coverId_[kCovers]; uint64_t coverUsed_[kCovers] = {};
     uint64_t frame_ = 0;
     // the demo
-    fg_context *gen_ = nullptr;
+    Between gen_;
     std::unique_ptr<abyssal::Scene> scene_;             // Abyssal Garden; its world is built on a thread the first time
     std::thread builder_; std::string sceneError_; bool sceneAsked_ = false, swimming_ = false; double flight_ = 0; std::atomic<bool> leaving_{ false };
     abyssal::Synth synth_; std::atomic<float> sceneLoud_{ 0 };     // the sound of the sea, while the scene is shown
     bool demoOpen_ = false;
-    int64_t demoStep_ = 0, demoReal_ = -1;
+    int64_t demoStep_ = 0, demoReal_ = -1, demoCount_ = 0;      // demoCount_: every picture there has been
     int demoMade_ = -1;
     double demoRate_ = 60;
     VkQueryPool timer_ = VK_NULL_HANDLE;
@@ -54,7 +54,7 @@ class VulkanExample : public VulkanExampleBase {
     RetroPlayer::Frame game_;
     Picture small_, large_[3], between_;
     std::array<vks::Buffer, maxConcurrentFrames> gameStaging_;
-    fg_context *gameGen_ = nullptr;
+    Between gameGen_;
     bool gameGenTried_ = false;
     int64_t gameCount_ = 0;
     Cut cut_;
@@ -84,10 +84,10 @@ public:
         if (!device) return;
         scene_.reset();
         app_.retro.close();
-        fg_context_destroy(gameGen_);
+        gameGen_.close();
         for (Picture *p : { &small_, &large_[0], &large_[1], &large_[2], &between_ }) gpu_.destroy(*p);
         for (vks::Buffer &b : gameStaging_) b.destroy();
-        fg_context_destroy(gen_);
+        gen_.close();
         vkDestroyQueryPool(device, timer_, nullptr);
         for (Picture *p : { &atlas_, &logos_, &covers_, &back_, &dark_, &real_[0], &real_[1], &real_[2], &made_ }) gpu_.destroy(*p);
         for (auto &theme : art_) for (Picture &p : theme) gpu_.destroy(p);
@@ -97,6 +97,10 @@ public:
         vkDestroyDescriptorSetLayout(device, sceneLayout_, nullptr); vkDestroyDescriptorSetLayout(device, uiLayout_, nullptr);
         vkDestroySampler(device, smooth_, nullptr); vkDestroySampler(device, tiled_, nullptr);
         for (auto *list : { &uniforms_, &quads_, &coverStaging_ }) for (vks::Buffer &b : *list) b.destroy();
+    }
+
+    void getEnabledFeatures() override {                // for frame generation, and the test's scene
+        for (const auto f : { &VkPhysicalDeviceFeatures::shaderStorageImageWriteWithoutFormat, &VkPhysicalDeviceFeatures::shaderStorageImageReadWithoutFormat, &VkPhysicalDeviceFeatures::shaderStorageImageExtendedFormats, &VkPhysicalDeviceFeatures::samplerAnisotropy }) enabledFeatures.*f = deviceFeatures.*f;
     }
 
     void prepare() override {
@@ -353,24 +357,17 @@ private:
         Gpu::to(cmd, covers_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 
-    // ---- the demo: a game at 30 or 60 fps, and the frames MihawkGen puts between its frames
+    // ---- the demo: a game at 30 or 60 fps, and the frames VeyAmux puts between its frames
     bool openDemo() {
-        if (demoOpen_) return gen_ != nullptr;
+        if (demoOpen_) return gen_.ready();
         demoOpen_ = true;
         const VkImageUsageFlags use = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
         for (Picture *p : { &real_[0], &real_[1], &real_[2], &made_ }) if (!gpu_.make(*p, kDemoW, kDemoH, VK_FORMAT_R8G8B8A8_UNORM, use)) return false;
-        fg_create_info ci{}; ci.device = device; ci.physical_device = physicalDevice; ci.width = kDemoW; ci.height = kDemoH; ci.slots = maxConcurrentFrames; ci.output_format = VK_FORMAT_R8G8B8A8_UNORM;
-        char error[256] = "";
-        std::ifstream f(getAssetPath() + "network.fgw", std::ios::binary);
-        const std::vector<char> net{ std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>() };
-        if (net.empty() || fg_context_create(&ci, &gen_, error, sizeof(error)) != VK_SUCCESS || fg_context_load_network(gen_, net.data(), net.size(), error, sizeof(error)) != VK_SUCCESS) {
-            say("frame generation: %s", net.empty() ? "network.fgw is missing" : error);
-            fg_context_destroy(gen_); gen_ = nullptr;
-            return false;
-        }
+        std::string error;
+        if (!gen_.open(vulkanDevice, getShadersPath() + "veyamux/fg-", kDemoW, kDemoH, maxConcurrentFrames, error)) { say("frame generation: %s", error.c_str()); return false; }
         const VkQueryPoolCreateInfo q{ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, nullptr, 0, VK_QUERY_TYPE_TIMESTAMP, 2 * maxConcurrentFrames, 0 };
         if (vkCreateQueryPool(device, &q, nullptr, &timer_) != VK_SUCCESS) timer_ = VK_NULL_HANDLE;
-        say("frame generation: MihawkGen at %u x %u", kDemoW, kDemoH);
+        say("frame generation: %u x %u", kDemoW, kDemoH);
         return true;
     }
     void readTimer() {
@@ -415,7 +412,7 @@ private:
             vkCmdBlitImage(cmd, from.image, from.layout, to.image, to.layout, 1, &b, VK_FILTER_LINEAR);
             Gpu::to(cmd, from, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL); Gpu::to(cmd, to, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         };
-        if (demoReal_ < 0) { demoStep_ = 0; demoReal_ = 1; demoMade_ = -1;   // two frames to begin with (each needs uniforms of its own: one now, one next time)
+        if (demoReal_ < 0) { demoCount_ += 2; demoStep_ = 0; demoReal_ = 1; demoMade_ = -1;   // two frames to begin with (each needs uniforms of its own: one now, one next time)
             draw(1); real_[0].layout == VK_IMAGE_LAYOUT_UNDEFINED ? Gpu::to(cmd, real_[0], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, true) : (void)0;
             for (Picture *p : { &real_[2], &made_ }) if (p->layout == VK_IMAGE_LAYOUT_UNDEFINED) Gpu::to(cmd, *p, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, true);
         }
@@ -423,15 +420,14 @@ private:
         // from the refresh n is drawn at (pacing.h): 2x is half a frame behind the game
         ++demoStep_;
         const int out = outputRate(d.wanted, rate, refresh); const Moment m = moment(demoStep_, rate, refresh, out); const int64_t n = m.newest; const int k = m.part;
-        if (n != demoReal_) { draw(n); demoReal_ = n; demoMade_ = -1; }
+        if (n != demoReal_) { ++demoCount_; draw(n); demoReal_ = n; demoMade_ = -1; }
         Picture *plain = &real_[n % 3], *shown = plain;
         if (k > 0 && n > 1) {
             if (demoMade_ != k) {
                 demoMade_ = k;
                 Gpu::to(cmd, made_, VK_IMAGE_LAYOUT_GENERAL, true);
-                fg_frame_pair pair{}; pair.prev_color = real_[(n - 1) % 3].view; pair.next_color = real_[n % 3].view; pair.t = m.t;
                 if (timer_) { vkCmdResetQueryPool(cmd, timer_, currentBuffer * 2, 2); vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, timer_, currentBuffer * 2); }
-                fg_record_generate(gen_, cmd, currentBuffer, FG_METHOD_NEURAL, &pair, made_.view);
+                gen_.record(cmd, currentBuffer, demoCount_, real_[(n - 1) % 3].view, real_[n % 3].view, m.t, made_.view);
                 if (timer_) { vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, timer_, currentBuffer * 2 + 1); timed_[currentBuffer] = true; }
                 Gpu::to(cmd, made_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             }
@@ -445,13 +441,13 @@ private:
     void closeGamePictures() {
         if (!small_.image) return;
         vkDeviceWaitIdle(device);
-        fg_context_destroy(gameGen_); gameGen_ = nullptr; gameGenTried_ = false;
+        gameGen_.close(); gameGenTried_ = false;
         for (Picture *p : { &small_, &large_[0], &large_[1], &large_[2], &between_ }) gpu_.destroy(*p);
     }
     bool openGamePictures(uint32_t w, uint32_t h) {
         if (small_.image && small_.width == w && small_.height == h) return true;
         closeGamePictures();
-        enlarged_ = std::clamp(1100u / std::max(h, 1u), 1u, 8u); while (enlarged_ > 1 && w * enlarged_ > 4096) --enlarged_;
+        enlarged_ = std::clamp(1100u / std::max(h, 1u), 1u, 8u); while (enlarged_ > 1 && w * enlarged_ > 3840) --enlarged_;
         const VkImageUsageFlags use = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         bool ok = gpu_.make(small_, w, h, VK_FORMAT_R8G8B8A8_UNORM, use | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
         for (Picture &p : large_) ok = ok && gpu_.make(p, w * enlarged_, h * enlarged_, VK_FORMAT_R8G8B8A8_UNORM, use);
@@ -461,18 +457,11 @@ private:
         return ok;
     }
     bool gameGenerator() {
-        if (gameGenTried_) return gameGen_ != nullptr;
+        if (gameGenTried_) return gameGen_.ready();
         gameGenTried_ = true;
-        fg_create_info ci{}; ci.device = device; ci.physical_device = physicalDevice; ci.width = large_[0].width; ci.height = large_[0].height; ci.slots = maxConcurrentFrames; ci.output_format = VK_FORMAT_R8G8B8A8_UNORM;
-        if (enlarged_ > 1) { ci.source_width = small_.width; ci.source_height = small_.height; }
-        char error[256] = "";
-        std::ifstream f(getAssetPath() + "network.fgw", std::ios::binary);
-        const std::vector<char> net{ std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>() };
-        if (net.empty() || fg_context_create(&ci, &gameGen_, error, sizeof(error)) != VK_SUCCESS || fg_context_load_network(gameGen_, net.data(), net.size(), error, sizeof(error)) != VK_SUCCESS) {
-            logLine("frame generation for the game: %s", net.empty() ? "network.fgw is missing" : error);
-            fg_context_destroy(gameGen_); gameGen_ = nullptr;
-        }
-        return gameGen_ != nullptr;
+        std::string error;
+        if (!gameGen_.open(vulkanDevice, getShadersPath() + "veyamux/fg-", large_[0].width, large_[0].height, maxConcurrentFrames, error)) logLine("frame generation for the game: %s", error.c_str());
+        return gameGen_.ready();
     }
     void gamePicture(VkCommandBuffer cmd) {
         const RetroPlayer::State state = app_.retro.state();
@@ -505,8 +494,7 @@ private:
         // scenes there is nothing half way (it would be a mix of both): the new one is shown at once
         if (fresh && app_.set.smooth && !gameCut_ && !app_.menuOpen() && demoRate_ > 1.9 * app_.retro.fps() && gameGenerator()) {
             Gpu::to(cmd, between_, VK_IMAGE_LAYOUT_GENERAL, true);
-            fg_frame_pair pair{}; pair.prev_color = large_[(gameCount_ - 1) % 3].view; pair.next_color = shown->view; pair.t = 0.5f; pair.crisp = enlarged_ > 1;
-            fg_record_generate(gameGen_, cmd, currentBuffer, FG_METHOD_NEURAL, &pair, between_.view);
+            gameGen_.record(cmd, currentBuffer, gameCount_, large_[(gameCount_ - 1) % 3].view, shown->view, 0.5f, between_.view);
             Gpu::to(cmd, between_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             shown = &between_;
         }

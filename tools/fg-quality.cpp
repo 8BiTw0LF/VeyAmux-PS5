@@ -1,7 +1,7 @@
 // VeyAmux's own frame generation for games, run on a PC exactly as the PS5 will: the same list of passes (framegen/veyamux/plan.c) and the
 // same SPIR-V its PS5 code was made from. A hold-out test as in VeyAmux for Linux (veyamux-fg-test): of a 60 fps clip only every other
 // picture is given, and the one made between two of them is compared with the real one.
-//   tools/fg-quality.sh CLIP.rgba WIDTH HEIGHT [PICTURES] [OUT.ppm]          raw RGBA pictures, 1280 x 720 and up
+//   tools/fg-quality.sh CLIP.rgba WIDTH HEIGHT [PICTURES] [OUT.ppm]          raw RGBA pictures, 512 x 384 and up
 // Copyright (C) 2026 8BiTw0LF. SPDX-License-Identifier: GPL-3.0-or-later
 #include <vulkan/vulkan.h>
 #include <cmath>
@@ -47,7 +47,7 @@ int main(int argc, char **argv) {
         std::vector<VkDescriptorSetLayoutBinding> b{ { 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr }, { 16, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr } }; for (int k = 0; k < inputs[s]; ++k) b.push_back({ uint32_t(1 + k), VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr });
         VkDescriptorSetLayoutCreateInfo l{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO }; l.bindingCount = uint32_t(b.size()); l.pBindings = b.data(); OK(vkCreateDescriptorSetLayout(dev, &l, nullptr, &sl[s]));
         VkPipelineLayoutCreateInfo p{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO }; p.setLayoutCount = 1; p.pSetLayouts = &sl[s]; OK(vkCreatePipelineLayout(dev, &p, nullptr, &pl[s]));
-        std::ifstream file(shaders + "/" + names[s] + ".spv", std::ios::binary); std::vector<char> code((std::istreambuf_iterator<char>(file)), {}); VkShaderModuleCreateInfo m{ VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO }; m.codeSize = code.size(); m.pCode = reinterpret_cast<const uint32_t *>(code.data()); VkShaderModule mod; OK(vkCreateShaderModule(dev, &m, nullptr, &mod));
+        std::ifstream file(shaders + names[s] + ".spv", std::ios::binary); std::vector<char> code((std::istreambuf_iterator<char>(file)), {}); VkShaderModuleCreateInfo m{ VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO }; m.codeSize = code.size(); m.pCode = reinterpret_cast<const uint32_t *>(code.data()); VkShaderModule mod; OK(vkCreateShaderModule(dev, &m, nullptr, &mod));
         VkComputePipelineCreateInfo c{ VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO }; c.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, mod, "main", nullptr }; c.layout = pl[s]; OK(vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &c, nullptr, &pipe[s]));
     }
     const VkDescriptorPoolSize sizes[] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 100 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 100 }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 400 } }; VkDescriptorPoolCreateInfo dp{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO }; dp.maxSets = 100; dp.poolSizeCount = 3; dp.pPoolSizes = sizes; VkDescriptorPool sets; OK(vkCreateDescriptorPool(dev, &dp, nullptr, &sets));

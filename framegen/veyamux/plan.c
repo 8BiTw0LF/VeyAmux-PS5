@@ -10,7 +10,7 @@ static struct fg_pass *add(struct fg_plan *p, int c, int shader, int output, uin
 static void from(struct fg_pass *s, int image) { s->input[s->inputs++] = (uint8_t)image; }
 
 int fg_plan_make(struct fg_plan *p, uint32_t width, uint32_t height) {
-    memset(p, 0, sizeof(*p)); if (width < 1280 || height < 720 || width > 3840 || height > 2160) return -1;
+    memset(p, 0, sizeof(*p)); if (width < 512 || height < 384 || width > 3840 || height > 2160) return -1;
     int n = 0, luma[2][FG_LEVELS], field[FG_LEVELS], other[FG_LEVELS], levels = 0;
     for (; n < FG_WORK; ++n) p->image[n] = (struct fg_image){ width, height, FG_COLOUR };
     uint32_t w = (width + 3) / 4, h = (height + 3) / 4, lw[FG_LEVELS], lh[FG_LEVELS];       /* the field is a quarter of the picture at its finest */

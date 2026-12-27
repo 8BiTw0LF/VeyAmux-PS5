@@ -76,7 +76,7 @@ else()
 	set(surface_platform _DIRECT2DISPLAY)
 endif()
 # VeyAmux's own parts
-file(GLOB veyamux_sources CONFIGURE_DEPENDS ${ROOT}/app/*.cpp ${ROOT}/app/core/*.cpp ${ROOT}/app/abyssal/*.cpp ${ROOT}/framegen/src/*.cpp)
+file(GLOB veyamux_sources CONFIGURE_DEPENDS ${ROOT}/app/*.cpp ${ROOT}/app/core/*.cpp ${ROOT}/app/abyssal/*.cpp ${ROOT}/framegen/veyamux/*.c)
 if(PS5_HOST_REFERENCE)
 	list(FILTER veyamux_sources EXCLUDE REGEX "/app/core/")   # (the PC loads its own cores)
 endif()
@@ -108,7 +108,6 @@ target_include_directories(samples PRIVATE
 	${ROOT}/external/ktx/include
 	${ROOT}/external/ktx/other_include
 	${ROOT}/base
-	${ROOT}/framegen/include
 	third_party/volk
 	src)
 set_target_properties(samples PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON C_STANDARD 11)

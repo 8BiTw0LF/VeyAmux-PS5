@@ -277,18 +277,6 @@
       "licence": "All rights reserved, shipped with VeyAmux by its author",
       "url": "https://github.com/8BiTw0LF/VeyAmux",
       "changes": "arranged by VeyAmux tools/music"
-    },
-    {
-      "path": "network.fgw",
-      "from": "file",
-      "source": "title/assets/network.fgw",
-      "used_by": [
-        "veyamux"
-      ],
-      "title": "MihawkGen, the trained network d5",
-      "author": "Mihawk",
-      "licence": "GPL-3.0-or-later",
-      "url": "https://github.com/mihawk-99/PS5_MihawkGen"
     }
   ]
 }

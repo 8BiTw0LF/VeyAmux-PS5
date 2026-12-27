@@ -10,7 +10,6 @@ namespace vey {
 
 const std::vector<Service> &remoteServices() {
     static const std::vector<Service> all = {
-        { "PlayStation Remote Play", icon::svc_ps, "PPSA48766", "chiaki4ps5|chiaki*", "github.com/Valevixi/chiaki4ps5" },
         { "Moonlight", icon::svc_moonlight, "PPSA99002", "prosperolight|moonlight|moonlight ps5", "github.com/BlackBearRevived/ProsperoLight" },
         { "GeForce NOW", icon::svc_gfn, "PPSA99082", "opennow*|geforce now", "github.com/OpenCloudGaming/OpenNOW-PS5" },
         { "Xbox Cloud Gaming", icon::svc_xbox, "PPSA99810", "psbox cloud gaming*|psbox|xbox cloud gaming*", "github.com/RafaelNGP/psbox-cloud-gaming" },
@@ -19,9 +18,7 @@ const std::vector<Service> &remoteServices() {
 }
 const std::vector<Service> &streamServices() {
     static const std::vector<Service> all = {
-        { "Netflix", icon::tv, "", "netflix", "" }, { "Prime Video", icon::tv, "", "prime video|amazon prime video", "" }, { "Disney+", icon::tv, "", "disney+", "" }, { "HBO Max", icon::tv, "", "hbo max|max", "" },
-        { "YouTube", icon::play, "", "youtube", "" }, { "Plex", icon::tv, "", "plex", "" }, { "Apple TV", icon::tv, "", "apple tv|apple tv+", "" }, { "Twitch", icon::play, "", "twitch", "" },
-        { "Crunchyroll", icon::tv, "", "crunchyroll", "" }, { "Spotify", icon::music, "", "spotify", "" }, { "VLC", icon::folder, "PPSA85300", "vlc", "github.com/ZiZc3/VLC" },
+        { "Jellyfin", icon::folder, "", "jellyfin*", "jellyfin.org" }, { "Plex", icon::tv, "", "plex", "" }, { "YouTube", icon::play, "", "youtube", "" },
     };
     return all;
 }
@@ -55,10 +52,6 @@ std::vector<ServiceEntry> findServices(const std::vector<Game> &installed, bool 
     for (const Service &s : all) {
         const auto g = std::find_if(installed.begin(), installed.end(), [&](const Game &x) { return fits(s, x); });
         if (g != installed.end()) out.push_back({ s.name, g->id, s.from, s.icon, g->icon }); else missing.push_back({ s.name, "", s.from, s.icon, 0 });
-    }
-    if (streaming) for (const Game &g : installed) {   // the console's other media apps
-        const auto known = [&](const std::vector<Service> &list) { return std::any_of(list.begin(), list.end(), [&](const Service &s) { return fits(s, g); }); };
-        if (g.app && !known(remoteServices()) && !known(all)) out.push_back({ g.name, g.id, "", icon::tv, g.icon });
     }
     out.insert(out.end(), missing.begin(), missing.end());
     return out;
