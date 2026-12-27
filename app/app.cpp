@@ -45,6 +45,10 @@ void App::load() {
         else if (key == "music") set.music = v != 0;
         else if (key == "moving") set.moving = v != 0;
         else if (key == "tv") set.tv = v != 0;
+        else if (key == "liveHeight") set.liveHeight = v == 720 || v == 1440 || v == 2160 ? v : 1080;
+        else if (key == "liveRate") set.liveRate = v == 30 || v == 120 ? v : 60;
+        else if (key == "liveSpeed") set.liveSpeed = std::clamp(v, 0, 150);
+        else if (key == "liveNumbers") set.liveNumbers = v != 0;
         else if (key == "speakers") set.speakers = std::clamp(v, 0, 2);
         else if (key == "smooth") set.smooth = v != 0;
         else if (key == "tests") { set.tests = v != 0; testsChosen = true; }
@@ -54,7 +58,7 @@ void App::save() const {
     if (test) return;
     const std::string part = settingsPath + ".new";
     { std::ofstream f(part);
-      f << "theme " << set.theme << "\nlanguage " << set.language << "\nvolume " << set.volume << "\nmusic " << int(set.music) << "\nmoving " << int(set.moving) << "\ntv " << int(set.tv) << "\nsmooth " << int(set.smooth) << "\nspeakers " << set.speakers << "\ntests " << int(set.tests) << "\n";
+      f << "theme " << set.theme << "\nlanguage " << set.language << "\nvolume " << set.volume << "\nmusic " << int(set.music) << "\nmoving " << int(set.moving) << "\ntv " << int(set.tv) << "\nsmooth " << int(set.smooth) << "\nspeakers " << set.speakers << "\nliveHeight " << set.liveHeight << "\nliveRate " << set.liveRate << "\nliveSpeed " << set.liveSpeed << "\nliveNumbers " << int(set.liveNumbers) << "\ntests " << int(set.tests) << "\n";
       for (const auto &c : set.core) f << "core " << c.first << " " << c.second << "\n";
       if (!set.server.empty()) f << "server " << set.server << "\n";
       if (!set.host.empty()) f << "host " << set.host << "\n";
@@ -88,7 +92,7 @@ void App::input(uint32_t held, uint32_t pressed) {
 
 void App::press(uint32_t b) {
     if (b != PAD_CROSS) glowTime_ = 0;
-    if (page == Page::Play) return;                    // (play() has the controllers)
+    if (page == Page::Play || page == Page::Live) return;     // (play() and liveControl() have the controllers)
     const int dx = b == PAD_LEFT ? -1 : b == PAD_RIGHT ? 1 : 0, dy = b == PAD_UP ? -1 : b == PAD_DOWN ? 1 : 0;
     if (typing()) { keysPress(b, dx, dy); return; }
     if (b == PAD_TRIANGLE && page != Page::Demo && page != Page::Film) { set.music = !set.music; changed = true; save(); return; }
@@ -130,9 +134,10 @@ void App::press(uint32_t b) {
         if (dx) picked_ = std::clamp(picked_ + dx, 0, n - 1);
         if (dy > 0 && picked_ / kCards < (n - 1) / kCards) picked_ = std::min(picked_ + kCards, n - 1);
         if (dy < 0 && picked_ >= kCards) picked_ -= kCards;
-        if (b == PAD_CROSS) { const ServiceEntry &s = services_[size_t(picked_)]; if (s.own()) openMedia(s.name == "Plex" ? MediaLibrary::Kind::Plex : MediaLibrary::Kind::Jellyfin); else if (s.id.empty()) about_ = true; else { games.start(s.id, false); leaving_ = 0; } }
+        if (b == PAD_CROSS) { const ServiceEntry &s = services_[size_t(picked_)]; if (s.name == "Moonlight" && s.own()) openMoon(); else if (s.own()) openMedia(s.name == "Plex" ? MediaLibrary::Kind::Plex : MediaLibrary::Kind::Jellyfin); else if (s.id.empty()) about_ = true; else { games.start(s.id, false); leaving_ = 0; } }
         break; }
-    case Page::Play: break;
+    case Page::Play: case Page::Live: break;
+    case Page::Moon: moonPress(b, dx, dy); break;
     case Page::Media: mediaPress(b, dx, dy); break;
     case Page::Film: filmPress(b, dx, dy); break;
     case Page::RetroList: {
@@ -225,9 +230,11 @@ void App::update(float dt) {
         return;
     }
     if (page == Page::Media || page == Page::Film) { mediaUpdate(dt); return; }
+    if (page == Page::Moon) { moonUpdate(dt); return; }
+    if (page == Page::Live) { if (filmPicture && !menu_) tip_ -= dt; return; }
     if (page != Page::GameList && !servicePage()) return;
     state_ = games.state(); const std::vector<Game> installed = games.list();
-    if (servicePage()) { if (state_ == Games::State::Ready || page == Page::Stream) services_ = findServices(installed, page == Page::Stream); else services_.clear(); }
+    if (servicePage()) services_ = findServices(installed, page == Page::Stream);
     else { list_.clear(); std::copy_if(installed.begin(), installed.end(), std::back_inserter(list_), [](const Game &g) { return !isService(g); }); }
     const int count = servicePage() ? int(services_.size()) : int(list_.size()), columns = servicePage() ? kCards : kColumns;
     picked_ = std::clamp(picked_, 0, std::max(0, count - 1));
@@ -800,7 +807,7 @@ void App::drawSettings() {
 
 void App::draw() {
     ui.begin();
-    switch (page) { case Page::Update: drawUpdate(); break; case Page::Media: drawMedia(); break; case Page::Film: drawFilm(); break; case Page::Start: drawStart(); break; case Page::GameList: drawGames(); break; case Page::Remote: case Page::Stream: drawServices(); break; case Page::RetroList: drawRetro(); break; case Page::Play: drawPlay(); break; case Page::Demo: drawDemo(); break; case Page::Settings: drawSettings(); break; }
+    switch (page) { case Page::Update: drawUpdate(); break; case Page::Media: drawMedia(); break; case Page::Film: drawFilm(); break; case Page::Moon: drawMoon(); break; case Page::Live: drawLive(); break; case Page::Start: drawStart(); break; case Page::GameList: drawGames(); break; case Page::Remote: case Page::Stream: drawServices(); break; case Page::RetroList: drawRetro(); break; case Page::Play: drawPlay(); break; case Page::Demo: drawDemo(); break; case Page::Settings: drawSettings(); break; }
     if (leaving_ > 0) ui.fill(0, 0, W, H, rgb(0, std::clamp(leaving_ * .8f, 0.f, .6f)));
 }
 

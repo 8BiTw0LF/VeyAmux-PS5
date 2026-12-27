@@ -76,7 +76,7 @@ else()
 	set(surface_platform _DIRECT2DISPLAY)
 endif()
 # VeyAmux's own parts
-file(GLOB veyamux_sources CONFIGURE_DEPENDS ${ROOT}/app/*.cpp ${ROOT}/app/core/*.cpp ${ROOT}/app/media/*.cpp ${ROOT}/app/abyssal/*.cpp ${ROOT}/framegen/veyamux/*.c)
+file(GLOB veyamux_sources CONFIGURE_DEPENDS ${ROOT}/app/*.cpp ${ROOT}/app/core/*.cpp ${ROOT}/app/media/*.cpp ${ROOT}/app/live/*.cpp ${ROOT}/app/abyssal/*.cpp ${ROOT}/framegen/veyamux/*.c)
 if(PS5_HOST_REFERENCE)
 	list(FILTER veyamux_sources EXCLUDE REGEX "/app/core/")   # (the PC loads its own cores)
 	set(deps_for pc)
@@ -110,7 +110,22 @@ foreach(library media/${deps_for}/lib/libavformat.a media/${deps_for}/lib/libavc
 	list(APPEND media_libraries ${ROOT}/.deps/${library})
 endforeach()
 target_include_directories(samples SYSTEM PRIVATE ${ROOT}/.deps/media/${deps_for}/include ${ROOT}/.deps/net/${deps_for}/include)
-target_include_directories(samples SYSTEM PRIVATE ${ROOT}/external/rcheevos/include ${ROOT}/external/rcheevos/src ${ROOT}/external/libretro)
+# Moonlight's protocol, with enet and nanors; its cryptography is Mbed TLS's
+set(moonlight ${ROOT}/external/moonlight-common-c)
+file(GLOB moonlight_sources ${moonlight}/src/*.c)
+list(APPEND moonlight_sources ${moonlight}/enet/callbacks.c ${moonlight}/enet/compress.c ${moonlight}/enet/host.c ${moonlight}/enet/list.c ${moonlight}/enet/packet.c ${moonlight}/enet/peer.c ${moonlight}/enet/protocol.c ${moonlight}/enet/unix.c
+	${moonlight}/nanors/rs.c ${moonlight}/nanors/deps/obl/oblas_common.c ${moonlight}/nanors/deps/obl/oblas_lite.c)
+list(FILTER moonlight_sources EXCLUDE REGEX "SimpleStun")     # (asks for the address on the internet: not used)
+add_library(moonlight OBJECT ${moonlight_sources})
+target_include_directories(moonlight PRIVATE ${moonlight}/src ${moonlight}/enet/include ${moonlight}/nanors ${moonlight}/nanors/deps ${moonlight}/nanors/deps/obl ${ROOT}/.deps/net/${deps_for}/include)
+target_compile_definitions(moonlight PRIVATE NDEBUG USE_PSA_CRYPTO HAS_SOCKLEN_T=1 HAS_POLL=1 HAS_INET_PTON=1 HAS_INET_NTOP=1 HAS_MSGHDR_FLAGS=1)
+if(PS5_HOST_REFERENCE)
+	target_compile_definitions(moonlight PRIVATE HAS_FCNTL=1 HAS_IOCTL=1 HAS_GETADDRINFO=1 HAS_GETNAMEINFO=1)
+else()
+	target_compile_definitions(moonlight PRIVATE VEY_PS5)
+endif()
+target_compile_options(moonlight PRIVATE -O2 -g1 -w -ffunction-sections -fdata-sections -fno-omit-frame-pointer)
+target_include_directories(samples SYSTEM PRIVATE ${moonlight}/src ${ROOT}/external/rcheevos/include ${ROOT}/external/rcheevos/src ${ROOT}/external/libretro)
 target_compile_definitions(samples PRIVATE CURL_STATICLIB RC_CLIENT_SUPPORTS_HASH RC_DISABLE_LUA
 	VK_EXAMPLE_PS5
 	"PS5_TITLE_NAME=\"${PS5_TITLE_NAME}\""
@@ -147,15 +162,15 @@ endif()
 
 if(PS5_HOST_REFERENCE)
 	add_executable(ps5-samples-host $<TARGET_OBJECTS:samples>)
-	target_link_libraries(ps5-samples-host PRIVATE $<TARGET_OBJECTS:rcheevos> ${media_libraries} dl pthread)
+	target_link_libraries(ps5-samples-host PRIVATE $<TARGET_OBJECTS:rcheevos> $<TARGET_OBJECTS:moonlight> ${media_libraries} dl pthread)
 	return()
 endif()
 
 # Link, sign and package: the title folder in dist/<TITLE_ID>/
 add_custom_command(
 	OUTPUT ${CMAKE_BINARY_DIR}/eboot.elf
-	COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tools/link-title.sh ${CMAKE_BINARY_DIR} ${PS5_VULKAN_DIR} ${PS5_PAYLOAD_SDK} "$<TARGET_OBJECTS:samples>;$<TARGET_OBJECTS:rcheevos>" ${media_libraries}
-	DEPENDS samples rcheevos "$<TARGET_OBJECTS:samples>" "$<TARGET_OBJECTS:rcheevos>" ${CMAKE_CURRENT_SOURCE_DIR}/tools/link-title.sh
+	COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tools/link-title.sh ${CMAKE_BINARY_DIR} ${PS5_VULKAN_DIR} ${PS5_PAYLOAD_SDK} "$<TARGET_OBJECTS:samples>;$<TARGET_OBJECTS:rcheevos>;$<TARGET_OBJECTS:moonlight>" ${media_libraries}
+	DEPENDS samples rcheevos moonlight "$<TARGET_OBJECTS:samples>" "$<TARGET_OBJECTS:rcheevos>" "$<TARGET_OBJECTS:moonlight>" ${CMAKE_CURRENT_SOURCE_DIR}/tools/link-title.sh
 	COMMAND_EXPAND_LISTS
 	VERBATIM)
 add_custom_target(title ALL DEPENDS ${CMAKE_BINARY_DIR}/eboot.elf)

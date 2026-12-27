@@ -6,9 +6,11 @@ VeyAmux now runs on a real console: a PS5 Pro with firmware 14.42, with Mr. Boom
 - **Surround sound in films:** 5.1 and 7.1, or *virtual surround* for headphones, which places the speakers around your head. Choose under *Settings → Film sound*, or with up and down during a film.
 - **RetroAchievements** in the retro games: sign in under *Settings*. Achievements work in softcore, so saved states stay on. Your password is sent once and not kept.
 - **Netplay** for two in the retro games, from the menu in a game: one hosts, the other joins with the host's address. It works between two PS5s, and with VeyAmux on Linux when both have the same version of the emulator and the same game file.
-- **Remote Play and Streaming** on the front page: Xbox Cloud Gaming, GeForce NOW, Moonlight and YouTube. For now VeyAmux opens the console's apps for these, and says where a missing one comes from. *Settings* is on the Options button now.
+- **Moonlight in VeyAmux itself**, under *Remote Play*: the games on your PC, from Sunshine. VeyAmux finds the PC on your network, wakes it, and is paired with four digits. Up to 4K and 120 frames a second in H.264 or HEVC, decoded by the console's video chip, with VeyAmux's own frame generation between the pictures, stereo or 7.1 sound, four controllers, rumble and adaptive triggers. Hold the touch pad for the menu.
+- **Remote Play and Streaming** on the front page. For Xbox Cloud Gaming, GeForce NOW and YouTube VeyAmux opens the console's apps for now, and says where a missing one comes from. *Settings* is on the Options button now.
 - **VeyAmux's own frame generation everywhere**: the test and the retro games now use the method from the Linux version too, the same as in PS5 games.
 - **The frame rate test is Abyssal Garden**, the world under water from VeyAmux for Linux. It flies by itself, or swim with the sticks and L2/R2. Its world is built the first time you open it, which takes a while.
+- **The Code theme's music** is only its drums and a dark atmosphere now; the synthesizer that took over is gone.
 - **The installer works with NanoDNS** and brings its own HTTPS. Send `VeyAmux-Installer.elf` to port 9021 to install or update; your settings, games and saves stay.
 - **The buttons' symbols** (cross, circle, square, triangle) sit in the middle of their buttons, and every icon is centred.
 - **Text on the front page** no longer leaves a single word on the last line. *Language* has a globe.

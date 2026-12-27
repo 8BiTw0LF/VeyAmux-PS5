@@ -32,13 +32,15 @@ bool vp9Shown(const uint8_t *frame, size_t size);      // false: a picture only 
 class ChipDecoder {
 public:
     ChipDecoder(); ~ChipDecoder();
-    bool open(const AVCodecParameters *p, ChipRoom &room, std::string &error);
+    // live: a game as it is played somewhere else. Each picture is asked for at once, and one that fails makes it wait for the next key picture (lost())
+    bool open(const AVCodecParameters *p, ChipRoom &room, std::string &error, bool live = false);
     void close();                                      // (every picture it gave is let go of first)
     int send(const AVPacket *p);                       // 0 or an error, as avcodec_send_packet; null: the end
     int receive(AVFrame *out);                         // 0, AVERROR(EAGAIN) or AVERROR_EOF
     bool again();                                      // elsewhere in the film: starts anew
     // a call that never comes back: leave() gives the decoder up for good, and the thread in it finds out through left()
     bool stuck() const; void leave(); bool left() const { return left_; }
+    bool lost() const { return start_; }               // nothing more comes before a key picture
     static bool given();                               // given up earlier: not used again until VeyAmux is started anew
 
 private:
@@ -53,7 +55,7 @@ private:
     template <class F> int call(F f);
     std::unique_ptr<Console> c_; std::shared_ptr<Slots> slots_; std::vector<AVFrame *> ready_; std::multiset<int64_t> times_;
     AVCodecParameters *p_ = nullptr; AVBSFContext *filter_ = nullptr; const char *filterName_ = nullptr; AVPacket *in_ = nullptr, *out_ = nullptr; std::vector<uint8_t> clean_, first_, sets_;
-    int waited_ = 0, inputs_ = 0, given_ = 0, bad_ = 0, badKeys_ = 0; bool hevc_ = false, vp9_ = false, deep_ = false, lead_ = true, start_ = true, needKey_ = false, ended_ = false, told_ = false;
+    int waited_ = 0, inputs_ = 0, given_ = 0, bad_ = 0, badKeys_ = 0; bool hevc_ = false, vp9_ = false, deep_ = false, lead_ = true, start_ = true, needKey_ = false, ended_ = false, told_ = false, live_ = false, failed_ = false;
     std::atomic<int64_t> since_{ 0 }; std::atomic<bool> left_{ false };
 };
 

@@ -258,11 +258,7 @@ void Player::audio(int16_t *to, int count, int channels, bool head) {
     const size_t of = size_t(heardOf_); size_t have = heardCount(); const double off = heardTime_ - clock_;
     if (off < -.2 && have) { const size_t skip = std::min(have, size_t(-off * kRate)); heardAt_ += skip * of; heardTime_ += double(skip) / kRate; have -= skip; }    // it is behind (after a pause in the network)
     else if (off > .2) return;                         // it is not its time yet
-    const size_t n = std::min(have, size_t(count)); const int16_t *from = heard_.data() + heardAt_; const auto add = [](int16_t &x, float v) { x = int16_t(std::clamp(int(x) + int(v), -32768, 32767)); };
-    if (of == 2) { for (size_t i = 0; i < n; ++i) for (size_t c = 0; c < 2; ++c) add(to[i * size_t(channels) + c], from[i * 2 + c]); }
-    else if (channels == 8) { static const size_t place[8] = { 0, 1, 2, 3, 6, 7, 4, 5 }; for (size_t i = 0; i < n; ++i) for (size_t c = 0; c < 8; ++c) add(to[i * 8 + c], from[i * 8 + place[c]]); }
-    else if (head) head_.add(from, int(n), to);
-    else for (size_t i = 0; i < n; ++i) for (size_t c = 0; c < 2; ++c) { const int16_t *s = from + i * 8; add(to[i * 2 + c], .3204f * (s[c] + .7071f * (float(s[2]) + s[4 + c] + s[6 + c]))); }        // (so that all of them at their loudest just fit)
+    const size_t n = std::min(have, size_t(count)); speakers(heard_.data() + heardAt_, int(n), heardOf_, to, channels, head ? &head_ : nullptr);
     heardAt_ += n * of; heardTime_ += double(n) / kRate; l.unlock(); cv_.notify_all();
 }
 

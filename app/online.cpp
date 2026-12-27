@@ -32,6 +32,7 @@ void App::keysPress(uint32_t b, int dx, int dy) {
     if (what != Typing::RaPassword) while (!typed_.empty() && typed_.back() == ' ') typed_.pop_back();      // (a password can end in one)
     switch (what) {
     case Typing::Server: set.server = typed_; save(); media.signIn(typed_); break;
+    case Typing::Pc: moonAt_ = 0; moon.add(typed_); break;
     case Typing::Host: set.host = typed_; save(); retro.join(typed_); netOpen_ = menu_ = false; waitRelease_ = true; break;
     case Typing::RaUser: raUser_ = typed_; type(Typing::RaPassword, ""); return;
     case Typing::RaPassword: ra.signIn(raUser_, typed_); break;
@@ -42,7 +43,7 @@ void App::keysPress(uint32_t b, int dx, int dy) {
 
 void App::drawKeys() {
     const Theme &c = th(); const float key = 96, gap = 12, w = 10 * key + 9 * gap + 96, h = 640, x = (W - w) / 2, y = (H - h) / 2 - 10, r = 22 * c.round; ui.fill(0, 0, W, H, rgb(0, .45f)); ui.fill(x, y, w, h, c.surfaceDeep.alpha(.97f), r); ui.line(x, y, w, h, set.theme == Retro ? rgb(0) : c.accent.alpha(.5f), r, 1.8f);
-    const Text &what = typing_ == Typing::Server ? tr::mediaTypeHow : typing_ == Typing::Host ? tr::netAddress : typing_ == Typing::RaUser ? tr::raUser : tr::raPassword;
+    const Text &what = typing_ == Typing::Server ? tr::mediaTypeHow : typing_ == Typing::Host ? tr::netAddress : typing_ == Typing::Pc ? tr::moonAddress : typing_ == Typing::RaUser ? tr::raUser : tr::raPassword;
     ui.fit(t(what), W / 2, y + 30, w - 80, { c.body, 24, c.text }, Align::Center); ui.fill(x + 48, y + 80, w - 96, 72, c.surface, 12 * c.round); ui.line(x + 48, y + 80, w - 96, 72, c.accent, 12 * c.round, 2);
     ui.fit((typing_ == Typing::RaPassword ? std::string(typed_.size(), '*') : typed_) + (std::fmod(time, 1.f) < .5f ? "|" : " "), x + 72, y + 98, w - 150, { Mono, 30, c.heading });
     for (int j = 0; j < 4; ++j) for (int i = 0; i < 10; ++i) {

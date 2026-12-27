@@ -19,12 +19,12 @@ namespace vey {
 }
 using namespace vey;
 namespace {
-struct Fake { AVCodecContext *c = nullptr; DecoderConfig config{}; bool started = false, ending = false; int given = 0; };
+struct Fake { AVCodecContext *c = nullptr; DecoderConfig config{}; bool started = false, ending = false; int given = 0; AVFrame *kept = nullptr; };
 int alive = 0; std::mutex m; std::map<int64_t, size_t> direct; int64_t nextStart = 0x100000;
 int numberOf(const char *name) { const char *v = std::getenv(name); return v ? std::atoi(v) : -1; }
 struct Tell { ~Tell() { if (alive || !direct.empty()) { std::printf("FAIL the chip's things are left behind: %d decoders and queues, %zu pieces of memory\n", alive, direct.size()); std::fflush(stdout); if (!std::getenv("VEYAMUX_CHIP_HANG")) _exit(3); } } } tell;
 bool out(Fake &f, DecoderFrame *to, DecoderOutput *o) {
-    AVFrame *p = av_frame_alloc(); const bool have = avcodec_receive_frame(f.c, p) >= 0;
+    AVFrame *p = av_frame_alloc(); const bool have = f.kept ? (av_frame_move_ref(p, f.kept), av_frame_free(&f.kept), true) : avcodec_receive_frame(f.c, p) >= 0;
     if (have) {
         const bool deep = p->format == AV_PIX_FMT_YUV420P10LE; const uint32_t w = uint32_t(p->width + 15) & ~15u, h = uint32_t(p->height + 15) & ~15u, pitch = (w + 255) & ~255u, bytes = pitch * (deep ? 2 : 1); if (size_t(bytes) * h * 3 / 2 > to->bytes) { std::printf("FAIL the picture has no room\n"); _exit(3); }
         uint8_t *b = static_cast<uint8_t *>(to->buffer); std::memset(b, 0x55, size_t(bytes) * h * 3 / 2);
@@ -54,11 +54,11 @@ int sceVideodec2QueryDecoderMemoryInfo(const DecoderConfig *c, DecoderMemory *b)
 }
 int sceVideodec2CreateDecoder(const DecoderConfig *c, const DecoderMemory *b, void **d) {
     if (!b->cpu || !b->gpu || !b->both || b->gpuBytes % 0x4000) return -1;
-    auto *f = new Fake; f->config = *c; f->c = avcodec_alloc_context3(avcodec_find_decoder(c->codec == 1 ? AV_CODEC_ID_H264 : c->codec == 974921 ? AV_CODEC_ID_HEVC : AV_CODEC_ID_VP9)); f->c->thread_count = 1; if (avcodec_open2(f->c, nullptr, nullptr) < 0) return -1;
+    auto *f = new Fake; f->config = *c; f->c = avcodec_alloc_context3(avcodec_find_decoder(c->codec == 1 ? AV_CODEC_ID_H264 : c->codec == 974921 ? AV_CODEC_ID_HEVC : AV_CODEC_ID_VP9)); f->c->thread_count = 1; if (c->depth == 1) f->c->flags |= AV_CODEC_FLAG_LOW_DELAY; if (avcodec_open2(f->c, nullptr, nullptr) < 0) return -1;
     *d = f; ++alive; return 0;
 }
-int sceVideodec2DeleteDecoder(void *d) { auto *f = static_cast<Fake *>(d); avcodec_free_context(&f->c); delete f; --alive; return 0; }
-int sceVideodec2Reset(void *d) { auto *f = static_cast<Fake *>(d); avcodec_flush_buffers(f->c); f->started = f->ending = false; return 0; }
+int sceVideodec2DeleteDecoder(void *d) { auto *f = static_cast<Fake *>(d); av_frame_free(&f->kept); avcodec_free_context(&f->c); delete f; --alive; return 0; }
+int sceVideodec2Reset(void *d) { auto *f = static_cast<Fake *>(d); av_frame_free(&f->kept); avcodec_flush_buffers(f->c); f->started = f->ending = false; return 0; }
 int sceVideodec2Decode(void *d, DecoderInput *in, DecoderFrame *to, DecoderOutput *o) {
     auto *f = static_cast<Fake *>(d); if (in->size != 48 || to->size != 32 || o->size != 56 || !in->bytes) return -1;
     ++f->given; if (const int n = numberOf("VEYAMUX_CHIP_HANG"); n >= 0 && f->given >= n) for (;;) pause();
@@ -72,7 +72,8 @@ int sceVideodec2Decode(void *d, DecoderInput *in, DecoderFrame *to, DecoderOutpu
         if (skipped && f->given < 12 && !f->c->frame_num) return int(0x811d0303);
     } else if ((a[in->bytes - 1] & 0xe0) == 0xc0) return int(0x811d0305);     // several pictures in one
     f->started = true; AVPacket *p = av_packet_alloc(); av_new_packet(p, int(in->bytes)); std::memcpy(p->data, a, in->bytes); const int e = avcodec_send_packet(f->c, p); av_packet_free(&p); to->accepted = 1; if (e < 0) return int(0x811d0302);
+    if (f->config.depth == 1) { AVFrame *k = av_frame_alloc(); if (avcodec_receive_frame(f->c, k) >= 0) f->kept = k; else av_frame_free(&k); return 0; }
     out(*f, to, o); return 0;
 }
-int sceVideodec2Flush(void *d, DecoderFrame *to, DecoderOutput *o) { auto *f = static_cast<Fake *>(d); if (!f->ending) { avcodec_send_packet(f->c, nullptr); f->ending = true; } out(*f, to, o); return 0; }
+int sceVideodec2Flush(void *d, DecoderFrame *to, DecoderOutput *o) { auto *f = static_cast<Fake *>(d); if (f->kept) { out(*f, to, o); return 0; } if (!f->ending) { avcodec_send_packet(f->c, nullptr); f->ending = true; } out(*f, to, o); return 0; }
 }

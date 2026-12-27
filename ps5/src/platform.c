@@ -37,6 +37,7 @@ int scePadClose(int32_t handle);
 int scePadSetVibrationMode(int32_t handle, int32_t mode);
 int scePadSetVibration(int32_t handle, const void *vibration);
 int scePadSetLightBar(int32_t handle, const void *color);
+int scePadSetTriggerEffect(int32_t handle, const void *effect);
 int sceAudioOutInit(void);
 int sceAudioOutOpen(int32_t user, int32_t type, int32_t index, uint32_t grain, uint32_t rate,
                     uint32_t format);
@@ -340,6 +341,14 @@ pad_player_vibrate(int player, float large, float small)
    const float s = small < 0.0f ? 0.0f : small > 1.0f ? 1.0f : small;
    const uint8_t motors[2] = {(uint8_t)(l * 255.0f), (uint8_t)(s * 255.0f)};
    (void)scePadSetVibration(state->handle, motors);
+}
+
+void
+pad_player_triggers(int player, const void *effect)
+{
+   const struct pad_player_state *state = pad_state(player);
+   if (state != NULL)
+      (void)scePadSetTriggerEffect(state->handle, effect);
 }
 
 void

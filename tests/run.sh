@@ -21,6 +21,15 @@ ra=(-DRC_CLIENT_SUPPORTS_HASH -DRC_DISABLE_LUA -isystem "$root/external/rcheevos
 "${build[@]}" "${ra[@]}" -isystem "$root/external" -isystem "$root/external/tinygltf" "$root/tests/online_test.cpp" "$root"/app/{retro,core3d,achievements,netplay}.cpp "$root/app/media/net.cpp" "$work"/rc/*.o "${curls[@]}" -lpthread -ldl -o "$work/online"
 python3 "$root/tests/retro/server.py" 18700 "$work/ra.log" & club=$!; trap 'kill ${pid:-} ${server:-} ${club:-} 2>/dev/null || true; rm -r "$work"' EXIT; sleep .5
 VEYAMUX_RA=http://127.0.0.1:18700 "$work/online" "$work/online-files" "$work/fake_libretro.so" "$work/ra.log"
+# Moonlight against a made-up PC that really streams: found, paired, played, in both codecs, with FFmpeg and the made-up decoder
+ml=$root/external/moonlight-common-c; mi=(-I"$ml/src" -I"$ml/enet/include" -I"$ml/nanors" -I"$ml/nanors/deps" -I"$ml/nanors/deps/obl" -I"$n/include"); mkdir "$work/ml"; python3 "$root/tests/live/media.py" "$work/live"
+(cd "$work/ml" && gcc -O2 -w -c -DNDEBUG -DUSE_PSA_CRYPTO -DHAS_SOCKLEN_T=1 -DHAS_POLL=1 -DHAS_INET_PTON=1 -DHAS_INET_NTOP=1 -DHAS_MSGHDR_FLAGS=1 -DHAS_FCNTL=1 -DHAS_IOCTL=1 -DHAS_GETADDRINFO=1 -DHAS_GETNAMEINFO=1 "${mi[@]}" "$ml"/src/*.c "$ml"/enet/{callbacks,compress,host,list,packet,peer,protocol,unix}.c "$ml/nanors/rs.c" "$ml"/nanors/deps/obl/oblas_{common,lite}.c)
+g++ -std=c++20 -O1 -w "${mi[@]}" "$root/tests/live/host.cpp" "$work"/ml/{callbacks,compress,host,list,packet,peer,protocol,unix}.o "${curls[@]}" -lpthread -o "$work/host"
+"${build[@]}" -DVEY_CHIP -isystem "$ml/src" "$root/tests/live_test.cpp" "$root/tests/videodec2_fake.cpp" "$root"/app/live/{live,moonlight,triggers}.cpp "$root"/app/media/{chip,head,net}.cpp "$work"/ml/*.o "${film[@]}" "${curls[@]}" -lpthread -lm -o "$work/live_test"
+for run in h264 "hevc chip"; do
+    set -- $run; PC_CODEC=$1 python3 "$root/tests/live/pc.py" 2468 "$work/host" "$work/live" "$work/$1.log" > "$work/pc.txt" & pc=$!; trap 'kill ${pid:-} ${server:-} ${club:-} ${pc:-} 2>/dev/null || true; pkill -f "$work/host" || true; rm -r "$work"' EXIT
+    until grep -q ready "$work/pc.txt"; do sleep .2; done; VEYAMUX_SUNSHINE=127.0.0.1 "$work/live_test" "$work/keep-$1" "$work/$1.log" ${2:-}; kill $pc; wait $pc 2>/dev/null || true
+done
 gcc -Wall -Wextra -Werror -fsanitize=address,undefined -g -DVEYD_HOST "$root/helper/veyamuxd.c" -o "$work/veyamuxd"
 python3 "$root/tests/helper_test.py" "$work"
 gcc -Wall -Wextra -Werror -fsanitize=address,undefined -g -DIMPORTS_LOWEST=4096 -I"$root/tests/stubs" "$root/tests/imports_test.c" "$root/helper/imports.c" -o "$work/imports"; "$work/imports"

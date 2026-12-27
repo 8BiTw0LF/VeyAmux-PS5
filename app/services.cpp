@@ -10,7 +10,7 @@ namespace vey {
 
 const std::vector<Service> &remoteServices() {
     static const std::vector<Service> all = {
-        { "Moonlight", icon::svc_moonlight, "PPSA99002", "prosperolight|moonlight|moonlight ps5", "github.com/BlackBearRevived/ProsperoLight" },
+        { "Moonlight", icon::svc_moonlight, "", "", "own" },
         { "GeForce NOW", icon::svc_gfn, "PPSA99082", "opennow*|geforce now", "github.com/OpenCloudGaming/OpenNOW-PS5" },
         { "Xbox Cloud Gaming", icon::svc_xbox, "PPSA99810", "psbox cloud gaming*|psbox|xbox cloud gaming*", "github.com/RafaelNGP/psbox-cloud-gaming" },
     };

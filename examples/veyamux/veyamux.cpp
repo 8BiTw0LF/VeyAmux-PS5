@@ -84,7 +84,7 @@ public:
         leaving_ = true; if (builder_.joinable()) builder_.join();
         if (!device) return;
         scene_.reset();
-        app_.retro.close(); app_.player.close(); film_.close();
+        app_.retro.close(); app_.player.close(); app_.moon.leave(); app_.live.close(); film_.close();
         gameGen_.close();
         for (Picture *p : { &small_, &large_[0], &large_[1], &large_[2], &between_ }) gpu_.destroy(*p);
         for (vks::Buffer &b : gameStaging_) b.destroy();
@@ -147,7 +147,7 @@ public:
         app_.test = ps5.frameBudget > 0;
         app_.load();
         app_.library.titleRoot = PS5_APP_ROOT; net::start(PS5_APP_ROOT "/assets/cacert.pem"); film_.open(vulkanDevice, getShadersPath() + "veyamux/", maxConcurrentFrames);
-        app_.player.room = &film_;
+        app_.player.room = app_.live.room = &film_; app_.moon.rumble = pad_player_vibrate; app_.moon.triggers = [](int p, const uint8_t *c) { pad_player_triggers(p, c); };
 #if defined(PS5_HOST_REFERENCE)
         app_.dataFolder = PS5_APP_ROOT "/data/veyamux";
 #endif
@@ -167,7 +167,7 @@ public:
             const auto add = [&](int i, int k, int v) { int16_t &x = f[channels * i + k]; x = int16_t(std::clamp(int(x) + v, -32768, 32767)); };      // (stereo goes to the two in front)
             self->music_.fill(game, n); for (int i = 0; i < 2 * n; ++i) add(i / 2, i & 1, game[i]);
             self->app_.retro.audio(game, n); for (int i = 0; i < 2 * n; ++i) add(i / 2, i & 1, game[i]);
-            self->app_.player.audio(f, n, channels, self->headphones_);
+            self->app_.player.audio(f, n, channels, self->headphones_); self->app_.live.audio(f, n, channels, self->headphones_);
             static float loud = 0; const float want = self->sceneLoud_;
             if (loud > .001f || want > 0) { self->synth_.render(game, n); for (int i = 0; i < n; ++i) { loud += (want - loud) * .0002f; for (int k = 0; k < 2; ++k) add(i, k, int(float(game[2 * i + k]) * loud)); } } }, this); }
         applySettings();
@@ -187,7 +187,7 @@ public:
         if (app_.changed) { app_.changed = false; applySettings(); }
         if (app_.quit) quit = true;
         headphones_ = app_.set.speakers == 2;
-        if (const int speakers = app_.page == Page::Film && app_.set.speakers == 1 && app_.player.surround() ? 8 : 2; speakers != speakers_) { speakers_ = speakers; audio_channels(speakers); }
+        if (const int speakers = app_.set.speakers == 1 && ((app_.page == Page::Film && app_.player.surround()) || (app_.page == Page::Live && app_.live.surround())) ? 8 : 2; speakers != speakers_) { speakers_ = speakers; audio_channels(speakers); }
         measureRefresh();
         record();
         submitFrame();
@@ -197,7 +197,7 @@ public:
 private:
     std::atomic<bool> headphones_{ false }; int speakers_ = 2;
     void applySettings() {
-        music_.setStyle(app_.set.theme); music_.setPlaying(app_.set.music && app_.page != Page::Demo && app_.page != Page::Play && app_.page != Page::Film); music_.setVolume(0.04f + 0.056f * float(app_.set.volume));
+        music_.setStyle(app_.set.theme); music_.setPlaying(app_.set.music && app_.page != Page::Demo && app_.page != Page::Play && app_.page != Page::Film && app_.page != Page::Live); music_.setVolume(0.04f + 0.056f * float(app_.set.volume));
         const Theme &t = kThemes[app_.set.theme];
         pad_light_bar(t.light[0], t.light[1], t.light[2]);
     }
@@ -221,6 +221,10 @@ private:
             if (p.left_y > 0.6f) held |= PAD_DOWN;
         }
         if (app_.page == Page::Play) { play(app_.test ? pressed : held); return; }
+        if (app_.page == Page::Live) {
+            LivePad pads[4]; for (int i = 0; i < 4; ++i) { struct pad q{}; if (i) { if (!pad_player(i, &q)) continue; } else { q = p; q.held = app_.test ? pressed : app_.menuOpen() ? held : p.held; } pads[i] = { q.held & ~uint32_t(PAD_INTERCEPTED), q.left_x, q.left_y, q.right_x, q.right_y, q.l2, q.r2, true }; }
+            app_.liveControl(pads, 4, std::min(frameTimer, 0.1f)); return;
+        }
         app_.input(held, pressed);
     }
 
@@ -521,6 +525,15 @@ private:
         app_.filmAspect = float(std::clamp(app_.player.info().aspect, .3, 5.)); write(uiSet_[currentBuffer], 6, *p, smooth_);
     }
 
+    // ---- a game on a PC: every picture as soon as it is there
+    int generated_ = 0;                                // (refreshes since the last picture in between: said on the screen for a while longer)
+    void live(VkCommandBuffer cmd) {
+        if (app_.filmStarted) { app_.filmStarted = false; app_.filmPicture = false; generated_ = 1000; film_.begin(); }
+        Player::Moment m; if (!app_.live.moment(demoRate_, app_.set.smooth, m)) return;
+        Picture *p = film_.draw(cmd, currentBuffer, m, app_.set.smooth, demoRate_); generated_ = film_.generating() ? 0 : std::min(generated_ + 1, 1000); app_.filmPicture = p != nullptr; app_.filmGenerating = generated_ < 60; if (!p) return;
+        app_.filmAspect = film_.aspect(); write(uiSet_[currentBuffer], 6, *p, smooth_);
+    }
+
     void record() {
         VkCommandBuffer cmd = drawCmdBuffers[currentBuffer];
         const VkCommandBufferBeginInfo begin = vks::initializers::commandBufferBeginInfo();
@@ -530,6 +543,7 @@ private:
         sceneLoud_ = app_.page == Page::Demo && app_.demo.built == 100 && app_.set.music ? 1.f : 0.f;
         if (app_.page == Page::Demo) demo(cmd);
         else if (app_.page == Page::Film) film(cmd);
+        else if (app_.page == Page::Live) live(cmd);
         else if (app_.page == Page::Play && app_.retro.state() != RetroPlayer::State::Failed) gamePicture(cmd);
         else if (app_.set.moving || app_.backdropStale) { scene(cmd, uint32_t(app_.set.theme), back_, app_.time); app_.backdropStale = false; }
         app_.draw();

@@ -18,6 +18,7 @@ public:
     // the picture for this refresh (null: none yet). smooth: with pictures in between
     Picture *draw(VkCommandBuffer cmd, uint32_t slot, const Player::Moment &m, bool smooth, double refresh);
     float cost() const { return ms_; }                 // the graphics chip's time for a new pair of pictures, in ms
+    float aspect() const { return height_ ? float(width_) / float(height_) : 16.f / 9; }
     bool generating() const { return generating_; }
 
 private:

@@ -28,6 +28,16 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
      - Nøglerne ligger i `/data/veyamux/media/servers.json` (kun læsbar for VeyAmux), aldrig i adresser eller log.
      - Usikkert på konsollen: om søgningen på netværket (UDP 7359) er tilladt, om skærmen dæmpes under en film, og farten.
      - Prøver: `tests/library_test.cpp` mod `tests/media_server.py`, `tests/player_test.cpp` med film fra `tests/films.py`.
+   - **Moonlight er bygget (27. december 2026), ikke prøvet på konsollen.** `app/live/`:
+     - `live`: det fælles for alt, der spilles et andet sted: tager hele billeder og Opus-pakker imod, afkoder (chippen ét billede ad gangen for lav
+       forsinkelse, ellers FFmpeg), og viser med billeder imellem. **Xbox Cloud og GeForce NOW skal bruge den samme.**
+     - `moonlight`: finder pc'er (mDNS), vækker, parrer (fire tal), spilliste, start og selve strømmen med moonlight-common-c. Pc'en kendes kun på sit
+       certifikat. Nøgler: `/data/veyamux/moonlight/pcs.json` (kun læsbar for VeyAmux).
+     - `triggers`: de adaptive triggere, efter ProsperoLight. `pages`: siderne og menuen i spillet (hold touchpad'en nede; med L3 Select, med R3 Guide).
+     - En titel har ingen `getaddrinfo` og `pthread_setname_np`; rettelserne ligger bag `VEY_PS5` i biblioteket.
+     - Mangler: HDR, mus og tastatur, touchpad som flade, bevægelse, mikrofon. AV1 bruges ikke (chippen kan det ikke).
+     - Prøvet fra ende til anden mod en opdigtet pc, der virkelig streamer (`tests/live_test.cpp`, `tests/live/`), med tabte billeder og en chip, der fejler
+       eller hænger. En rigtig Sunshine har ikke været prøvet. Loggen: `moonlight:` og `live:`.
    - **`app/between`** er den fælles vej: den kører listen af trin fra `framegen/veyamux/plan.c` i titlens Vulkan, på to billeder i enhver størrelse fra
      512 x 384. Testen og retro-spillene bruger den nu; video og streams skal også. MihawkGen er fjernet: på samme klip i 720p gav den 33,02 dB mod
      34,94 dB for vores egen. På tegnet pixelgrafik (256 x 224 forstørret 4 gange) giver vores 35,1 dB. Farten på konsollen er ikke målt.
@@ -64,7 +74,7 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
    - Plads: noterne fylder nu 1,8 KB, så i GTA VI ved siden af Leonida er der ikke plads til begge.
 6. **Flere spil,** en profil pr. spil, og valget i VeyAmux' launcher.
 7. **Emulatorer:** 48 kerner er med, også N64, Dreamcast og PSP (se nedenfor). *Klar til test.*
-8. Senere, ét ad gangen: Moonlight, Xbox Cloud, GeForce NOW, YouTube; Retro TV og opskalering.
+8. Senere, ét ad gangen: Xbox Cloud, GeForce NOW, YouTube; Retro TV og opskalering.
 
 7a. **RetroAchievements og netspil** (27. december 2026), som i Linux-udgaven. *Bygget, ikke prøvet på konsollen.*
    - `app/achievements.cpp` (rcheevos 12.5): softcore. Kun kontoens nøgle gemmes (`/data/veyamux/achievements`, kun læsbar for VeyAmux), aldrig adgangskoden.

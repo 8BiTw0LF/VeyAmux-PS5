@@ -112,6 +112,13 @@ pad_player_vibrate(int player, float large, float small)
 }
 
 void
+pad_player_triggers(int player, const void *effect)
+{
+   (void)player;
+   (void)effect;
+}
+
+void
 pad_player_light_bar(int player, uint8_t r, uint8_t g, uint8_t b)
 {
    (void)player;

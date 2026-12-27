@@ -31,4 +31,12 @@ void Head::add(const int16_t *in, int count, int16_t *out) {
     }
 }
 
+void speakers(const int16_t *from, int count, int of, int16_t *to, int channels, Head *head) {
+    const auto add = [](int16_t &x, float v) { x = int16_t(std::clamp(int(x) + int(v), -32768, 32767)); };
+    if (of == 2) { for (int i = 0; i < count; ++i) for (int c = 0; c < 2; ++c) add(to[i * channels + c], from[i * 2 + c]); }
+    else if (channels == 8) { static const int place[8] = { 0, 1, 2, 3, 6, 7, 4, 5 }; for (int i = 0; i < count; ++i) for (int c = 0; c < 8; ++c) add(to[i * 8 + c], from[i * 8 + place[c]]); }
+    else if (head) head->add(from, count, to);
+    else for (int i = 0; i < count; ++i) for (int c = 0; c < 2; ++c) { const int16_t *s = from + i * 8; add(to[i * 2 + c], .3204f * (s[c] + .7071f * (float(s[2]) + s[4 + c] + s[6 + c]))); }        // (so that all of them at their loudest just fit)
+}
+
 }  // namespace vey

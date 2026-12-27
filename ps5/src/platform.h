@@ -90,6 +90,8 @@ int pad_player_readings(int player, const struct pad_reading **readings);
 /* Rumble: the large and the small motor, 0..1 each; 0, 0 stops it. */
 void pad_vibrate(float large, float small);
 void pad_player_vibrate(int player, float large, float small);
+/* The adaptive triggers: 120 bytes as scePadSetTriggerEffect takes them (app/live/triggers.cpp). */
+void pad_player_triggers(int player, const void *effect);
 /* The light bar's colour. */
 void pad_light_bar(uint8_t r, uint8_t g, uint8_t b);
 void pad_player_light_bar(int player, uint8_t r, uint8_t g, uint8_t b);

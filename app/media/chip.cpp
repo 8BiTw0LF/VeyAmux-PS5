@@ -87,7 +87,7 @@ struct ChipDecoder::Slots { std::atomic<bool> held[kSlots] = {}; uint8_t *at[kSl
 
 struct ChipDecoder::Console {};
 ChipDecoder::ChipDecoder() = default; ChipDecoder::~ChipDecoder() = default;
-bool ChipDecoder::open(const AVCodecParameters *, ChipRoom &, std::string &error) { error = "this is no console"; return false; }
+bool ChipDecoder::open(const AVCodecParameters *, ChipRoom &, std::string &error, bool) { error = "this is no console"; return false; }
 void ChipDecoder::close() {} int ChipDecoder::send(const AVPacket *) { return AVERROR(EINVAL); } int ChipDecoder::receive(AVFrame *) { return AVERROR(EAGAIN); }
 bool ChipDecoder::again() { return false; } bool ChipDecoder::stuck() const { return false; } void ChipDecoder::leave() {}
 
@@ -122,8 +122,8 @@ bool ChipDecoder::filter() {
     return true;
 }
 
-bool ChipDecoder::open(const AVCodecParameters *p, ChipRoom &room, std::string &error) {
-    close(); if (gone) { error = "given up earlier"; return false; }
+bool ChipDecoder::open(const AVCodecParameters *p, ChipRoom &room, std::string &error, bool live) {
+    close(); live_ = live; if (gone) { error = "given up earlier"; return false; }
     const bool h264 = p->codec_id == AV_CODEC_ID_H264; hevc_ = p->codec_id == AV_CODEC_ID_HEVC; vp9_ = p->codec_id == AV_CODEC_ID_VP9;
     deep_ = p->format == AV_PIX_FMT_YUV420P10LE; const bool plain = p->format == AV_PIX_FMT_YUV420P || p->format == AV_PIX_FMT_YUVJ420P;
     if (!(h264 || hevc_ || vp9_) || !(plain || (deep_ && !h264))) { error = "a kind it does not know"; return false; }
@@ -141,6 +141,7 @@ bool ChipDecoder::open(const AVCodecParameters *p, ChipRoom &room, std::string &
     DecoderMemory &m = c.memory; int e = 0;
     // four pictures at a time when there is memory for it, else one
     for (const uint32_t depth : { 4u, 1u }) {
+        if (live && depth > 1) continue;               // (each at a time is a picture later)
         d.depth = depth; m = {}; m.size = sizeof(m); step = "decoder memory"; if ((e = sceVideodec2QueryDecoderMemoryInfo(&d, &m))) continue;
         c.cpuSize = round16k(m.cpuBytes); step = "processor memory"; if ((e = sceKernelMapNamedFlexibleMemory(&m.cpu, c.cpuSize, 3, 0, "VeyAmuxFilm"))) { m.cpu = nullptr; continue; }
         c.cpu = m.cpu; break;
@@ -159,7 +160,7 @@ bool ChipDecoder::open(const AVCodecParameters *p, ChipRoom &room, std::string &
     sets_.clear(); if (!packed && !vp9_ && p->extradata) sets_.assign(p->extradata, p->extradata + p->extradata_size);
     step = "filter"; if (!filter()) return fail(-1);
     logLine("film: decoded by the console's chip: %s%s, room for %d x %d, %u at a time, %zu MB", avcodec_get_name(p->codec_id), deep_ ? " 10 bit" : "", w, h, d.depth, (c.compute.size + c.gpu.size + c.both.size + c.input.size + c.cpuSize + slots_->bytes * kSlots) >> 20);
-    lead_ = start_ = true; needKey_ = ended_ = told_ = false; waited_ = bad_ = badKeys_ = given_ = inputs_ = 0; return true;
+    lead_ = start_ = true; needKey_ = ended_ = told_ = false; failed_ = false; waited_ = bad_ = badKeys_ = given_ = inputs_ = 0; return true;
 }
 
 void ChipDecoder::close() {
@@ -209,11 +210,15 @@ int ChipDecoder::one(const uint8_t *au, size_t size, int64_t pts, bool shown, bo
     if (size > kInput) return AVERROR(ENOMEM);
     uint8_t *in = static_cast<uint8_t *>(c_->input.at) + size_t(inputs_++ % kInputs) * kInput; std::memcpy(in, au, size);
     const int i = slot(); if (i < 0) return AVERROR(ENOMEM);
+    if (live_ && failed_) { failed_ = false; if (const int e = call([&] { return sceVideodec2Reset(c_->decoder); }); e || left_) return AVERROR_EXTERNAL; }      // (this is the key picture it waited for)
     DecoderInput di{ sizeof(di), in, size, uint64_t(pts), ~uint64_t(0), 0 }; DecoderFrame df{ sizeof(df), slots_->at[i], slots_->bytes, 0, 0 }; DecoderOutput o{}; o.size = sizeof(o);
-    const int e = call([&] { return sceVideodec2Decode(c_->decoder, &di, &df, &o); }); if (left_) return AVERROR_EXTERNAL;
+    int e = call([&] { return sceVideodec2Decode(c_->decoder, &di, &df, &o); }); if (left_) return AVERROR_EXTERNAL;
+    if (live_ && !e && !o.valid) { o = {}; o.size = sizeof(o); e = call([&] { return sceVideodec2Flush(c_->decoder, &df, &o); }); if (left_) return AVERROR_EXTERNAL; }        // it keeps one back: asked for now
+    if (live_ && !e && !o.valid) e = -1;
     if (++given_ == 1 || (o.valid && !told_)) logLine("film: chip, picture %d: %08x, %u x %u, %u bytes a row", given_, unsigned(e), o.width, o.height, o.pitchBytes);
     told_ = told_ || o.valid; if (key) needKey_ = e != 0;
     if (e) {
+        if (live_) { if (++bad_ == 1) logLine("live: the chip refused a picture: %08x", unsigned(e)); start_ = failed_ = true; times_.clear(); return bad_ > 8 ? AVERROR_EXTERNAL : 0; }
         // before the first picture after a jump some may be made from what never came
         if (++bad_ == 1) logLine("film: the chip refused a picture: %08x", unsigned(e));
         return bad_ > (told_ ? 32 : 8) || (key && ++badKeys_ > 1) ? AVERROR_EXTERNAL : 0;
