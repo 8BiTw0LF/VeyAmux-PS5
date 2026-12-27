@@ -101,7 +101,8 @@ def main():
     write_text(out / "title/LICENSE.md", ROOT, rev, "LICENSE-foundation.md")
     libraries = [("external/imgui/LICENSE.txt", "imgui-LICENSE.txt"), ("external/ktx/LICENSE.md", "ktx-LICENSE.md"),
                  ("external/ktx/NOTICE.md", "ktx-NOTICE.md"), ("external/tinygltf/LICENSE", "tinygltf-LICENSE"),
-                 ("ps5/third_party/volk/LICENSE.md", "volk-LICENSE.md")]
+                 ("ps5/third_party/volk/LICENSE.md", "volk-LICENSE.md"),
+                 ("app/abyssal/LICENSE.abyssal-garden", "abyssal-garden-LICENSE.txt"), ("external/webgpu/LICENSE", "webgpu-headers-LICENSE.txt")]
     for path, dest in libraries:
         write_text(out / "title" / dest, ROOT, rev, path)
     glm = git(ROOT, "ls-tree", rev, "external/glm").split()[2]

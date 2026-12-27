@@ -1,5 +1,6 @@
 // VeyAmux's pages: what they show, and what the pad does on them. No Vulkan and nothing of the console in here.
 #pragma once
+#include <atomic>
 #include <map>
 #include <set>
 #include <string>
@@ -26,6 +27,9 @@ struct Demo {
     int preset = 0, rate = 30, wanted = 120, shown = 60;     // the game's fps, the fps wanted, and what the screen can show of it
     bool compare = true, slow = false, ok = true, restart = true;
     float ms = 0;                                      // the graphics chip's time for a generated frame
+    std::atomic<int> built{ 0 };                       // the scene: how much of its world is there, in percent; 100: it can be shown
+    float swim[5] = {};                                // the pad steers through it: forward, right, up, and the look, -1..1
+    bool fast = false;
 };
 
 class App {

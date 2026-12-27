@@ -15,7 +15,7 @@ It is the console's side of [VeyAmux for Linux](https://github.com/8BiTw0LF/VeyA
 - **Retro games:** 48 libretro cores for 46 systems, from the NES to the Nintendo 64, Dreamcast and PSP, with save states, going on where you left a game,
   the picture of an old TV, four controllers, and 60 → 120 fps with frame generation. Two games need no files at all: Mr. Boom and
   2048. **[Add your own games, BIOS files and cores](docs/CORES.md).** No games or BIOS files are included.
-- **Try frame generation:** a drive through a neon street at 30, 40 or 60 fps, with [MihawkGen](https://github.com/mihawk-99/PS5_MihawkGen)
+- **Try frame generation:** [Abyssal Garden](https://github.com/Noniv/abyssal-garden), a world under water, at 30, 40 or 60 fps, with [MihawkGen](https://github.com/mihawk-99/PS5_MihawkGen)
   making the frames in between, up to 120 fps. Compare side by side, or in slow motion, and see what a frame costs.
 - **Four themes** with moving backgrounds, each with its own style of the music, and **eight languages**.
 

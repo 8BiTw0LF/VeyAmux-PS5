@@ -62,6 +62,8 @@
 #include "ps5_samples.h"
 #include <sys/stat.h>
 #include <unistd.h>
+#include "../../app/abyssal/AbyssalAudio.h"
+#include "../../app/abyssal/AbyssalScene.h"
 #include "../../app/app.h"
 #include "../../app/gpu.h"
 #include "../../app/music.h"

@@ -24,14 +24,15 @@ T(fromWeb, "Free and made by others:", "Gratis og lavet af andre:", "Kostenlos u
 T(appRefused, "The app could not be opened", "Appen kunne ikke åbnes", "Die App konnte nicht geöffnet werden", "No se pudo abrir la aplicación", "L'application n'a pas pu être ouverte", "Appen kunde inte öppnas", "Appen kunne ikke åpnes", "Не удалось открыть приложение")
 T(settings, "Settings", "Indstillinger", "Einstellungen", "Ajustes", "Réglages", "Inställningar", "Innstillinger", "Настройки")
 T(tryTitle, "Try frame generation", "Prøv frame generation", "Frame Generation ausprobieren", "Prueba la generación de fotogramas", "Essaie la génération d'images", "Prova bildgenerering", "Prøv bildegenerering", "Попробуйте генерацию кадров")
-T(trySub, "A drive through a neon street, made to be hard: without generated frames on the left, with them on the right.",
-  "En køretur gennem en neongade, der er lavet til at være svær: uden genererede billeder til venstre, med dem til højre.",
-  "Eine Fahrt durch eine Neonstraße, absichtlich schwierig: links ohne erzeugte Bilder, rechts mit ihnen.",
-  "Un paseo por una calle de neón, hecho para ser difícil: a la izquierda sin fotogramas generados, a la derecha con ellos.",
-  "Un trajet dans une rue de néons, difficile exprès : sans images générées à gauche, avec à droite.",
-  "En tur genom en neongata, gjord för att vara svår: utan genererade bilder till vänster, med dem till höger.",
-  "En kjøretur gjennom en neongate, laget for å være vanskelig: uten genererte bilder til venstre, med dem til høyre.",
-  "Поездка по неоновой улице, нарочно сложная: слева без сгенерированных кадров, справа с ними.")
+T(trySub, "Abyssal Garden, a world under water that is hard to get right: without generated frames on the left, with them on the right. Swim with the sticks.",
+  "Abyssal Garden, en undervandsverden, der er svær at ramme rigtigt: uden genererede billeder til venstre, med dem til højre. Svøm med styrepindene.",
+  "Abyssal Garden, eine schwierige Welt unter Wasser: links ohne erzeugte Bilder, rechts mit ihnen. Schwimme mit den Sticks.",
+  "Abyssal Garden, un mundo submarino difícil de clavar: a la izquierda sin fotogramas generados, a la derecha con ellos. Nada con los joysticks.",
+  "Abyssal Garden, un monde sous-marin difficile à bien rendre : sans images générées à gauche, avec à droite. Nage avec les sticks.",
+  "Abyssal Garden, en svår värld under vatten: utan genererade bilder till vänster, med dem till höger. Simma med spakarna.",
+  "Abyssal Garden, en vanskelig verden under vann: uten genererte bilder til venstre, med dem til høyre. Svøm med stikkene.",
+  "Abyssal Garden, сложный подводный мир: слева без сгенерированных кадров, справа с ними. Плавайте стиками.")
+T(building, "The world under water is being built", "Undervandsverdenen bygges", "Die Unterwasserwelt entsteht", "Se está creando el mundo submarino", "Le monde sous-marin se construit", "Undervattensvärlden byggs", "Undervannsverdenen bygges", "Создаётся подводный мир")
 T(choose, "Choose", "Vælg", "Auswählen", "Elegir", "Choisir", "Välj", "Velg", "Выбрать")
 T(back, "Back", "Tilbage", "Zurück", "Atrás", "Retour", "Tillbaka", "Tilbake", "Назад")
 T(themeHint, "Theme", "Tema", "Design", "Tema", "Thème", "Tema", "Tema", "Тема")

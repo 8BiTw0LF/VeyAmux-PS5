@@ -15,11 +15,11 @@
 using namespace vey;
 
 class VulkanExample : public VulkanExampleBase {
-    static constexpr uint32_t kQuads = 8192, kCovers = 48, kSets = ThemeCount + 1;   // the backgrounds and the demo's scene
+    static constexpr uint32_t kQuads = 8192, kCovers = 48, kSets = ThemeCount;   // the backgrounds
 #if defined(PS5_HOST_REFERENCE)
-    static constexpr uint32_t kBackW = 1920, kBackH = 1080, kDemoW = 1920, kDemoH = 1080;
+    static constexpr uint32_t kBackW = 1920, kBackH = 1080, kDemoW = 1280, kDemoH = 720, kSceneW = 640, kSceneH = 360;
 #else
-    static constexpr uint32_t kBackW = 2560, kBackH = 1440, kDemoW = 3840, kDemoH = 2160;
+    static constexpr uint32_t kBackW = 2560, kBackH = 1440, kDemoW = 3840, kDemoH = 2160, kSceneW = 1920, kSceneH = 1080;
 #endif
     struct SceneUniforms { float matrix[16]; float opacity, time, aspect, unused; };
 
@@ -42,6 +42,9 @@ class VulkanExample : public VulkanExampleBase {
     uint64_t frame_ = 0;
     // the demo
     fg_context *gen_ = nullptr;
+    std::unique_ptr<abyssal::Scene> scene_;             // Abyssal Garden; its world is built on a thread the first time
+    std::thread builder_; std::string sceneError_; bool sceneAsked_ = false, swimming_ = false; double flight_ = 0; std::atomic<bool> leaving_{ false };
+    abyssal::Synth synth_; std::atomic<float> sceneLoud_{ 0 };     // the sound of the sea, while the scene is shown
     bool demoOpen_ = false;
     int64_t demoStep_ = 0, demoReal_ = -1;
     int demoMade_ = -1;
@@ -77,7 +80,9 @@ public:
     }
     ~VulkanExample() override {
         if (sound_) audio_stop();
+        leaving_ = true; if (builder_.joinable()) builder_.join();
         if (!device) return;
+        scene_.reset();
         app_.retro.close();
         fg_context_destroy(gameGen_);
         for (Picture *p : { &small_, &large_[0], &large_[1], &large_[2], &between_ }) gpu_.destroy(*p);
@@ -151,9 +156,12 @@ public:
             self->music_.fill(f, n);
             static int16_t game[2 * 1024]; if (n > 1024) return;
             self->app_.retro.audio(game, n);
-            for (int i = 0; i < 2 * n; ++i) f[i] = int16_t(std::clamp(int(f[i]) + int(game[i]), -32768, 32767)); }, this); }
+            for (int i = 0; i < 2 * n; ++i) f[i] = int16_t(std::clamp(int(f[i]) + int(game[i]), -32768, 32767));
+            static float loud = 0; const float want = self->sceneLoud_;
+            if (loud > .001f || want > 0) { self->synth_.render(game, n); for (int i = 0; i < n; ++i) { loud += (want - loud) * .0002f; for (int k = 0; k < 2; ++k) f[2 * i + k] = int16_t(std::clamp(int(f[2 * i + k]) + int(float(game[2 * i + k]) * loud), -32768, 32767)); } } }, this); }
         applySettings();
         logLine("start: sound %s", sound_ ? "ready" : "off");
+        abyssal::lockQueues();
         prepared = true;
     }
 
@@ -188,6 +196,10 @@ private:
                 { "square", PAD_SQUARE }, { "triangle", PAD_TRIANGLE }, { "options", PAD_OPTIONS }, { "l1", PAD_L1 }, { "r1", PAD_R1 }, { "touch", PAD_TOUCH_PAD }, { "menu", PAD_L3 | PAD_R3 } };
             held = pressed = 0;
             for (const Ps5Press &s : ps5Presses) if (s.frame == ps5.framesDrawn) for (const auto &n : names) if (s.action == n.first) pressed |= n.second;
+        } else if (app_.page == Page::Demo) {           // the sticks swim
+            const auto far = [](float v) { return std::fabs(v) < .15f ? 0.f : v; };
+            const float swim[5] = { -far(p.left_y), far(p.left_x), (p.r2 > .1f ? p.r2 : 0.f) - (p.l2 > .1f ? p.l2 : 0.f), far(p.right_x), far(p.right_y) };
+            std::copy(swim, swim + 5, app_.demo.swim); app_.demo.fast = (p.held & PAD_L3) != 0;
         } else {                                        // the stick steers too
             if (p.left_x < -0.6f) held |= PAD_LEFT;
             if (p.left_x > 0.6f) held |= PAD_RIGHT;
@@ -305,7 +317,7 @@ private:
         return p;
     }
     void makePipelines() {
-        static const char *const scenes[kSets] = { "bg_vice.frag", "bg_code.frag", "bg_inferno.frag", "bg_retro.frag", "drive.frag" };
+        static const char *const scenes[kSets] = { "bg_vice.frag", "bg_code.frag", "bg_inferno.frag", "bg_retro.frag" };
         for (uint32_t i = 0; i < kSets; ++i) scenePipe_[i] = pipeline("full.vert", scenes[i], scenePipeLayout_, VK_FORMAT_R8G8B8A8_UNORM, false, false);
         uiPipe_ = pipeline("ui.vert", "ui.frag", uiPipeLayout_, swapChain.colorFormat, true, true);
     }
@@ -345,7 +357,7 @@ private:
     bool openDemo() {
         if (demoOpen_) return gen_ != nullptr;
         demoOpen_ = true;
-        const VkImageUsageFlags use = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
+        const VkImageUsageFlags use = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
         for (Picture *p : { &real_[0], &real_[1], &real_[2], &made_ }) if (!gpu_.make(*p, kDemoW, kDemoH, VK_FORMAT_R8G8B8A8_UNORM, use)) return false;
         fg_create_info ci{}; ci.device = device; ci.physical_device = physicalDevice; ci.width = kDemoW; ci.height = kDemoH; ci.slots = maxConcurrentFrames; ci.output_format = VK_FORMAT_R8G8B8A8_UNORM;
         char error[256] = "";
@@ -369,14 +381,40 @@ private:
         const float ms = float(double(t[1] - t[0]) * double(deviceProperties.limits.timestampPeriod) / 1e6);
         app_.demo.ms = app_.demo.ms <= 0 ? ms : app_.demo.ms * 0.95f + ms * 0.05f;
     }
+    bool openScene() {
+        Demo &d = app_.demo;
+        if (sceneAsked_) { if (d.built >= 0) return true; if (builder_.joinable()) { builder_.join(); logLine("the demo's scene: %s", sceneError_.c_str()); } return false; }
+        sceneAsked_ = true; scene_ = std::make_unique<abyssal::Scene>();
+        abyssal::GpuSetup g; g.physical = physicalDevice; g.device = device; g.queue = queue; g.family = vulkanDevice->queueFamilyIndices.graphics; g.anisotropy = vulkanDevice->enabledFeatures.samplerAnisotropy == VK_TRUE; g.shaders = getShadersPath() + "veyamux/abyssal-";
+        builder_ = std::thread([this, g, &d] {
+            const auto from = std::chrono::steady_clock::now();
+            bool ok = false; try { ok = scene_->init(g, int(kSceneW), int(kSceneH), [&](const char *what, double k) { struct Stop {}; if (leaving_) throw Stop{}; logLine("the demo's scene: %s", what); d.built = std::min(99, int(k * 100)); }, sceneError_); } catch (...) { sceneError_ = "stopped"; }     // (VeyAmux is closing, or there is no memory for it)
+            logLine("the demo's scene: %s after %.1f s", ok ? "ready" : "failed", std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count());
+            d.built = ok ? 100 : -1;
+        });
+        if (app_.test && !std::getenv("VEYAMUX_NOWAIT")) builder_.join();     // (pictures of the page itself)
+        return true;
+    }
     void demo(VkCommandBuffer cmd) {
         Demo &d = app_.demo;
-        d.ok = openDemo();
-        if (!d.ok) return;
+        d.ok = openDemo() && openScene();
+        if (!d.ok || d.built < 100) return;
         if (d.restart) { d.restart = false; demoReal_ = -1; }
         const int rate = d.rate, refresh = int(demoRate_);
         const double speed = d.slow ? 0.25 : 1.0;
-        const auto draw = [&](int64_t n) { scene(cmd, ThemeCount, real_[n % 3], float(std::fmod(double(n) / rate * speed, 600.0))); };
+        const auto draw = [&](int64_t n) {
+            abyssal::Controls in; const float *const s = d.swim; for (int i = 0; i < 5; ++i) swimming_ |= s[i] != 0;
+            in.forward = double(s[0]); in.right = double(s[1]); in.up = double(s[2]); in.stickX = double(s[3]); in.stickY = double(s[4]); in.fast = d.fast;
+            const double step = speed / rate; flight_ += step;
+            const VkImage drawn = scene_->frame(step, swimming_ ? -1 : flight_, in);
+            double x, y, z; scene_->camera(x, y, z); synth_.setCamera(x, y, z);
+            if (!drawn) { logLine("the demo's scene: %s", scene_->error().c_str()); return; }
+            Picture &to = real_[n % 3]; Picture from; from.image = drawn; from.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            Gpu::to(cmd, from, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL); Gpu::to(cmd, to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, true);
+            VkImageBlit b{}; b.srcSubresource = b.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }; b.srcOffsets[1] = { int32_t(kSceneW), int32_t(kSceneH), 1 }; b.dstOffsets[1] = { int32_t(kDemoW), int32_t(kDemoH), 1 };
+            vkCmdBlitImage(cmd, from.image, from.layout, to.image, to.layout, 1, &b, VK_FILTER_LINEAR);
+            Gpu::to(cmd, from, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL); Gpu::to(cmd, to, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        };
         if (demoReal_ < 0) { demoStep_ = 0; demoReal_ = 1; demoMade_ = -1;   // two frames to begin with (each needs uniforms of its own: one now, one next time)
             draw(1); real_[0].layout == VK_IMAGE_LAYOUT_UNDEFINED ? Gpu::to(cmd, real_[0], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, true) : (void)0;
             for (Picture *p : { &real_[2], &made_ }) if (p->layout == VK_IMAGE_LAYOUT_UNDEFINED) Gpu::to(cmd, *p, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, true);
@@ -480,6 +518,8 @@ private:
         const VkCommandBufferBeginInfo begin = vks::initializers::commandBufferBeginInfo();
         VK_CHECK_RESULT(vkBeginCommandBuffer(cmd, &begin));
         updateCovers(cmd);
+        if (app_.page != Page::Demo) swimming_ = false;
+        sceneLoud_ = app_.page == Page::Demo && app_.demo.built == 100 && app_.set.music ? 1.f : 0.f;
         if (app_.page == Page::Demo) demo(cmd);
         else if (app_.page == Page::Play && app_.retro.state() != RetroPlayer::State::Failed) gamePicture(cmd);
         else if (app_.set.moving || app_.backdropStale) { scene(cmd, uint32_t(app_.set.theme), back_, app_.time); app_.backdropStale = false; }

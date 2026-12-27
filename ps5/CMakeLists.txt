@@ -76,7 +76,7 @@ else()
 	set(surface_platform _DIRECT2DISPLAY)
 endif()
 # VeyAmux's own parts
-file(GLOB veyamux_sources CONFIGURE_DEPENDS ${ROOT}/app/*.cpp ${ROOT}/app/core/*.cpp ${ROOT}/framegen/src/*.cpp)
+file(GLOB veyamux_sources CONFIGURE_DEPENDS ${ROOT}/app/*.cpp ${ROOT}/app/core/*.cpp ${ROOT}/app/abyssal/*.cpp ${ROOT}/framegen/src/*.cpp)
 if(PS5_HOST_REFERENCE)
 	list(FILTER veyamux_sources EXCLUDE REGEX "/app/core/")   # (the PC loads its own cores)
 endif()

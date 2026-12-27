@@ -147,6 +147,7 @@ void App::press(uint32_t b) {
         break; }
     case Page::Demo: {
         if (b == PAD_CIRCLE) { go(Page::Start); break; }
+        if (demo.built < 100) break;
         option_ = std::clamp(option_ + dx, 0, 3);
         const int step = b == PAD_CROSS || dy < 0 ? 1 : dy > 0 ? -1 : 0;
         if (!step) break;
@@ -677,6 +678,13 @@ void App::drawDemo() {
     if (!demo.ok) {
         ui.fill(0, 0, W, H, c.bg); top();
         ui.fit(t(tr::noNetwork), W / 2, H / 2 - 30, 1500, { c.strong, 34, c.heading }, Align::Center); hints({ { "○", t(tr::back) } }, H - 62);
+        return;
+    }
+    if (demo.built < 100) {                            // (once, the first time)
+        const float bw = 620; ui.fill(0, 0, W, H, c.bg); top();
+        ui.fit(t(tr::building), W / 2, H / 2 - 66, 1500, { c.strong, 34, c.heading }, Align::Center);
+        ui.fill(W / 2 - bw / 2, H / 2 + 6, bw, 14, c.text.alpha(.14f), 7 * c.round); ui.shape(FillRight, W / 2 - bw / 2, H / 2 + 6, std::max(14.f, bw * float(demo.built) / 100), 14, c.g0, c.g1, 7 * c.round);
+        hints({ { "○", t(tr::back) } }, H - 62);
         return;
     }
     ui.picture(PictureB, 0, 0, W, H, 0);
