@@ -22,7 +22,7 @@ static int32_t game_register(int32_t h, int32_t s, int32_t st, const uint64_t *b
 static int64_t memory_size(void) { return 1ll << 33; }
 static int32_t memory_free(int64_t from, int64_t to, uint64_t align, int64_t *at, uint64_t *size) { if (from || to != 1ll << 33 || align != 0x10000) c->wrong = 3; *at = 4096; *size = 77 << 20; return 0; }
 
-static int lost, dead_at, dumb;                     /* what the made-up console does wrong */
+static int lost, dead_at, dumb; static intptr_t away;                     /* what the made-up console does wrong */
 int kernel_dynlib_handle(pid_t p, const char *l, uint32_t *h) { (void)p; if (!strcmp(l, "libkernel.sprx")) { *h = 1; return 0; } if (!strcmp(l, "libSceAgc.sprx")) { *h = 2; return 0; } if (!strcmp(l, "libSceVideoOut.sprx")) { *h = 3; return 0; } return -1; }
 intptr_t kernel_dynlib_dlsym(pid_t p, uint32_t h, const char *n) {
     static const struct { uint32_t h; const char *n; void *f; } t[] = { { 2, "sceAgcDcbSetFlip", game_flip }, { 3, "sceVideoOutRegisterBuffers2", game_register }, { 1, "sceKernelGetDirectMemorySize", memory_size }, { 1, "sceKernelAvailableDirectMemorySize", memory_free } };
@@ -31,7 +31,7 @@ intptr_t kernel_dynlib_dlsym(pid_t p, uint32_t h, const char *n) {
     return 0;
 }
 static int memory(pid_t p) { char path[64]; snprintf(path, sizeof(path), "/proc/%d/mem", (int)p); return open(path, O_RDWR); }
-int kernel_proc_copyout(pid_t p, intptr_t a, void *to, size_t n) { if (dumb) return 0; const int f = memory(p); const ssize_t k = f < 0 ? -1 : pread(f, to, n, a); if (f >= 0) close(f); return k == (ssize_t)n ? 0 : -1; }
+int kernel_proc_copyout(pid_t p, intptr_t a, void *to, size_t n) { if (dumb) return 0; if (away && a < away + 0x1000 && a + (intptr_t)n > away) return -1; const int f = memory(p); const ssize_t k = f < 0 ? -1 : pread(f, to, n, a); if (f >= 0) close(f); return k == (ssize_t)n ? 0 : -1; }
 static int writes;
 int kernel_proc_copyin(pid_t p, const void *from, intptr_t a, size_t n) { if (++writes == dead_at) return -1; const int f = memory(p); const ssize_t k = f < 0 ? -1 : pwrite(f, from, n, a); if (f >= 0) close(f); return k == (ssize_t)n ? 0 : -1; }
 int kernel_get_vmem_protection(pid_t p, intptr_t a, size_t n) {
@@ -74,7 +74,10 @@ int main(void) {
     use.code_room = 16; KEEPS(HOOK_CODE, "too little room for the code"); use = at; use.data_room = 16; KEEPS(HOOK_DATA, "too little room for the data"); use = at;
     lost = 2; KEEPS(HOOK_FUNCTIONS, "not the console's flip"); lost = 3; KEEPS(HOOK_FUNCTIONS, "not the console's registration"); lost = 0;
     use.code = (uint64_t)code + 0x100; use.code_room = 0xf00; KEEPS(HOOK_CODE, "code in the way"); use = at; use.code = at.data; KEEPS(HOOK_CODE, "a place that cannot run"); use = at; use.data = (uint64_t)data; use.data_room = 0x880; KEEPS(HOOK_DATA, "data in the way"); use = at; use.data = at.code; KEEPS(HOOK_DATA, "a place that cannot be written"); use = at;
-    dumb = 1; KEEPS(HOOK_READ, "reads that bring nothing"); check(same, same ? "whatever stops it before the first write, the game is as it was, and runs on" : failed);
+    dumb = 1; KEEPS(HOOK_WAIT, "reads that bring nothing"); check(same, same ? "whatever stops it before the first write, the game is as it was, and runs on" : failed);
+    away = (intptr_t)code + 0x1000; /* the page all of its room is on */
+    use.code = (uint64_t)code + 0x1100; use.code_room = 0xf00; { const int e = hook_enter(p, &use, &where, &detail); away = 0; picture(p, after); same = e == HOOK_WAIT && !memcmp(before, after, sizeof(before)) && strstr(hook_seen(), "code: 3840 bytes unread") != NULL; }
+    use = at; check(same, "a page that is not there yet: it waits, and the game is not touched"); if (!same) puts(hook_seen());
     same = 1; int total = 0;                          /* every single write fails once */
     for (dead_at = 1; dead_at < 20; ++dead_at) { writes = 0; const int e = hook_enter(p, &at, &where, &detail); if (e == HOOK_IN) break; ++total; picture(p, after); same &= !memcmp(before[2], after[2], PAGE); const unsigned char none[0x1000] = { 0 }; const int f1 = memory(p); same &= pwrite(f1, none, 0x1000, (off_t)at.code) == 0x1000 && pwrite(f1, none, 0x1000, (off_t)at.data) == 0x1000; close(f1); }
     dead_at = 0; if (total != 6) printf("     %d writes\n", total); check(same && total == 6, "a write that fails: both pointers are the game's own again");

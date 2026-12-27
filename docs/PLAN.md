@@ -18,8 +18,11 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
      den sidste side bag spillets egen kode. Stedet regnes ud fra hovedet i spillets `eboot.bin`.
    - *Bekræftet på 14.42 (27. december):* i Hollow Knight: Silksong gik krogen ind, og spillet kørte 177 s med ca. 117 billeder i sekundet:
      3 buffere, 3840 x 2160, format `8000000022000000`, **komprimerede (`208`)**.
-   - GTA VI: Leonidas første stykke lå, hvor vi ville ind. Krogen søger nu efter et frit stykke midt i pladsen, og testen lægger alle
-     Leonidas stykker (01.003.001) ind først. Holder et andet værktøj spillet, venter vi.
+   - *Bekræftet (27. december):* MARVEL Tōkon: Fighting Souls kørte 116 s med krogen: 2 buffere i 4K, format `8100000022000000`, **ikke
+     komprimerede**, ca. 56 billeder i sekundet, 230 MiB fri ved start. Det er det bedste spil at bygge trin 5 på.
+   - **GTA VI er ikke løst:** to gange blev der ikke fundet plads bag koden (trin 5). Brugeren bruger ikke Leonida, så det er ikke den.
+     Formodning: siden var ikke hentet ind endnu, da spillet var 84 ms gammelt. Krogen venter nu på den, og loggen skriver, hvad den så.
+   - Krogen søger et frit stykke midt i pladsen, så andre værktøjer kan bruges samtidig; testen lægger alle Leonidas stykker ind.
    - Loggen (`fg:`) viser trin, buffere, format, komprimering, billeder pr. sekund og ledig grafikhukommelse. Det skal bruges til trin 5.
 5. **Et ekstra billede i ét spil,** offline: først en ren kopi af det forrige billede for at få takten på plads, så VeyAmux' egen beregning fra
    Linux-udgaven (brugerens ønske): `LxLuma`, `LxLkLevel`, `LxMvFill`, `LxMvSelect` og `LxInterp` variant 4. Den bruger kun færdige billeder. Takten fra XRS Sync (se nedenfor).

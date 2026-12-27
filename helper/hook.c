@@ -91,17 +91,33 @@ static int put(pid_t game, uint64_t at, const void *from, size_t size) {   /* wi
     return 0;
 }
 /* A stretch of the room that nobody uses, with 64 bytes free around it, as near as possible to `wish`. Other tools for a game put their
- * pieces there too, most from the start on, and some of them only later: neither the start nor the end is a good place. 0: none */
-static uint64_t stretch(pid_t game, uint64_t room, uint64_t size, size_t need, uint64_t wish) {
+ * pieces there too, most from the start on, and some of them only later: neither the start nor the end is a good place. What cannot be
+ * read counts as used. 0: none */
+struct look { unsigned unread, used, longest, first; unsigned char bytes[16]; };
+static struct look looks[2];                        /* the code's room, and the notes' */
+static uint64_t stretch(pid_t game, uint64_t room, uint64_t size, size_t need, uint64_t wish, struct look *l) {
     static unsigned char b[0x4000]; enum { MARGIN = 64 }; uint64_t best = 0, far = ~0ull;
-    if (size > sizeof(b) || size < need + 2 * MARGIN) return 0;
-    for (size_t at = 0; at < size; ) { size_t n = 0x1000 - (size_t)((room + at) & 0xfff); if (n > size - at) n = size - at; if (get(game, room + at, b + at, n) != 0) return 0; at += n; }
+    memset(l, 0, sizeof(*l)); if (size > sizeof(b) || !size) return 0;
+    for (size_t at = 0; at < size; ) {
+        size_t n = 0x1000 - (size_t)((room + at) & 0xfff); if (n > size - at) n = size - at;
+        if (get(game, room + at, b + at, n) != 0) { memset(b + at, 1, n); l->unread += (unsigned)n; } else for (size_t i = at; i < at + n; ++i) if (b[i]) { if (!l->used++) { l->first = (unsigned)i; memcpy(l->bytes, b + i, size - i < 16 ? size - i : 16); } }
+        at += n;
+    }
     for (size_t at = 0, clear = 0; at < size; ++at) {               /* clear: how many zeros end here */
-        clear = b[at] ? 0 : clear + 1; if (clear < need + 2 * MARGIN) continue;
+        clear = b[at] ? 0 : clear + 1; if (clear > l->longest) l->longest = (unsigned)clear;
+        if (clear < need + 2 * MARGIN) continue;
         const uint64_t first = room + at + 1 - MARGIN - need, away = first > room + wish ? first - (room + wish) : room + wish - first;
         if (!(first & 15) && away < far) { far = away; best = first; }
     }
     return best;
+}
+const char *hook_seen(void) {
+    static char text[320]; size_t at = 0;
+    for (int i = 0; i < 2; ++i) {
+        const struct look *const l = &looks[i]; at += (size_t)snprintf(text + at, sizeof(text) - at, "%s: %u bytes unread, %u used, longest free %u", i ? "; notes" : "code", l->unread, l->used, l->longest);
+        if (l->used) { at += (size_t)snprintf(text + at, sizeof(text) - at, ", first at +%x:", l->first); for (int k = 0; k < 16; ++k) at += (size_t)snprintf(text + at, sizeof(text) - at, " %02x", l->bytes[k]); }
+    }
+    return text;
 }
 static uint64_t function(pid_t game, const char *const *libraries, const char *name) {
     for (; *libraries; ++libraries) { uint32_t h = 0; if (kernel_dynlib_handle(game, *libraries, &h) != 0) continue; const intptr_t a = kernel_dynlib_dlsym(game, h, name); if (a > 0) return (uint64_t)a; }
@@ -113,16 +129,21 @@ int hook_enter(pid_t game, const struct hook_place *at, uint64_t *data, int *det
     unsigned char code[0x1000]; const size_t size = (size_t)(__stop_vey_hook - __start_vey_hook); struct hook s; int marks = 0, step;
     *detail = (int)size; memset(&s, 0, sizeof(s)); s.magic = HOOK_MAGIC;
     if (size > sizeof(code)) return HOOK_BIG;
-    *detail = 0; step = stop(game); if (step) return step > 0 ? HOOK_BUSY : HOOK_STOP;
+    *detail = 0;
+#define CODE_AT() stretch(game, at->code, at->code_room, size, at->code_room * 2 / 3, &looks[0])
+#define NOTES_AT() stretch(game, at->data, at->data_room, sizeof(s), at->data_room * 2 / 5, &looks[1])
+    if (!hook_alive(game)) return HOOK_STOP;
+    { const uint64_t c = CODE_AT(), n = NOTES_AT(); if ((!c && looks[0].unread) || (!n && looks[1].unread)) return HOOK_WAIT; }     /* (only a look: nothing is stopped for it) */
+    step = stop(game); if (step) return step > 0 ? HOOK_BUSY : HOOK_STOP;
     do {
         step = HOOK_READ; if (get(game, at->flip, &s.fn_flip, 8) != 0 || get(game, at->set, &s.fn_register, 8) != 0) break;
         /* only the console's own functions: anything else is not linked yet, or another tool's hook */
         step = HOOK_FUNCTIONS; *detail = (function(game, agc, "sceAgcDcbSetFlip") != s.fn_flip || !s.fn_flip ? 1 : 0) | (function(game, video, "sceVideoOutRegisterBuffers2") != s.fn_register || !s.fn_register ? 2 : 0); if (*detail) break;
         s.fn_size = function(game, kernel, "sceKernelGetDirectMemorySize"); s.fn_free = function(game, kernel, "sceKernelAvailableDirectMemorySize");     /* (only to know; it goes without) */
         step = HOOK_CODE; *detail = kernel_get_vmem_protection(game, (intptr_t)at->code, 16); if (*detail < 0 || !(*detail & PROT_EXEC)) break;
-        const uint64_t there = stretch(game, at->code, at->code_room, size, at->code_room * 2 / 3); if (!there) break;
+        const uint64_t there = CODE_AT(); if (!there) break;
         step = HOOK_DATA; *detail = kernel_get_vmem_protection(game, (intptr_t)at->data, 16); if (*detail < 0 || !(*detail & PROT_WRITE)) break;
-        const uint64_t notes = stretch(game, at->data, at->data_room, sizeof(s), at->data_room * 2 / 5); if (!notes) break;
+        const uint64_t notes = NOTES_AT(); if (!notes) break;
         memcpy(code, __start_vey_hook, size);
         for (size_t i = 0; i + 8 <= size; ++i) { uint64_t v; memcpy(&v, code + i, 8); if (v == PLACEHOLDER) { memcpy(code + i, &notes, 8); ++marks; } }
         const uint64_t moved = there - (uint64_t)(uintptr_t)__start_vey_hook, flip = moved + (uint64_t)(uintptr_t)hook_flip, set = moved + (uint64_t)(uintptr_t)hook_register;

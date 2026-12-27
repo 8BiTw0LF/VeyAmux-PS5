@@ -107,7 +107,7 @@ static int room_of(const char *id, struct room *code, struct room *data) {     /
     return said;
 }
 enum { FG_OFF, FG_START, FG_LINK, FG_SET, FG_RUNS };
-static struct { char id[VEYD_TITLE + 1]; int state, tries, said; unsigned ms, age; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; } fg;
+static struct { char id[VEYD_TITLE + 1]; int state, tries, waits, said; unsigned ms, age, next; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; } fg;
 static void fg_end(const char *why, int number) { record("fg: %s (%d)", why, number); fg.state = FG_OFF; }
 static void fg_begin(const char *id) { char name[256]; memset(&fg, 0, sizeof(fg)); snprintf(fg.id, sizeof(fg.id), "%s", id); fg.state = FG_START; game_name(id, name, sizeof(name)); record("---- %s (%s), firmware %08x: frame generation", id, name, kernel_get_fw_version()); }
 static int fg_quick(void) { return fg.state == FG_START || fg.state == FG_LINK; }
@@ -125,10 +125,12 @@ static void fg_link(void) {                         /* the program is there with
         struct room code, data; const int e = room_of(fg.id, &code, &data); if (e) { fg_end("no room found in this game", e); return; }
         fg.at.code = base + code.at; fg.at.code_room = code.size; fg.at.data = base + data.at; fg.at.data_room = data.size;
     }
+    if (fg.age < fg.next) return;
     const int e = hook_enter(fg.game, &fg.at, &fg.data, &detail);
     if (e == HOOK_BUSY) return;                     /* (another tool holds the game: after it) */
+    if (e == HOOK_WAIT) { if (!fg.waits++) record("fg: waiting for the game's pages: %s", hook_seen()); fg.next = fg.age + 30; return; }
     if (e == HOOK_FUNCTIONS && ++fg.tries < 10) return;             /* (not yet) */
-    record("fg: process %d, %u ms after it was seen: step %d, %x", (int)fg.game, fg.age, e, (unsigned)detail);
+    record("fg: process %d, %u ms after it was seen: step %d, %x, %d waits; %s", (int)fg.game, fg.age, e, (unsigned)detail, fg.waits, hook_seen());
     if (e != HOOK_IN) { fg_end("the game runs without it", e); return; }
     fg.state = FG_SET; fg.age = 0;
 }
@@ -146,7 +148,7 @@ static void fg_step(unsigned ms) {
         return;
     }
     if (fg.state == FG_LINK) {
-        if (!hook_alive(fg.game)) fg_end("the game ended while it started, before anything was changed", 0); else if (fg.age > 20000) fg_end("the game was not linked in time", fg.tries); else fg_link();
+        if (!hook_alive(fg.game)) fg_end("the game ended while it started, before anything was changed", 0); else if (fg.age > 20000) { if (fg.waits) record("fg: %s", hook_seen()); fg_end("the game was not ready in time", fg.waits); } else fg_link();
         return;
     }
     if (fg.ms < 1000) return;
