@@ -114,7 +114,7 @@ std::vector<Game> parseGames(const std::string &text) {
         if (end == std::string::npos) end = text.size();
         const std::string l = text.substr(at, end - at);
         const size_t t1 = l.find('\t'), t2 = t1 == std::string::npos ? t1 : l.find('\t', t1 + 1);
-        if (t2 != std::string::npos && t1 == VEYD_TITLE) out.push_back({ l.substr(0, t1), l.substr(t1 + 1, t2 - t1 - 1), uint32_t(std::strtoul(l.c_str() + t2 + 1, nullptr, 10)) });
+        if (t2 != std::string::npos && t1 == VEYD_TITLE) out.push_back({ l.substr(0, t1), l.substr(t1 + 1, t2 - t1 - 1), uint32_t(std::strtoul(l.c_str() + t2 + 1, nullptr, 10)), l.size() > 4 && l.compare(l.size() - 4, 4, "\tapp") == 0 });
         at = end + 1;
     }
     return out;

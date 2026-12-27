@@ -15,6 +15,7 @@ game('PPSA00003', {'param.json': b'{"localizedParameters": {"defaultLanguage": "
 game('PPSA00004', {'param.json': b'{"titleName": 5, "titleName'})
 game('CUSA00005', {'param.sfo': b'\0PSF'+struct.pack('<IIII', 0x101, 0xfffffff0, 0xffffffff, 0xffffffff)+b'\xff'*64})
 game('PPSA00006', {'param.json': param(localizedParameters={'defaultLanguage': 'en-US', 'en-US': {'titleName': 'tab\tline\nend'}})})
+game('PPSA00008', {'param.json': param(applicationCategoryType=65536, titleName='Films')}); game('CUSA00009', {'param.sfo': sfo([(b'CATEGORY', b'gde'), (b'TITLE', b'Old films')])}); game('CUSA00010', {'param.sfo': sfo([(b'CATEGORY', b'gd'), (b'TITLE', b'Old game')])})
 game('PPSA99271', {}); game('NPXS00007', {}); game('not-a-game', {})
 open(work+'/secret', 'w').write('secret')
 p = subprocess.Popen([work+'/veyamuxd', root], stdout=open(work+'/log', 'w'), stderr=subprocess.STDOUT); atexit.register(p.kill); time.sleep(.6)
@@ -28,7 +29,8 @@ def ask(line):
 def check(ok, what):
     global bad; print('ok  ' if ok else 'FAIL', what); bad += not ok
 rows = [r.split('\t') for r in ask(b'LIST\n').decode().split('\n')[1:-1]]; names = {r[0]: r[1] for r in rows}
-check(all(len(r) == 3 for r in rows) and sorted(names) == ['CUSA00002', 'CUSA00005', 'PPSA00001', 'PPSA00003', 'PPSA00004', 'PPSA00006'], 'games are listed once, without VeyAmux and system parts')
+check(all(len(r) == 4 for r in rows) and sorted(names) == ['CUSA00002', 'CUSA00005', 'CUSA00009', 'CUSA00010', 'PPSA00001', 'PPSA00003', 'PPSA00004', 'PPSA00006', 'PPSA00008'], 'games are listed once, without VeyAmux and system parts')
+check(sorted(r[0] for r in rows if r[3] == 'app') == ['CUSA00009', 'PPSA00008'] and all(r[3] in ('app', 'game') for r in rows), 'media apps are told from games')
 check(names['PPSA00001'] == 'Zeta "quoted" \u00e6\u0416\u4e2d', "the default language's name, with every kind of character")
 check(names['CUSA00002'] == 'Älpha', "a PS4 game's name")
 check(names['CUSA00005'] == 'CUSA00005' and names['PPSA00004'] == 'PPSA00004', 'broken files give the title id')

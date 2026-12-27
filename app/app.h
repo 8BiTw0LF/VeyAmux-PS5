@@ -9,6 +9,7 @@
 #include "update.h"
 #include "library.h"
 #include "retro.h"
+#include "services.h"
 #include "strings.h"
 #include "theme.h"
 #include "ui.h"
@@ -17,7 +18,7 @@
 
 namespace vey {
 
-enum class Page { Start, GameList, RetroList, Play, Demo, Settings, Update };
+enum class Page { Start, GameList, RetroList, Remote, Stream, Play, Demo, Settings, Update };
 
 struct Settings { int theme = Vice, language = 0, volume = 5; bool music = true, moving = true, tv = false, smooth = true, tests = false; std::map<std::string, std::string> core; std::set<std::string> frames; };   // core: the one picked for a system; frames: the PS5 games with frame generation
 
@@ -67,7 +68,7 @@ private:
     void hints(const std::vector<Hint> &list, float y);
     void button(const char *glyph, float x, float y, float size);
     void primary(float x, float y, float w, float h, const std::string &text, bool lit);
-    void drawStart(); void drawGames(); void drawChoice(); void drawDemo(); void drawSettings(); void drawUpdate(); void drawRetro(); void drawPlay();
+    void drawStart(); void drawGames(); void drawServices(); void drawEmpty(); void drawChoice(); void drawDemo(); void drawSettings(); void drawUpdate(); void drawRetro(); void drawPlay();
     std::string cut(std::string text, const Ui::Style &s, float width) const;
     void startRetro(); void leaveRetro(); void menuPress(int dx, bool ok);
     std::vector<int> menuItems() const;
@@ -79,7 +80,10 @@ private:
     int row_ = 0, col_ = 0, picked_ = 0, option_ = 0, setting_ = 0;
     float scroll_ = 0, fade_ = 0, leaving_ = -1, closing_ = 0, repeat_ = 0, glowTime_ = 0;
     uint32_t repeating_ = 0;
-    std::vector<Game> list_;
+    std::vector<Game> list_;                           // the games; services_: what the Remote Play or Streaming page shows
+    std::vector<ServiceEntry> services_;
+    bool servicePage() const { return page == Page::Remote || page == Page::Stream; }
+    bool about_ = false;                               // where a missing one comes from is on the screen
     Game chosen_;                                      // the game whose choices are open (empty: none)
     static bool framesFit(const Game &g) { return g.id.compare(0, 4, "PPSA") == 0; }    // (PS4 games show their picture another way)
     Games::State state_ = Games::State::Looking;

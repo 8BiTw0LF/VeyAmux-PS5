@@ -22,11 +22,11 @@ constexpr float W = 1920, H = 1080;
 constexpr uint32_t kDirections = PAD_LEFT | PAD_RIGHT | PAD_UP | PAD_DOWN;
 struct Entry { uint32_t icon; const Text *title, *sub; };
 constexpr int kEntryCount = 4;
-const Entry kEntries[kEntryCount] = { { icon::gamepad, &tr::games, &tr::gamesSub }, { icon::sys_pad8, &tr::retro, &tr::retroSub }, { icon::sparkles, &tr::gen, &tr::genSub }, { icon::system, &tr::settings, &tr::settingsSub } };
+const Entry kEntries[kEntryCount] = { { icon::gamepad, &tr::games, &tr::gamesSub }, { icon::sys_pad8, &tr::retro, &tr::retroSub }, { icon::display, &tr::remote, &tr::remoteSub }, { icon::tv, &tr::stream, &tr::streamSub } };
 struct Preset { const char *name; int rate, wanted; };
 constexpr int kPresetCount = 4;
 const Preset kPresets[kPresetCount] = { { "30 → 60 fps", 30, 60 }, { "30 → 120 fps", 30, 120 }, { "40 → 120 fps", 40, 120 }, { "60 → 120 fps", 60, 120 } };
-constexpr int kColumns = 6;
+constexpr int kColumns = 6, kCards = 5;
 }
 
 void App::load() {
@@ -59,7 +59,7 @@ void App::save() const {
 }
 
 void App::go(Page p) {
-    if (p == Page::GameList) { games.refresh(); picked_ = 0; scroll_ = 0; chosen_ = {}; }
+    if (p == Page::GameList || p == Page::Remote || p == Page::Stream) { games.refresh(); picked_ = 0; scroll_ = 0; chosen_ = {}; about_ = false; list_.clear(); services_.clear(); }
     if (p == Page::RetroList) { library.scan(); if (page == Page::Start) side_ = 0; }
     if (p == Page::Settings) setting_ = 0;
     page = p; changed = true; glowTime_ = 0;
@@ -94,7 +94,8 @@ void App::press(uint32_t b) {
         } else if (dy > 0 && row_ == 0) row_ = 1;
         else if (dy < 0 && row_ == 1) { row_ = 0; col_ = terminal ? kEntryCount - 1 : std::min(col_, kEntryCount - 1); }
         if (dx && !(row_ == 0 && terminal)) col_ = std::clamp(col_ + dx, 0, row_ == 1 ? kPresetCount - 1 : kEntryCount - 1);
-        if (b == PAD_CROSS) { if (row_ == 1) startDemo(col_); else if (col_ == 0) go(Page::GameList); else if (col_ == 1) go(Page::RetroList); else if (col_ == 2) startDemo(1); else go(Page::Settings); }
+        if (b == PAD_CROSS) { if (row_ == 1) startDemo(col_); else if (col_ == 0) go(Page::GameList); else if (col_ == 1) go(Page::RetroList); else go(col_ == 2 ? Page::Remote : Page::Stream); }
+        if (b == PAD_OPTIONS) go(Page::Settings);
         break; }
     case Page::GameList: {
         const int n = int(list_.size());
@@ -112,6 +113,17 @@ void App::press(uint32_t b) {
         if (dy > 0) picked_ = picked_ / kColumns < (n - 1) / kColumns ? std::min(picked_ + kColumns, n - 1) : picked_;
         if (dy < 0 && picked_ >= kColumns) picked_ -= kColumns;
         if (b == PAD_CROSS) chosen_ = list_[size_t(picked_)];
+        break; }
+    case Page::Remote: case Page::Stream: {
+        const int n = int(services_.size());
+        if (about_) { if (b == PAD_CIRCLE || b == PAD_CROSS) about_ = false; break; }
+        if (b == PAD_CIRCLE) { go(Page::Start); break; }
+        if (b == PAD_SQUARE || (b == PAD_CROSS && n == 0)) { games.refresh(); break; }
+        if (n == 0) break;
+        if (dx) picked_ = std::clamp(picked_ + dx, 0, n - 1);
+        if (dy > 0 && picked_ / kCards < (n - 1) / kCards) picked_ = std::min(picked_ + kCards, n - 1);
+        if (dy < 0 && picked_ >= kCards) picked_ -= kCards;
+        if (b == PAD_CROSS) { const ServiceEntry &s = services_[size_t(picked_)]; if (s.id.empty()) about_ = true; else { games.start(s.id, false); leaving_ = 0; } }
         break; }
     case Page::Play: break;
     case Page::RetroList: {
@@ -195,14 +207,20 @@ void App::update(float dt) {
         if ((closing_ += dt) > 3) { save(); quit = true; }
         return;
     }
-    if (page != Page::GameList) return;
-    state_ = games.state(); list_ = games.list();
-    picked_ = std::clamp(picked_, 0, std::max(0, int(list_.size()) - 1));
-    const float target = float(std::max(0, std::min(picked_ / kColumns, (int(list_.size()) + kColumns - 1) / kColumns - 2)));
+    if (page != Page::GameList && !servicePage()) return;
+    state_ = games.state(); const std::vector<Game> installed = games.list();
+    if (servicePage()) { if (state_ == Games::State::Ready) services_ = findServices(installed, page == Page::Stream); else services_.clear(); }
+    else { list_.clear(); std::copy_if(installed.begin(), installed.end(), std::back_inserter(list_), [](const Game &g) { return !isService(g); }); }
+    const int count = servicePage() ? int(services_.size()) : int(list_.size()), columns = servicePage() ? kCards : kColumns;
+    picked_ = std::clamp(picked_, 0, std::max(0, count - 1));
+    const float target = float(std::max(0, std::min(picked_ / columns, (count + columns - 1) / columns - 2)));
     scroll_ += (target - scroll_) * (1.f - std::exp(-dt * 14.f));
     if (std::fabs(target - scroll_) < 0.002f) scroll_ = target;
-    const int from = std::max(0, int(scroll_) - 1) * kColumns;
-    for (int i = from; i < std::min(int(list_.size()), from + 5 * kColumns); ++i) if (list_[size_t(i)].icon) coversWanted.push_back(list_[size_t(i)].id);
+    const int from = std::max(0, int(scroll_) - 1) * columns;
+    for (int i = from; i < std::min(count, from + 5 * columns); ++i) {
+        if (servicePage()) { if (services_[size_t(i)].picture) coversWanted.push_back(services_[size_t(i)].id); }
+        else if (list_[size_t(i)].icon) coversWanted.push_back(list_[size_t(i)].id);
+    }
     if (leaving_ >= 0) {                               // the helper starts the game when VeyAmux is gone
         leaving_ += dt;
         const Games::Launch l = games.launch();
@@ -239,7 +257,7 @@ void App::button(const char *glyph, float x, float y, float size) {
     if (wide) { ui.text(glyph, x + w / 2, y + size / 2 - size * .3375f, { Bold, size * .54f, c.text }, Align::Center); return; }
     // the four symbols are pictures around the button's middle: a font's lie on its baseline, each at a height of its own
     const std::string g = glyph; const float s = size * .74f;
-    ui.icon(g == "×" ? icon::button_cross : g == "○" ? icon::button_circle : g == "□" ? icon::button_square : icon::button_triangle, x + (size - s) / 2, y + (size - s) / 2, s, c.text);
+    ui.icon(g == "×" ? icon::button_cross : g == "○" ? icon::button_circle : g == "□" ? icon::button_square : g == "≡" ? icon::button_options : icon::button_triangle, x + (size - s) / 2, y + (size - s) / 2, s, c.text);
 }
 
 void App::hints(const std::vector<Hint> &list, float y) {
@@ -350,26 +368,68 @@ void App::drawStart() {
         ui.fill(x, dy + 11, cw, 42, p.surface, 12 * c.round); ui.line(x, dy + 11, cw, 42, on ? p.accent : c.border, 12 * c.round, on ? 2.6f : 1.2f);
         const float n = ui.width(p.title, { c.body, 18 }); ui.picture(Logo, x + (cw - n - 32) / 2, dy + 20, 24, 24, float(i)); ui.text(p.title, x + (cw - n - 32) / 2 + 32, dy + 20, { on ? c.strong : c.body, 18, p.text });
     }
-    hints({ { "×", t(tr::choose) }, { "△", (std::string(t(tr::musicHint)) + ": " + t(set.music ? tr::on : tr::off)).c_str() } }, dy + 70);
+    hints({ { "×", t(tr::choose) }, { "△", (std::string(t(tr::musicHint)) + ": " + t(set.music ? tr::on : tr::off)).c_str() }, { "≡", t(tr::settings) } }, dy + 70);
 }
 
 // ---- the installed games
+
+void App::drawEmpty() {                                // nothing to list: why, and what to do about it
+    const Theme &c = th(); const bool none = state_ == Games::State::NoHelper;
+    const float w = 940, x = (W - w) / 2, text = none ? ui.wrap(t(tr::noHelperSub), 0, 0, w - 120, { c.body, 24 }, Align::Center, 0, true) : 0, h = 220 + text + (state_ == Games::State::Looking ? 0.f : 80.f), y = (H - h) / 2;
+    ui.fill(x, y, w, h, c.surfaceDeep.alpha(.94f), 22 * c.round); ui.line(x, y, w, h, c.accent.alpha(.45f), 22 * c.round, 1.6f);
+    ui.icon(none ? icon::sys_console : page == Page::Remote ? icon::display : page == Page::Stream ? icon::tv : icon::gamepad, W / 2 - 40, y + 36, 80, c.accent2);
+    ui.fit(t(none ? tr::noHelper : state_ == Games::State::Looking ? servicePage() ? tr::lookingApps : tr::looking : tr::noGames), W / 2, y + 136, w - 80, { c.strong, 32, c.heading }, Align::Center);
+    if (none) ui.wrap(t(tr::noHelperSub), W / 2, y + 194, w - 120, { c.body, 24, c.text }, Align::Center);
+    if (state_ != Games::State::Looking) primary(W / 2 - 150, y + h - 86, 300, 56, t(tr::again), true);
+    hints({ { "×", t(tr::again) }, { "○", t(tr::back) } }, H - 62);
+}
+
+// ---- Remote Play and streaming: the console's apps for them
+
+void App::drawServices() {
+    const Theme &c = th(); const Text &title = page == Page::Stream ? tr::stream : tr::remote;
+    backdrop(.62f); top();
+    ui.text(t(title), 96, 108, { c.head, 44 * c.headScale, c.heading, c.bg.alpha(.8f), 3, c.headCaps });
+    if (services_.empty()) { drawEmpty(); return; }
+    const float w = 316, h = 300, gap = 28, r = 20 * c.round, pic = 176, rowH = h + gap; const int n = int(services_.size()), wide = std::min(n, kCards);
+    const float left = (W - float(wide) * w - float(wide - 1) * gap) / 2, first = n <= kCards ? 330 : 196;
+    for (int i = 0; i < n; ++i) {
+        const ServiceEntry &s = services_[size_t(i)]; const float x = left + float(i % kCards) * (w + gap), y = first + (float(i / kCards) - scroll_) * rowH;
+        if (y < 0 || y > 860) continue;
+        const float a = std::clamp(std::min((y - 60) / 100, (900 - y) / 100), 0.f, 1.f); const bool on = i == picked_, here = !s.id.empty();
+        if (on) ui.glow(x, y, w, h, c.accent.alpha((.6f + .1f * std::sin(glowTime_ * 3.f)) * a), r, 22, 5);
+        ui.fill(x, y, w, h, c.surfaceDeep.alpha((here ? .95f : .78f) * a), r); if (here) ui.fill(x, y, w, h, c.accent.alpha((on ? .16f : .06f) * a), r);
+        ui.line(x, y, w, h, on ? c.accent.alpha(a) : c.border.alpha(a), r, on ? 4 : 1.5f);
+        const float px = x + (w - pic) / 2, py = y + 22; const auto l = here ? coverLayer.find(s.id) : coverLayer.end();
+        if (l != coverLayer.end()) ui.picture(Cover, px, py, pic, pic, float(l->second), rgb(0xffffff, a), 16 * c.round);
+        else ui.icon(s.icon, x + w / 2 - 52, py + 36, 104, (here ? c.accent2 : c.dim).alpha(a));
+        ui.fit(s.name, x + w / 2, y + 212, w - 32, { c.strong, 24, (here ? c.heading : c.label).alpha(a) }, Align::Center);
+        ui.fit(t(here ? tr::open : tr::notInstalled), x + w / 2, y + 252, w - 32, { c.body, 19, (here ? c.accent2 : c.dim).alpha(a) }, Align::Center);
+    }
+    const ServiceEntry &s = services_[size_t(picked_)];
+    if (leaving_ >= 0) {
+        std::string why; const bool failed = games.launch(&why) == Games::Launch::Refused;
+        ui.shape(FillDown, 0, H - 210, W, 210, c.bg.alpha(0), c.bg.alpha(.95f));
+        ui.fit(failed ? std::string(t(tr::appRefused)) + (why.empty() ? "" : " (" + why + ")") : t(tr::starting) + std::string("  ") + s.name, W / 2, H - 122, 1500, { c.strong, 32, failed ? c.accent2 : c.heading }, Align::Center);
+        return;
+    }
+    if (about_) {
+        const bool store = s.from.empty(); const float pw = 900, ph = store ? 330 : 390, x = (W - pw) / 2, y = (H - ph) / 2 - 20;
+        ui.fill(0, 0, W, H, rgb(0, .62f)); ui.fill(x, y, pw, ph, c.surfaceDeep.alpha(.98f), 22 * c.round); ui.line(x, y, pw, ph, set.theme == Retro ? rgb(0) : c.accent.alpha(.5f), 22 * c.round, 1.8f);
+        ui.icon(s.icon, W / 2 - 36, y + 34, 72, c.accent2); ui.fit(s.name, W / 2, y + 124, pw - 80, { c.strong, 34, c.heading }, Align::Center);
+        ui.fit(t(store ? tr::fromStore : tr::fromWeb), W / 2, y + 180, pw - 80, { c.body, 24, c.text }, Align::Center);
+        if (!store) ui.fit(s.from, W / 2, y + 226, pw - 80, { Mono, 23, c.accent2 }, Align::Center);
+        primary(W / 2 - 150, y + ph - 86, 300, 56, t(tr::back), true); hints({ { "×", t(tr::back) } }, H - 58);
+        return;
+    }
+    hints({ { "×", t(s.id.empty() ? tr::choose : tr::open) }, { "□", t(tr::again) }, { "○", t(tr::back) } }, H - 58);
+}
 
 void App::drawGames() {
     const Theme &c = th();
     backdrop(.62f); top();
     ui.text(t(tr::games), 96, 108, { c.head, 44 * c.headScale, c.heading, c.bg.alpha(.8f), 3, c.headCaps });
-    if (list_.empty()) {
-        const bool none = state_ == Games::State::NoHelper;
-        const float w = 940, x = (W - w) / 2, text = none ? ui.wrap(t(tr::noHelperSub), 0, 0, w - 120, { c.body, 24 }, Align::Center, 0, true) : 0, h = 220 + text + (state_ == Games::State::Looking ? 0.f : 80.f), y = (H - h) / 2;
-        ui.fill(x, y, w, h, c.surfaceDeep.alpha(.94f), 22 * c.round); ui.line(x, y, w, h, c.accent.alpha(.45f), 22 * c.round, 1.6f);
-        ui.icon(none ? icon::sys_console : icon::gamepad, W / 2 - 40, y + 36, 80, c.accent2);
-        ui.fit(t(none ? tr::noHelper : state_ == Games::State::Looking ? tr::looking : tr::noGames), W / 2, y + 136, w - 80, { c.strong, 32, c.heading }, Align::Center);
-        if (none) ui.wrap(t(tr::noHelperSub), W / 2, y + 194, w - 120, { c.body, 24, c.text }, Align::Center);
-        if (state_ != Games::State::Looking) primary(W / 2 - 150, y + h - 86, 300, 56, t(tr::again), true);
-        hints({ { "×", t(tr::again) }, { "○", t(tr::back) } }, H - 62);
-        return;
-    }
+    if (list_.empty()) { drawEmpty(); return; }
     const float size = 252, gap = 30, left = (W - kColumns * size - (kColumns - 1) * gap) / 2, first = 196, rowH = size + 74;
     for (int i = 0; i < int(list_.size()); ++i) {
         const float x = left + float(i % kColumns) * (size + gap), y = first + (float(i / kColumns) - scroll_) * rowH;
@@ -695,7 +755,7 @@ void App::drawSettings() {
 
 void App::draw() {
     ui.begin();
-    switch (page) { case Page::Update: drawUpdate(); break; case Page::Start: drawStart(); break; case Page::GameList: drawGames(); break; case Page::RetroList: drawRetro(); break; case Page::Play: drawPlay(); break; case Page::Demo: drawDemo(); break; case Page::Settings: drawSettings(); break; }
+    switch (page) { case Page::Update: drawUpdate(); break; case Page::Start: drawStart(); break; case Page::GameList: drawGames(); break; case Page::Remote: case Page::Stream: drawServices(); break; case Page::RetroList: drawRetro(); break; case Page::Play: drawPlay(); break; case Page::Demo: drawDemo(); break; case Page::Settings: drawSettings(); break; }
     if (leaving_ > 0) ui.fill(0, 0, W, H, rgb(0, std::clamp(leaving_ * .8f, 0.f, .6f)));
 }
 

@@ -68,8 +68,8 @@ static int launch(const char *id) { note("would start %s", id); return 0; }
 /* ---- frame generation: the way into a game while it starts (hook.h). Only for a game that was started with it; every other one is not
  * touched at all. This version goes in and measures; it makes no pictures yet. What happened is in /data/veyamux/games.log, which VeyAmux
  * copies into its own log. */
-static void game_name(const char *id, char *out, size_t size);
 #ifndef VEYD_HOST
+static void game_name(const char *id, char *out, size_t size);
 static void record(const char *format, ...) __attribute__((format(printf, 1, 2)));
 static void record(const char *format, ...) {
     char text[600]; va_list a; va_start(a, format); vsnprintf(text, sizeof(text), format, a); va_end(a); note("%s", text);
@@ -225,12 +225,13 @@ static int name_from_json(const char *text, char *out, size_t size) {      /* th
 }
 static uint32_t u16(const unsigned char *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
 static uint32_t u32(const unsigned char *p) { return u16(p) | u16(p + 2) << 16; }
-static int name_from_sfo(const unsigned char *d, size_t n, char *out, size_t size) {  /* a PS4 game's param.sfo: TITLE */
+static int sfo_text(const unsigned char *d, size_t n, const char *want, char *out, size_t size) {  /* a PS4 title's param.sfo: TITLE, CATEGORY */
+    const size_t wanted = strlen(want) + 1;
     if (n < 20 || memcmp(d, "\0PSF", 4) != 0) return 0;
     const size_t keys = u32(d + 8), values = u32(d + 12), count = u32(d + 16);
     for (size_t i = 0; i < count && i < 512 && 20 + (i + 1) * 16 <= n; ++i) {
         const unsigned char *e = d + 20 + i * 16; const size_t key = keys + u16(e), length = u32(e + 4), value = values + u32(e + 12);
-        if (key + 6 > n || memcmp(d + key, "TITLE", 6) != 0 || length == 0 || value > n || length > n - value) continue;
+        if (key > n || wanted > n - key || memcmp(d + key, want, wanted) != 0 || length == 0 || value > n || length > n - value) continue;
         size_t k = 0; for (; k + 1 < length && k + 1 < size && d[value + k]; ++k) out[k] = d[value + k] < 32 ? ' ' : (char)d[value + k];
         out[k] = 0;
         return k > 0;
@@ -247,12 +248,23 @@ static int meta_file(const char *id, const char *file, char *path, size_t size) 
     }
     return 0;
 }
-static void game_name(const char *id, char *out, size_t size) {
-    char path[512]; size_t n; char *data; int ok = 0;
-    if (meta_file(id, "param.json", path, sizeof(path)) && (data = slurp(path, 4u << 20, &n)) != NULL) { ok = name_from_json(data, out, size); free(data); }
-    if (!ok && meta_file(id, "param.sfo", path, sizeof(path)) && (data = slurp(path, 4u << 20, &n)) != NULL) { ok = name_from_sfo((unsigned char *)data, n, out, size); free(data); }
-    if (!ok) snprintf(out, size, "%s", id);
+/* its name, and what the console calls it: 1 for a media app, 0 for a game */
+static int title_of(const char *id, char *out, size_t size) {
+    char path[512]; size_t n; char *data; int ok = 0, app = 0;
+    if (meta_file(id, "param.json", path, sizeof(path)) && (data = slurp(path, 4u << 20, &n)) != NULL) {
+        const char *kind = json_value(data, "applicationCategoryType"); const long k = kind ? strtol(kind, NULL, 10) : 0; app = k >= 65536 && k < 131072;     /* (0 a game, 65536 and up media, 131072 and up the console's own) */
+        ok = name_from_json(data, out, size); free(data);
+    }
+    if (!ok && meta_file(id, "param.sfo", path, sizeof(path)) && (data = slurp(path, 4u << 20, &n)) != NULL) {
+        char kind[8] = { 0 }; if (sfo_text((unsigned char *)data, n, "CATEGORY", kind, sizeof(kind))) app = kind[0] == 'g' && kind[1] == 'd' && islower((unsigned char)kind[2]);     /* (gd a game, gde and its like an app) */
+        ok = sfo_text((unsigned char *)data, n, "TITLE", out, size); free(data);
+    }
+    if (!ok) snprintf(out, size, "%.9s", id);
+    return app;
 }
+#ifndef VEYD_HOST
+static void game_name(const char *id, char *out, size_t size) { title_of(id, out, size); }
+#endif
 
 static void answer(int client, const char *head, const char *body, size_t size) {
     size_t sent = 0; const size_t n = strlen(head);
@@ -274,14 +286,14 @@ static void list(int client) {
             if (!valid(e->d_name) || (strncmp(e->d_name, "PPSA", 4) != 0 && strncmp(e->d_name, "CUSA", 4) != 0) || strcmp(e->d_name, VEYD_SELF) == 0) continue;   /* games, and not VeyAmux itself */
             while (i < count && strcmp(rows + i * ROW, e->d_name) != 0) ++i;
             if (i < count) continue;                /* (listed already) */
-            snprintf(rows + count * ROW, 16, "%.9s", e->d_name); game_name(e->d_name, rows + count * ROW + 16, ROW - 16); ++count;
+            snprintf(rows + count * ROW, 16, "%.9s", e->d_name); rows[count * ROW + 15] = (char)title_of(e->d_name, rows + count * ROW + 16, ROW - 16); ++count;
         }
         closedir(dir);
     }
     qsort(rows, count, ROW, by_name);
     for (size_t i = 0; i < count; ++i) {
         char path[512]; const char *id = rows + i * ROW;
-        n += (size_t)snprintf(text + n, ROW + 32, "%s\t%s\t%d\n", id, id + 16, meta_file(id, "icon0.png", path, sizeof(path)));
+        n += (size_t)snprintf(text + n, ROW + 32, "%s\t%s\t%d\t%s\n", id, id + 16, meta_file(id, "icon0.png", path, sizeof(path)), id[15] ? "app" : "game");
     }
     char head[32]; snprintf(head, sizeof(head), "OK %zu\n", n);
     answer(client, head, text, n);

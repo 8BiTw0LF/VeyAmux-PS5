@@ -13,10 +13,16 @@ namespace tr {
 T(headline, "What do you want to play?", "Hvad vil du spille?", "Was möchtest du spielen?", "¿A qué quieres jugar?", "À quoi veux-tu jouer ?", "Vad vill du spela?", "Hva vil du spille?", "Во что хотите поиграть?")
 T(games, "Games", "Spil", "Spiele", "Juegos", "Jeux", "Spel", "Spill", "Игры")
 T(gamesSub, "The games installed on this console", "Spillene på denne konsol", "Die Spiele auf dieser Konsole", "Los juegos de esta consola", "Les jeux installés sur cette console", "Spelen på den här konsolen", "Spillene på denne konsollen", "Игры, установленные на этой консоли")
-T(gen, "Frame generation", "Frame generation", "Frame Generation", "Generación de fotogramas", "Génération d'images", "Bildgenerering", "Bildegenerering", "Генерация кадров")
-T(genSub, "See 30 fps become 60 or 120", "Se 30 fps blive til 60 eller 120", "Aus 30 fps werden 60 oder 120", "Mira cómo 30 fps pasan a 60 o 120", "Vois 30 i/s devenir 60 ou 120", "Se 30 fps bli 60 eller 120", "Se 30 fps bli til 60 eller 120", "Смотрите, как 30 к/с становятся 60 или 120")
+T(remote, "Remote Play", "Remote Play", "Remote Play", "Juego remoto", "Jeu à distance", "Remote Play", "Remote Play", "Удалённая игра")
+T(remoteSub, "PlayStation, your PC, GeForce NOW and Xbox Cloud", "PlayStation, din pc, GeForce NOW og Xbox Cloud", "PlayStation, dein PC, GeForce NOW und Xbox Cloud", "PlayStation, tu PC, GeForce NOW y Xbox Cloud", "PlayStation, ton PC, GeForce NOW et Xbox Cloud", "PlayStation, din dator, GeForce NOW och Xbox Cloud", "PlayStation, PC-en din, GeForce NOW og Xbox Cloud", "PlayStation, ваш ПК, GeForce NOW и Xbox Cloud")
+T(stream, "Streaming", "Streaming", "Streaming", "Streaming", "Streaming", "Streaming", "Strømming", "Стриминг")
+T(streamSub, "Films, series and music", "Film, serier og musik", "Filme, Serien und Musik", "Películas, series y música", "Films, séries et musique", "Film, serier och musik", "Film, serier og musikk", "Фильмы, сериалы и музыка")
+T(open, "Open", "Åbn", "Öffnen", "Abrir", "Ouvrir", "Öppna", "Åpne", "Открыть")
+T(notInstalled, "Not installed", "Ikke installeret", "Nicht installiert", "No instalado", "Non installé", "Inte installerad", "Ikke installert", "Не установлено")
+T(fromStore, "Install it from PlayStation Store.", "Installér den fra PlayStation Store.", "Installiere sie aus dem PlayStation Store.", "Instálala desde PlayStation Store.", "Installe-la depuis le PlayStation Store.", "Installera den från PlayStation Store.", "Installer den fra PlayStation Store.", "Установите из PlayStation Store.")
+T(fromWeb, "Free and made by others:", "Gratis og lavet af andre:", "Kostenlos und von anderen entwickelt:", "Gratis y hecha por otros:", "Gratuite et créée par d'autres :", "Gratis och gjord av andra:", "Gratis og laget av andre:", "Бесплатно, от других авторов:")
+T(appRefused, "The app could not be opened", "Appen kunne ikke åbnes", "Die App konnte nicht geöffnet werden", "No se pudo abrir la aplicación", "L'application n'a pas pu être ouverte", "Appen kunde inte öppnas", "Appen kunne ikke åpnes", "Не удалось открыть приложение")
 T(settings, "Settings", "Indstillinger", "Einstellungen", "Ajustes", "Réglages", "Inställningar", "Innstillinger", "Настройки")
-T(settingsSub, "Theme, language and music", "Tema, sprog og musik", "Design, Sprache und Musik", "Tema, idioma y música", "Thème, langue et musique", "Tema, språk och musik", "Tema, språk og musikk", "Тема, язык и музыка")
 T(tryTitle, "Try frame generation", "Prøv frame generation", "Frame Generation ausprobieren", "Prueba la generación de fotogramas", "Essaie la génération d'images", "Prova bildgenerering", "Prøv bildegenerering", "Попробуйте генерацию кадров")
 T(trySub, "A drive through a neon street, made to be hard: without generated frames on the left, with them on the right.",
   "En køretur gennem en neongade, der er lavet til at være svær: uden genererede billeder til venstre, med dem til højre.",
@@ -34,6 +40,7 @@ T(quit, "Quit VeyAmux", "Afslut VeyAmux", "VeyAmux beenden", "Salir de VeyAmux",
 T(start, "Start", "Start", "Starten", "Iniciar", "Lancer", "Starta", "Start", "Запустить")
 T(again, "Look again", "Prøv igen", "Erneut suchen", "Buscar de nuevo", "Chercher à nouveau", "Sök igen", "Prøv igjen", "Искать снова")
 T(looking, "Looking for your games …", "Leder efter dine spil …", "Deine Spiele werden gesucht …", "Buscando tus juegos…", "Recherche de tes jeux…", "Söker efter dina spel …", "Leter etter spillene dine …", "Поиск игр…")
+T(lookingApps, "Looking for your apps …", "Leder efter dine apps …", "Deine Apps werden gesucht …", "Buscando tus aplicaciones…", "Recherche de tes applications…", "Söker efter dina appar …", "Leter etter appene dine …", "Поиск приложений…")
 T(noHelper, "VeyAmux's helper is not running", "VeyAmux' hjælper kører ikke", "VeyAmux' Helfer läuft nicht", "El ayudante de VeyAmux no está activo", "L'assistant de VeyAmux n'est pas lancé", "VeyAmux hjälpare körs inte", "Hjelperen til VeyAmux kjører ikke", "Помощник VeyAmux не запущен")
 T(noHelperSub, "Load veyamuxd.elf with your payload loader once after each start of the console. It lists the installed games and starts the one you pick.",
   "Indlæs veyamuxd.elf med din payload-loader én gang, hver gang konsollen er startet. Den finder de installerede spil og starter det, du vælger.",
