@@ -113,8 +113,8 @@ std::vector<Game> parseGames(const std::string &text) {
         size_t end = text.find('\n', at);
         if (end == std::string::npos) end = text.size();
         const std::string l = text.substr(at, end - at);
-        const size_t t1 = l.find('\t'), t2 = t1 == std::string::npos ? t1 : l.find('\t', t1 + 1);
-        if (t2 != std::string::npos && t1 == VEYD_TITLE) out.push_back({ l.substr(0, t1), l.substr(t1 + 1, t2 - t1 - 1), uint32_t(std::strtoul(l.c_str() + t2 + 1, nullptr, 10)), l.size() > 4 && l.compare(l.size() - 4, 4, "\tapp") == 0 });
+        std::vector<std::string> f(1); for (const char c : l) if (c == '\t') f.emplace_back(); else f.back() += c;
+        if (f.size() >= 3 && f[0].size() == VEYD_TITLE) out.push_back({ f[0], f[1], uint32_t(std::strtoul(f[2].c_str(), nullptr, 10)), f.size() > 3 && f[3] == "app", f.size() > 4 ? std::strtoll(f[4].c_str(), nullptr, 10) : 0, f.size() > 5 ? std::strtoll(f[5].c_str(), nullptr, 10) : -1 });
         at = end + 1;
     }
     return out;
@@ -136,7 +136,8 @@ void Games::run() {
             std::vector<Game> games = parseGames(std::string(body.begin(), body.end()));
             std::lock_guard l(m_);
             state_ = ok ? State::Ready : State::NoHelper;
-            logLine("games: %s, %zu found", ok ? "listed" : head.empty() ? "no helper" : head.c_str(), games.size());
+            int fast = 0, slow = 0; for (const Game &g : games) if (g.id[0] == 'P' && g.screen >= 0) ++(g.only60() ? slow : fast);
+            logLine("games: %s, %zu found; %d PS5 games say they can have 120 Hz, %d that they cannot", ok ? "listed" : head.empty() ? "no helper" : head.c_str(), games.size(), fast, slow);
             if (ok) games_ = std::move(games);
         } else if (job.kind == 1) {
             if (job.id.compare(0, 5, "file:") == 0) {  // (a picture people put beside their own game)

@@ -1,6 +1,8 @@
 /* What VeyAmux and its helper agree on. One request a connection, on 127.0.0.1 only:
  *   HELLO          -> "OK 0 veyamuxd <version>"
- *   LIST           -> "OK <bytes>", then a line a game: "<title id> \t <name> \t <picture bytes> \t game" (or "app": a media app)
+ *   LIST           -> "OK <bytes>", then a line a game: "<title id> \t <name> \t <picture bytes> \t game \t <last played> \t <attribute3>" ("app": a
+ *                     media app; last played: when its save was written, seconds since 1970, 0: unknown; attribute3: from
+ *                     param.json, -1: not there)
  *   ICON <id>      -> "OK <bytes>", then the PNG
  *   LAUNCH <id>    -> "OK 0": the game starts as soon as VeyAmux has closed itself; nothing in it is touched
  *   LAUNCH <id> FG -> the same, with frame generation (veyamuxd.c)
@@ -11,5 +13,5 @@
 #define VEYD_TITLE 9u
 #define VEYD_LOADER_PORT 9021   /* the console's ELF loader */
 #define VEYD_SELF "PPSA99271"
-#define VEYD_VERSION "0.13"                        /* raise it whenever the helper changes, so VeyAmux loads the new helper */
+#define VEYD_VERSION "0.14"                        /* raise it whenever the helper changes, so VeyAmux loads the new helper */
 #define VEYD_MAX_BODY (16u * 1024u * 1024u)

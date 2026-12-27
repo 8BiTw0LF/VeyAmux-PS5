@@ -71,6 +71,7 @@ static int launch(const char *id) { note("would start %s", id); return 0; }
  * copies into its own log. */
 #ifndef VEYD_HOST
 static void game_name(const char *id, char *out, size_t size);
+static long long game_screen(const char *id);
 static void record(const char *format, ...) __attribute__((format(printf, 1, 2)));
 static void record(const char *format, ...) {
     char text[600]; va_list a; va_start(a, format); vsnprintf(text, sizeof(text), format, a); va_end(a); note("%s", text);
@@ -110,7 +111,7 @@ static int room_of(const char *id, struct room *code, struct room *data) {     /
 enum { FG_OFF, FG_START, FG_LINK, FG_SET, FG_RUNS };
 static struct { char id[VEYD_TITLE + 1]; int state, tries, waits, said; unsigned ms, age, next, look; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; int busy; } fg;
 static void fg_end(const char *why, int number) { record("fg: %s (%d)", why, number); fg.state = FG_OFF; }
-static void fg_begin(const char *id) { char name[256]; memset(&fg, 0, sizeof(fg)); fg.at.frames = 1; snprintf(fg.id, sizeof(fg.id), "%s", id); fg.state = FG_START; game_name(id, name, sizeof(name)); record("---- %s (%s), firmware %08x: frame generation", id, name, kernel_get_fw_version()); }
+static void fg_begin(const char *id) { char name[256]; memset(&fg, 0, sizeof(fg)); fg.at.frames = 1; snprintf(fg.id, sizeof(fg.id), "%s", id); fg.state = FG_START; game_name(id, name, sizeof(name)); record("---- %s (%s), firmware %08x: frame generation; attribute3 %llx", id, name, kernel_get_fw_version(), (unsigned long long)game_screen(id)); }
 static int fg_quick(void) { return fg.state == FG_START || fg.state == FG_LINK || (fg.state != FG_OFF && fg.busy == 1); }
 static void fg_told(const char *text) { record("%s", text); }
 static void fg_link(void) {                         /* the program is there within moments; then the console fills its pointers in */
@@ -265,9 +266,32 @@ static int title_of(const char *id, char *out, size_t size) {
     if (!ok) snprintf(out, size, "%.9s", id);
     return app;
 }
+/* attribute3 of a PS5 game: with bits 0x80040 the console lets it have a screen of 120 Hz, without them never (0x80290016). -1: it does not say */
+static long long attribute3(const char *id) {
+    char path[512]; size_t n; char *data; long long out = -1;
+    if (meta_file(id, "param.json", path, sizeof(path)) && (data = slurp(path, 4u << 20, &n)) != NULL) { const char *const at = json_value(data, "attribute3"); if (at && isdigit((unsigned char)*at)) out = strtoll(at, NULL, 10); free(data); }
+    return out;
+}
 #ifndef VEYD_HOST
 static void game_name(const char *id, char *out, size_t size) { title_of(id, out, size); }
+static long long game_screen(const char *id) { return attribute3(id); }
 #endif
+
+/* when it was played last, as far as its saves can tell (they are only looked at from the outside): 0 for never */
+static long long played(const char *id) {
+    char home[256]; snprintf(home, sizeof(home), "%s/user/home", root); DIR *users = opendir(home); struct dirent *u; long long last = 0;
+    if (!users) return 0;
+    while ((u = readdir(users)) != NULL) {
+        char path[1024]; struct dirent *e; struct stat st; DIR *dir;
+        if (u->d_name[0] == '.' || strlen(u->d_name) > 16) continue;
+        const int n = snprintf(path, sizeof(path), "%s/%s/%s/%s", home, u->d_name, id[0] == 'P' ? "savedata_prospero" : "savedata", id);
+        if ((dir = opendir(path)) == NULL) continue;
+        while ((e = readdir(dir)) != NULL) if (e->d_name[0] != '.' && snprintf(path + n, sizeof(path) - (size_t)n, "/%s", e->d_name) < (int)(sizeof(path) - (size_t)n) && stat(path, &st) == 0 && (long long)st.st_mtime > last) last = (long long)st.st_mtime;
+        closedir(dir);
+    }
+    closedir(users);
+    return last > (long long)time(NULL) ? 0 : last;
+}
 
 static void answer(int client, const char *head, const char *body, size_t size) {
     size_t sent = 0; const size_t n = strlen(head);
@@ -278,7 +302,7 @@ static int by_name(const void *a, const void *b) { return strcasecmp((const char
 static void list(int client) {
     static const char *const places[] = { "/user/app", "/mnt/ext0/user/app", "/mnt/ext1/user/app" };
     enum { ROW = 256, MOST = 2000 };
-    char *rows = malloc((size_t)ROW * MOST), *text = malloc((size_t)(ROW + 32) * MOST); size_t count = 0, n = 0;
+    char *rows = malloc((size_t)ROW * MOST), *text = malloc((size_t)(ROW + 64) * MOST); size_t count = 0, n = 0;
     if (!rows || !text) { free(rows); free(text); answer(client, "ERR out of memory\n", NULL, 0); return; }
     for (size_t p = 0; p < sizeof(places) / sizeof(places[0]); ++p) {
         char path[256]; DIR *dir; struct dirent *e;
@@ -296,7 +320,7 @@ static void list(int client) {
     qsort(rows, count, ROW, by_name);
     for (size_t i = 0; i < count; ++i) {
         char path[512]; const char *id = rows + i * ROW;
-        n += (size_t)snprintf(text + n, ROW + 32, "%s\t%s\t%d\t%s\n", id, id + 16, meta_file(id, "icon0.png", path, sizeof(path)), id[15] ? "app" : "game");
+        n += (size_t)snprintf(text + n, ROW + 64, "%s\t%s\t%d\t%s\t%lld\t%lld\n", id, id + 16, meta_file(id, "icon0.png", path, sizeof(path)), id[15] ? "app" : "game", played(id), attribute3(id));
     }
     char head[32]; snprintf(head, sizeof(head), "OK %zu\n", n);
     answer(client, head, text, n);

@@ -44,8 +44,9 @@ void App::moonPress(uint32_t b, int dx, int dy) {
     const Moonlight::Item &i = v.items[size_t(moonPicked_)];
     if (i.kind == Moonlight::Item::Add) type(Typing::Pc, "");
     else if (i.kind != Moonlight::Item::Game) { moonAt_ = moonPicked_; moon.enter(moonPicked_); moonPicked_ = 0; }
-    else if (moon.play(moonPicked_, { set.liveHeight, set.liveRate, set.liveSpeed }, set.speakers != 0)) { liveName_ = i.name; menu_ = false; menuRow_ = 0; touch_ = liveClick_ = 0; touchUsed_ = false; tip_ = 7; waitRelease_ = true; filmStarted = true; go(Page::Live); }
+    else if (moon.play(moonPicked_, { set.liveHeight, set.liveRate, set.liveSpeed }, set.speakers != 0)) { fromStart_ = false; beginLive({ Played::Pc, std::to_string(i.game), moon.openPc(), i.name, i.pictureFile, 0 }); }
 }
+void App::beginLive(const Played &p) { Played now = p; now.when = 0; recent.add(now); liveName_ = p.name; menu_ = false; menuRow_ = 0; touch_ = liveClick_ = 0; touchUsed_ = false; tip_ = 7; waitRelease_ = true; filmStarted = true; go(Page::Live); }
 
 void App::moonUpdate(float dt) {
     moonView_ = moon.view(); const int n = int(moonView_.items.size()), c = moonView_.inPc ? 7 : 5; moonPicked_ = std::clamp(moonPicked_, 0, std::max(0, n - 1)); if (!moonView_.inPc) return;
@@ -88,7 +89,7 @@ void App::drawMoon() {
 
 // ---- while it is played
 
-void App::leaveLive(bool quit) { moon.leave(); menu_ = false; repeat_ = .3f; go(Page::Moon); if (quit) moon.quitGame(); else moon.refresh(); }
+void App::leaveLive(bool quit) { moon.leave(); menu_ = false; repeat_ = .3f; go(fromStart_ ? Page::Start : Page::Moon); if (quit) moon.quitGame(); else moon.refresh(); }
 
 // The touch pad is itself when it is pressed briefly and the menu when it is held; held with L3 it is Select, with R3 the Guide button
 void App::liveControl(const LivePad *pads, int count, float dt) {

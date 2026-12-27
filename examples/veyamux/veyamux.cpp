@@ -155,6 +155,7 @@ public:
 #if defined(PS5_HOST_REFERENCE)
         app_.library.roots = { PS5_APP_ROOT "/data/veyamux", PS5_APP_ROOT "/usb0/veyamux" };
 #endif
+        app_.begin();
         app_.retro.vulkan = [] { return reinterpret_cast<void *>(vkGetInstanceProcAddr); };
         app_.retro.rumble = [](float strong, float weak) { pad_vibrate(strong, weak); };
 #if defined(PS5_HOST_REFERENCE)

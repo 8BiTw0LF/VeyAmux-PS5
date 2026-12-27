@@ -57,6 +57,8 @@ public:
     void quitGame();                                   // the one that runs on the PC that is open
     void want(int item);                               // its picture is on the screen
     bool play(int item, const moonlight::Choice &c, bool surround);                    // then `live` says how it goes
+    bool again(const std::string &pc, int game, const moonlight::Choice &c, bool surround);      // a game that was played before, straight away
+    std::string openPc();                              // the one whose games are shown
     void leave();                                      // the game stays open on the PC
     void pads(const LivePad *pads, int count);         // (the drawing thread) what the controllers do
     std::function<void(int player, float strong, float weak)> rumble; std::function<void(int player, const uint8_t *commands)> triggers;      // from the network's thread; triggers: chip-ready, 120 bytes
@@ -67,7 +69,7 @@ private:
     void work(int which); void push(int which, std::function<void()> job);
     void load(); void save(); void make(); void look(bool find); void say(const Text *t); void list(const std::string &id, int number);
     Pc *pc(const std::string &id);
-    void start(moonlight::Host host, int game, moonlight::Choice c, bool surround);
+    bool begin(const std::string &pc, int game, const moonlight::Choice &c, bool surround); void start(moonlight::Host host, int game, moonlight::Choice c, bool surround);
     std::string folder_; moonlight::Identity me_;
     std::mutex m_; std::condition_variable cv_; std::thread threads_[2]; std::deque<std::function<void()>> jobs_[2]; std::atomic<bool> quit_{ false }, stop_{ false };     // 0: the PCs; 1: pictures
     std::vector<Pc> pcs_; std::vector<std::string> found_; std::string open_, pin_; const Text *message_ = nullptr; int number_ = 0, busy_ = 0; std::map<std::string, std::string> pictures_; std::set<std::string> asked_;

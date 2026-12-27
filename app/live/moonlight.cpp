@@ -328,14 +328,23 @@ void shake(unsigned short pad, unsigned short low, unsigned short high) { if (no
 void resist(uint16_t pad, uint8_t flags, uint8_t left, uint8_t right, uint8_t *l, uint8_t *r) { uint8_t c[dualsense::kSize]; if (now->triggers && dualsense::commands(flags & DS_EFFECT_LEFT_TRIGGER ? &left : nullptr, l, flags & DS_EFFECT_RIGHT_TRIGGER ? &right : nullptr, r, c)) now->triggers(pad, c); }
 }  // namespace
 
-bool Moonlight::play(int item, const Choice &c, bool surround) {
-    const View v = view(); if (!live || !v.inPc || item < 0 || item >= int(v.items.size())) return false;
-    Host h; { std::lock_guard l(m_); const Pc *p = pc(open_); if (!p) return false; h = p->host; } leave(); live->open(); now = this; sink = live; reached = false; lines = 0; for (LivePad &p : last_) p = {}; arrived_ = 0;
-    starting_ = true; starter_ = std::thread([this, h, c, surround, game = v.items[size_t(item)].game] { start(h, game, c, surround); starting_ = false; }); return true;
+bool Moonlight::begin(const std::string &id, int game, const Choice &c, bool surround) {
+    Host h; { std::lock_guard l(m_); const Pc *p = pc(id); if (!live || !p || !p->host.paired) return false; h = p->host; } leave(); live->open(); now = this; sink = live; reached = false; lines = 0; for (LivePad &p : last_) p = {}; arrived_ = 0;
+    starting_ = true; starter_ = std::thread([this, h, c, surround, game] { start(h, game, c, surround); starting_ = false; }); return true;
 }
+bool Moonlight::play(int item, const Choice &c, bool surround) {
+    const View v = view(); if (!v.inPc || item < 0 || item >= int(v.items.size())) return false;
+    return begin(openPc(), v.items[size_t(item)].game, c, surround);
+}
+bool Moonlight::again(const std::string &id, int game, const Choice &c, bool surround) {
+    { std::lock_guard l(m_); if (!pc(id)) return false; open_ = id; stop_ = false; message_ = nullptr; ++number_; } return begin(id, game, c, surround);
+}
+std::string Moonlight::openPc() { std::lock_guard l(m_); return open_; }
 void Moonlight::start(Host h, int game, Choice c, bool surround) {
     std::string xml; const auto no = [&](Error e) { live->end(textOf(e)); };
-    if (request(me_, h, true, "serverinfo", "", 5, xml, &stop_) == Error::None && status(xml) == Error::None) read(xml, h);
+    Error there = request(me_, h, true, "serverinfo", "", 5, xml, &stop_);
+    if (there != Error::None && !stop_ && wake(h)) for (int i = 0; i < 40 && there != Error::None && !stop_; ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(1500)); if (i % 6 == 5) wake(h); there = request(me_, h, true, "serverinfo", "", 5, xml, &stop_); }      // (it slept)
+    if (there == Error::None && status(xml) == Error::None) read(xml, h);
     if (h.running && h.running != game) { no(Error::OtherGame); return; }
     Random r; const std::string key = r.bytes(16), iv = r.bytes(4) + std::string(12, '\0'); if (!r.ok) { no(Error::Refused); return; }
     uint32_t keyId = 0; for (int i = 0; i < 4; ++i) keyId = keyId << 8 | uint8_t(iv[size_t(i)]);

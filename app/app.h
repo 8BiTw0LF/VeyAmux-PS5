@@ -14,6 +14,7 @@
 #include "live/moonlight.h"
 #include "media/library.h"
 #include "media/player.h"
+#include "recent.h"
 #include "retro.h"
 #include "services.h"
 #include "strings.h"
@@ -29,7 +30,7 @@ enum class Page { Start, GameList, RetroList, Remote, Stream, Play, Demo, Settin
 struct Settings { int theme = Vice, language = 0, volume = 5; bool music = true, moving = true, tv = false, smooth = true, tests = false; std::map<std::string, std::string> core; std::set<std::string> frames; std::string server, host; int speakers = 1, liveHeight = 1080, liveRate = 60, liveSpeed = 0; bool liveNumbers = false; };   // server, host: the addresses typed last; speakers: a film's sound: 0 stereo, 1 7.1, 2 made for headphones; core: the one picked for a system; frames: the PS5 games with frame generation
 
 struct Demo {
-    int preset = 0, rate = 30, wanted = 120, shown = 60;     // the game's fps, the fps wanted, and what the screen can show of it
+    int rate = 30, wanted = 120, shown = 60;     // the game's fps, the fps wanted, and what the screen can show of it
     bool compare = true, slow = false, ok = true, restart = true;
     float ms = 0;                                      // the graphics chip's time for a generated frame
     std::atomic<int> built{ 0 };                       // the scene: how much of its world is there, in percent; 100: it can be shown
@@ -43,6 +44,7 @@ public:
     Settings set;
     Page page = Page::Start;
     Games games;
+    Recent recent;                                           // what was played last
     Updater updater;
     bool testsChosen = false;                                // else a test version goes on with test versions
     std::string built;                                       // the version with the day and time it was made, for test versions
@@ -63,6 +65,7 @@ public:
     double refresh = 60;
 
     void load();
+    void begin();                                            // when the folders are known: looks for the games
     void input(uint32_t held, uint32_t pressed);
     void play(const RetroPad *pads, int count, uint32_t raw, float dt);   // the controllers while a retro game runs (raw: player 1's)
     void liveControl(const LivePad *pads, int count, float dt);           // the controllers while a game is played on a PC
@@ -90,7 +93,9 @@ private:
     std::string corePath(const RetroSystem &s) const;
     void tiles(float y);
     float tilesHeight() const;
-    void startDemo(int preset);
+    void startDemo();
+    void leaveFor(float dt); void recentUpdate(float dt); void startRecent(const Played &p); void beginLive(const Played &p);
+    std::vector<Played> recents_; Played starting_, retroWanted_; float recentAt_ = 0; bool fromStart_ = false;      // fromStart_: back there when the game is over
     // Jellyfin and Plex (media/pages.cpp)
     void openMedia(MediaLibrary::Kind kind); void mediaPress(uint32_t b, int dx, int dy); void filmPress(uint32_t b, int dx, int dy); void mediaUpdate(float dt);
     void startFilm(const MediaItem &item, bool fromStart); void leaveFilm(); bool poster(const MediaItem &m, float x, float y, float w, float h, float radius, float a);
@@ -116,7 +121,7 @@ private:
     bool servicePage() const { return page == Page::Remote || page == Page::Stream; }
     bool about_ = false;                               // where a missing one comes from is on the screen
     Game chosen_;                                      // the game whose choices are open (empty: none)
-    static bool framesFit(const Game &g) { return g.id.compare(0, 4, "PPSA") == 0; }    // (PS4 games show their picture another way)
+    static bool framesFit(const Game &g) { return g.id.compare(0, 4, "PPSA") == 0 && !g.only60(); }    // (PS4 games show their picture another way)
     Games::State state_ = Games::State::Looking;
     // retro games
     std::vector<RetroSystem> systems_;
