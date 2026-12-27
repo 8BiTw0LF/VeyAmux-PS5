@@ -21,6 +21,7 @@
 #ifndef VEYD_HOST
 #include <sys/sysctl.h>
 #include <ps5/kernel.h>
+#include "director.h"
 #include "hook.h"
 #include "imports.h"
 #include "room.h"
@@ -66,7 +67,7 @@ static int launch(const char *id) { note("would start %s", id); return 0; }
 #endif
 
 /* ---- frame generation: the way into a game while it starts (hook.h). Only for a game that was started with it; every other one is not
- * touched at all. This version goes in and measures; it makes no pictures yet. What happened is in /data/veyamux/games.log, which VeyAmux
+ * touched at all. The way in is hook.h, what is done there director.h. What happened is in /data/veyamux/games.log, which VeyAmux
  * copies into its own log. */
 #ifndef VEYD_HOST
 static void game_name(const char *id, char *out, size_t size);
@@ -107,10 +108,11 @@ static int room_of(const char *id, struct room *code, struct room *data) {     /
     return said;
 }
 enum { FG_OFF, FG_START, FG_LINK, FG_SET, FG_RUNS };
-static struct { char id[VEYD_TITLE + 1]; int state, tries, waits, said; unsigned ms, age, next; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; } fg;
+static struct { char id[VEYD_TITLE + 1]; int state, tries, waits, said; unsigned ms, age, next, look; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; int busy; } fg;
 static void fg_end(const char *why, int number) { record("fg: %s (%d)", why, number); fg.state = FG_OFF; }
-static void fg_begin(const char *id) { char name[256]; memset(&fg, 0, sizeof(fg)); snprintf(fg.id, sizeof(fg.id), "%s", id); fg.state = FG_START; game_name(id, name, sizeof(name)); record("---- %s (%s), firmware %08x: frame generation", id, name, kernel_get_fw_version()); }
-static int fg_quick(void) { return fg.state == FG_START || fg.state == FG_LINK; }
+static void fg_begin(const char *id) { char name[256]; memset(&fg, 0, sizeof(fg)); fg.at.frames = 1; snprintf(fg.id, sizeof(fg.id), "%s", id); fg.state = FG_START; game_name(id, name, sizeof(name)); record("---- %s (%s), firmware %08x: frame generation", id, name, kernel_get_fw_version()); }
+static int fg_quick(void) { return fg.state == FG_START || fg.state == FG_LINK || (fg.state != FG_OFF && fg.busy == 1); }
+static void fg_told(const char *text) { record("%s", text); }
 static void fg_link(void) {                         /* the program is there within moments; then the console fills its pointers in */
     struct import all[FLIP_KINDS]; int modules, linked = 0, detail = 0, others = 0; const int n = imports_find(fg.game, all, FLIP_KINDS, &modules, 1); uint64_t base = 0;
     if (n <= 0) return;
@@ -133,7 +135,7 @@ static void fg_link(void) {                         /* the program is there with
     if (e == HOOK_FUNCTIONS && ++fg.tries < 10) return;             /* (not yet) */
     record("fg: process %d, %u ms after it was seen: step %d, %x, %d waits; %s", (int)fg.game, fg.age, e, (unsigned)detail, fg.waits, hook_seen());
     if (e != HOOK_IN) { fg_end("the game runs without it", e); return; }
-    fg.state = FG_SET; fg.age = 0;
+    fg.state = FG_SET; fg.age = 0; fg.busy = 1; director_begin(fg.game, fg.data, fg_told);
 }
 static void fg_say(const char *when, const struct hook *h) {
     record("fg, %s: calls %u/%u (%08x), pictures %u, last %d mode %u; screen %x set %u, %u buffers from %u, %u x %u, format %llx, tiling %u, compression %llx; free %llu KiB (%08x)", when, h->entered, h->registers, h->register_said, h->flips, (int)h->index, h->mode,
@@ -152,8 +154,9 @@ static void fg_step(unsigned ms) {
         if (!hook_alive(fg.game)) fg_end("the game ended while it started, before anything was changed", 0); else if (fg.age > 20000) { if (fg.waits) record("fg: %s", hook_seen()); fg_end("the game was not ready in time", fg.waits); } else fg_link();
         return;
     }
-    if (fg.ms < 1000) return;
-    fg.ms = 0;
+    if (fg.busy) { const unsigned gone = fg.ms; fg.ms = 0; fg.busy = director_step(gone); fg.look += gone; } else fg.look = fg.ms;
+    if (fg.look < 1000) return;
+    fg.look = fg.ms = 0;
     if (!hook_alive(fg.game)) { record("fg: %s has ended after %u s", fg.id, fg.age / 1000); fg.state = FG_OFF; return; }
     if (!hook_look(fg.game, fg.data, &h)) return;
     if (fg.state == FG_SET) {

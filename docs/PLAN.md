@@ -9,7 +9,7 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
 3b. **Frame generation vælges i spillisten**, før spillet starter (27. december 2026). Der er ingen menu i selve spillet: et vindue ovenpå kan
    ikke lave billeder, og menuen krævede kode i konsollens brugerflade. Den kode er fjernet. Valget huskes for hvert spil.
    - Uden valget rører VeyAmux ikke spillet. PS4-spil kan ikke vælge det endnu.
-4. **Ind i spillet** (`helper/hook.c`, `imports.c`, `room.c`). *Klar til test:* krogen går ind og måler, men laver ingen billeder.
+4. **Ind i spillet** (`helper/hook.c`, `imports.c`, `room.c`). Krogen går ind og måler; billederne er trin 5.
    - Bekræftet på 14.42: GTA VI, Phantom Blade Zero, Marvel's Wolverine og ACE COMBAT 8 bruger alle `sceAgcDcbSetFlip` og
      `sceVideoOutRegisterBuffers2` direkte fra spillet. VeyAmux finder dem ud fra navnet. PS4-spil (The Order: 1886) bruger
      `sceVideoOutSubmitFlip`/`sceGnm...` og skal have deres egen krog.
@@ -25,8 +25,18 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
      kernel panic på brugerens konsol.** Årsagen er ukendt, og vejen er slået fra (`HOOK_BY_TABLES`), til den er fundet. GTA VI røres ikke.
    - Krogen søger et frit stykke midt i pladsen, så andre værktøjer kan bruges samtidig; testen lægger alle Leonidas stykker ind.
    - Loggen (`fg:`) viser trin, buffere, format, komprimering, billeder pr. sekund og ledig grafikhukommelse. Det skal bruges til trin 5.
-5. **Et ekstra billede i ét spil,** offline: først en ren kopi af det forrige billede for at få takten på plads, så VeyAmux' egen beregning fra
-   Linux-udgaven (brugerens ønske): `LxLuma`, `LxLkLevel`, `LxMvFill`, `LxMvSelect` og `LxInterp` variant 4. Den bruger kun færdige billeder. Takten fra XRS Sync (se nedenfor).
+5. **Et ekstra billede mellem to af spillets** (27. december 2026). *Bygget, ikke prøvet på en konsol endnu.* Først til MARVEL Tōkon, men intet er
+   bundet til det: ethvert spil med to ukomprimerede skærmbuffere på op til 3840 x 2160 i format `80`/`81` får det.
+   - **Metoden** er VeyAmux' egen fra Linux (variant 4). `framegen/veyamux/plan.c` er listen af trin; både konsollens kommandoer og prøven på pc
+     laves af den. `tools/fg-quality.sh` måler den: 35,66 dB mod 35,67 dB i Linux-udgaven på samme 4K-klip (Abyssal Garden, opskaleret fra 720p).
+   - **`helper/frames.c`** laver listen om til grafikchippens kommandoer (ordene er FGNG's, `helper/fgng/`). Ca. 2000 ord pr. billede.
+   - **`helper/hook.c`** (i spillet, 2,2 KB) tager 92 MiB ved første registrering, hvis spillet derefter har mindst 96 MiB tilbage, sætter to
+     billeder bag spillets og beder om 120 Hz. Derefter gør den kun, hvad der bliver bedt om, ét lille skridt pr. billede.
+   - **`helper/director.c`** (uden for spillet) bestemmer: 8 eller 10 bit, send arbejdet og læs det tilbage, 120 billeder uden at vise dem,
+     sammenlign med spillets eget billede, vis, og hold øje med farten. Alt andet end det ventede ender med, at spillet kører uden.
+   - Prøvet på pc: `tests/frames_test.c` og `tests/director_test.c` med et opdigtet spil, en model af chippen og af skærmen, og 14 slags fejl.
+   - **Ukendt på konsollen:** farten på base-PS5, hviletilstand mens det kører, HDR, og om spillet tåler to visninger pr. billede.
+   - Plads: noterne fylder nu 1,8 KB, så i GTA VI ved siden af Leonida er der ikke plads til begge.
 6. **Flere spil,** en profil pr. spil, og valget i VeyAmux' launcher.
 7. **Emulatorer:** 48 kerner er med, også N64, Dreamcast og PSP (se nedenfor). *Klar til test.*
 8. Senere: Retro TV, opskalering, medier, Moonlight.

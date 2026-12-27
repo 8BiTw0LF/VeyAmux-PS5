@@ -18,6 +18,9 @@ gcc -D_GNU_SOURCE -O1 -Wall -Wextra -Werror -I"$root/tests/stubs" "$root/tests/h
 # as the console gets it: pages are never reached by the tables
 gcc -D_GNU_SOURCE -Os -fno-builtin -fno-jump-tables -fno-stack-protector -fcf-protection=none -Wall -Wextra -I"$root/tests/stubs" -c "$root/helper/hook.c" -o "$work/hook0.o"
 gcc -D_GNU_SOURCE -O1 -Wall -Wextra -Werror -I"$root/tests/stubs" "$root/tests/hook_test.c" "$work/hook0.o" -lpthread -o "$work/hook0"; "$work/hook0" plain
+shaders=(-DSHADERS="\"$root/framegen/veyamux/built\"" "$root/helper/frames.c" "$root/helper/shaders.c" "$root/helper/fgng/gpu/ng_gpu_words.c" "$root/framegen/veyamux/plan.c")
+gcc -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover -g "$root/tests/frames_test.c" "${shaders[@]}" -o "$work/frames"; "$work/frames"
+gcc -D_GNU_SOURCE -O1 -Wall -Wextra -Werror -I"$root/tests/stubs" "$root/tests/director_test.c" "$work/hook0.o" -DLOOKS=90 "$root/helper/director.c" "${shaders[@]}" -o "$work/director"; "$work/director"
 gcc -D_GNU_SOURCE -Wall -Wextra "$root/tests/dns_test.c" "$root/installer/dns_ps5.c" "$root/installer/dns_packet.c" -lpthread -o "$work/dns"; "$work/dns"
 "$root/installer/build.sh" pc "$work/installer"
 python3 "$root/tests/installer_test.py" "$work"

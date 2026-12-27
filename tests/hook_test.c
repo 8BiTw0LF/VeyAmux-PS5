@@ -72,7 +72,7 @@ int main(int argc, char **argv) {
     records[0] = 0x210000000; records[1] = 0xaaa; records[4] = 0x220000000; about[0] = 0; about[1] = 3840ull << 32; about[2] = 2160; about[4] = 0x80ull << 56; about[6] = 3;
     const pid_t p = fork(); if (p == 0) game();
     /* (across a border of 4 KiB, where a write has to be cut in two) */
-    const struct hook_place at = { (uint64_t)&slots[3], (uint64_t)&slots[700], (uint64_t)code + 0x1540, 0x1000, (uint64_t)data + 0x1980, 0x1000 }; int detail, st; uint64_t where = 0; struct hook h; usleep(50000); picture(p, before);
+    const struct hook_place at = { (uint64_t)&slots[3], (uint64_t)&slots[700], (uint64_t)code + 0x1540, 0x1000, (uint64_t)data + 0x1980, 0x1000, 0 }; int detail, st; uint64_t where = 0; struct hook h; usleep(50000); picture(p, before);
     int same = 1; const char *failed = "";
 #define KEEPS(want, what) do { const int e = hook_enter(p, &use, &where, &detail); picture(p, after); usleep(20000); const uint64_t w = c->work; usleep(20000); if (e != (want) || memcmp(before, after, sizeof(before)) || c->work == w) { same = 0; failed = what; printf("     %s: step %d %x\n", what, e, (unsigned)detail); } } while (0)
     struct hook_place use = at;
@@ -93,24 +93,24 @@ int main(int argc, char **argv) {
     fine = step(); c->refuse = 1; fine &= step(); check(fine && hook_look(p, where, &h) && h.register_said == (uint32_t)-5 && h.registers == 2 && h.data[0] == 0x210000000, "a refused registration changes nothing");
     const int e = hook_enter(p, &at, &where, &detail); check(e == HOOK_FUNCTIONS && step() && hook_look(p, where, &h) && h.flips == 100, "it does not go in twice");
     check(waitpid(p, &st, WNOHANG) == 0, "the game still runs"); kill(p, SIGKILL); usleep(50000); check(!hook_alive(p) && !hook_look(p, where, &h) && hook_enter(p, &at, &where, &detail) == HOOK_STOP, "a game that has ended is not touched");
-    /* GTA VI with every piece of Leonida's in its room (its caves.map for 01.003.001): there is a place beside them, the same one with and without them */
+    /* GTA VI with every piece of Leonida's in its room (its caves.map for 01.003.001): what frame generation notes does not fit beside them, so
+     * nothing goes in, and none of it is touched. Alone, it goes in */
     waitpid(p, &st, 0); static const unsigned text[][2] = { { 0x12e0, 0x1380 }, { 0x2220, 0x226c }, { 0x2270, 0x239e }, { 0x2400, 0x24f0 }, { 0x2500, 0x2580 }, { 0x2b60, 0x2bba }, { 0x3700, 0x3744 }, { 0x3780, 0x3880 }, { 0x3f00, 0x3f5a }, { 0x3fa8, 0x3ff8 } },
         notes[][2] = { { 0x1e00, 0x1e18 }, { 0x1f00, 0x1fd0 }, { 0x2000, 0x2b00 }, { 0x2cc0, 0x2f60 }, { 0x3010, 0x3014 }, { 0x3020, 0x30f0 }, { 0x3180, 0x3200 }, { 0x3200, 0x32c0 }, { 0x3380, 0x3450 }, { 0x3500, 0x3be8 }, { 0x3d00, 0x3ec0 }, { 0x3f20, 0x3f30 }, { 0x3f80, 0x3f90 } };
-    uint64_t went[2][2] = { { 0 } }; fine = 1;
+    fine = 1;
     for (int with = 0; with < 2; ++with) {
         memset(c, 0, sizeof(*c)); turn = 0; mprotect(code, PAGE, rw); memset(code, 0, PAGE); memset(data, 0, PAGE); memset(code, 0xc3, 0x12f1);
         if (with) { for (size_t i = 0; i < sizeof(text) / sizeof(text[0]); ++i) memset(code + text[i][0], 0x90, text[i][1] - text[i][0]); for (size_t i = 0; i < sizeof(notes) / sizeof(notes[0]); ++i) memset(data + notes[i][0], 1, notes[i][1] - notes[i][0]); }
         mprotect(code, PAGE, PROT_READ | PROT_EXEC); const pid_t q = fork(); if (q == 0) game(); usleep(50000);
-        const struct hook_place gta = { at.flip, at.set, (uint64_t)code + 0x1340, 0x2cc0, (uint64_t)data + 0x1e00, 0x2200 }; const int k = hook_enter(q, &gta, &where, &detail); fine &= k == HOOK_IN && step() && step(); went[with][0] = (uint64_t)detail >> 16; went[with][1] = (uint64_t)detail & 0xffff;
-        for (size_t i = 0; i < sizeof(text) / sizeof(text[0]); ++i) fine &= went[with][0] + 0x1340 + 0x200 <= text[i][0] || went[with][0] + 0x1340 >= text[i][1];
-        for (size_t i = 0; i < sizeof(notes) / sizeof(notes[0]); ++i) fine &= went[with][1] + 0x1e00 + sizeof(h) <= notes[i][0] || went[with][1] + 0x1e00 >= notes[i][1];
+        const struct hook_place gta = { at.flip, at.set, (uint64_t)code + 0x1340, 0x2cc0, (uint64_t)data + 0x1e00, 0x2200, 0 }; const int k = hook_enter(q, &gta, &where, &detail); if (!with) fine &= k == HOOK_IN && step() && step();
+        else { static unsigned char now[2][PAGE]; kernel_proc_copyout(q, (intptr_t)code, now[0], PAGE); kernel_proc_copyout(q, (intptr_t)data, now[1], PAGE); fine &= k == HOOK_DATA && !memcmp(now[0], code, PAGE) && !memcmp(now[1], data, PAGE) && step() && step(); }
         if (!with) { kill(q, SIGSTOP); usleep(20000); check(hook_enter(q, &gta, &where, &detail) == HOOK_BUSY, "a game another tool holds is left to it"); }
         kill(q, SIGKILL); waitpid(q, &st, 0);
     }
-    check(fine, "GTA VI beside Leonida, whichever comes first: no piece of either is touched"); printf("     code +%llx/+%llx, notes +%llx/+%llx\n", (unsigned long long)went[0][0], (unsigned long long)went[1][0], (unsigned long long)went[0][1], (unsigned long long)went[1][1]);
+    check(fine, "GTA VI beside Leonida: there is no room for both, so the game is left as Leonida has it");
     /* GTA VI's code on the console: it can be run, the console's own way brings nothing and says yes, only the page tables lead there */
     memset(c, 0, sizeof(*c)); turn = 0; raws = 0; mprotect(code, PAGE, rw); memset(code, 0, PAGE); mprotect(code, PAGE, PROT_READ | PROT_EXEC); memset(data, 0, PAGE); { const pid_t g = fork(); if (g == 0) game(); usleep(50000);
-        const struct hook_place dark = { at.flip, at.set, (uint64_t)code + 0x1040, 0xf80, at.data, at.data_room }; away = (intptr_t)code + 0x1000; const int k = hook_enter(g, &dark, &where, &detail); away = 0;
+        const struct hook_place dark = { at.flip, at.set, (uint64_t)code + 0x1040, 0xf80, at.data, at.data_room, 0 }; away = (intptr_t)code + 0x1000; const int k = hook_enter(g, &dark, &where, &detail); away = 0;
         if (plain) { static unsigned char now[2][PAGE]; int clean = 1; kernel_proc_copyout(g, (intptr_t)code, now[0], PAGE); kernel_proc_copyout(g, (intptr_t)data, now[1], PAGE); for (int i = 0; i < PAGE; ++i) clean &= !now[0][i] && !now[1][i];
             check(k == HOOK_WAIT && !raws && clean && step() && step() && c->flips == 1 && c->registers == 1, "code that cannot be read (GTA VI): on the console nothing goes in, nothing is changed, the tables are never used"); }
         if (!plain) check(k == HOOK_IN && raws >= 3 && !loose && step() && step() && c->flips == 1 && c->registers == 1 && hook_look(g, where, &h) && h.flips == 1, "code that cannot be read (GTA VI): it goes in by the page tables, only while the game is held");

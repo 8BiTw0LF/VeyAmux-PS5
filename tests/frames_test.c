@@ -1,0 +1,53 @@
+/* helper/frames.c: the commands it makes, run by a model of the chip, are exactly the passes of the plan the picture test measured
+ * (tools/fg-quality.sh), on the right images, and nothing is read before what wrote it is finished. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include "../helper/frames.h"
+#include "../helper/fgng/gpu/ng_gpu.h"
+#include "gpu_model.h"
+static int bad; static void check(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); bad += !ok; }
+static struct fg_plan plan; static struct frames f; static int side, at, ten, loose, last; static const uint64_t game[2] = { 0x3010000000ull, 0x3020000000ull }; static uint64_t written[64], base; static int writes, unflushed;
+static uint64_t address(const uint32_t *e) { return (uint64_t)e[0] << 8 | (uint64_t)(e[1] & 0xff) << 40; }
+static void work(struct gpu *g, const struct job *j) {
+    if (at >= last) { g->wrong = "more work than planned"; return; }
+    const struct fg_pass *const p = &plan.pass[side][at++]; const struct ngs_header *const s = (const void *)frames_shader[p->shader]; const unsigned char *const t = (const void *)j->table; const struct ngs_binding *b;
+    if (j->code & 255 || memcmp((const void *)j->code, frames_shader[p->shader] + s->header_bytes, s->code_bytes) || j->across != p->across || j->down != p->down || j->wave32 != (s->wave_size == 32) || j->rsrc[0] != s->rsrc1 || j->rsrc[1] != s->rsrc2 || j->rsrc[2] != s->rsrc3 || memcmp(j->threads, s->workgroup, 12)) g->wrong = "another shader than planned";
+    if (unflushed && p->alone && !j->flush) g->wrong = "a group that is not waited for";
+    unflushed = !j->flush;
+    const uint32_t *const n = (const void *)(t + ng_shader_binding(s, 0)->offset); if (memcmp((const void *)(n[0] | (uint64_t)(n[1] & 0xffff) << 32), p->number, sizeof(p->number)) || n[2] != sizeof(p->number) / 16) g->wrong = "other numbers than planned";
+    for (int k = 0; k <= p->inputs; ++k) {
+        const int im = k < p->inputs ? p->input[k] : p->output; if (!(b = ng_shader_binding(s, k < p->inputs ? 1u + (unsigned)k : 16u))) continue;
+        const uint32_t *const e = (const void *)(t + b->offset); const struct fg_image *const i = &plan.image[im]; const uint32_t w = ((e[1] >> 30) | (e[2] & 0xfff) << 2) + 1, h = (e[2] >> 14 & 0x3fff) + 1, format = e[1] >> 20 & 0x1ff, tile = e[3] >> 20 & 31;
+        static const uint32_t want[] = { 56, 1, 13, 71 };
+        if (address(e) != f.image[im] || w != i->width || h != i->height || format != (i->format == FG_COLOUR && ten ? 50 : want[i->format]) || tile != (i->format == FG_COLOUR ? 27 : 0)) g->wrong = "another image than planned";
+        for (int q = 0; q < writes; ++q) if (written[q] == address(e)) loose = 1;      /* (read or written again before a barrier) */
+    }
+    written[writes++] = f.image[p->output];
+}
+static void barrier(struct gpu *g) { (void)g; if (unflushed) loose = 1; writes = 0; }
+int main(void) {
+    unsigned char *const block = mmap((void *)0x200000000ull, FRAMES_HEAD, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0); if (block != (void *)0x200000000ull) { puts("FAIL no place"); return 1; }
+    base = (uint64_t)block; static const uint32_t sizes[][2] = { { 3840, 2160 }, { 2560, 1440 }, { 1920, 1080 }, { 3200, 1800 }, { 1280, 720 }, { 3414, 1922 } }; int all = 1;
+    for (int z = 0; z < 6; ++z) for (ten = 0; ten < 2; ++ten) {
+        fg_plan_make(&plan, sizes[z][0], sizes[z][1]); const int e = frames_build(sizes[z][0], sizes[z][1], base, game, ten, block + FRAMES_MADE, &f); if (e) { printf("     %ux%u: %d\n", sizes[z][0], sizes[z][1], e); all = 0; continue; }
+        for (int i = 0; i < plan.images; ++i) for (int k = 0; k < i; ++k) { const struct fg_image *const a = &plan.image[i], *const b = &plan.image[k]; static const uint32_t bytes[] = { 4, 1, 2, 8 }; const uint64_t na = i < 4 ? FRAMES_PICTURE : (uint64_t)((a->width * bytes[a->format] + 255) / 256 * 256) * a->height, nb = k < 4 ? FRAMES_PICTURE : (uint64_t)((b->width * bytes[b->format] + 255) / 256 * 256) * b->height;
+            if (f.image[i] < f.image[k] + nb && f.image[k] < f.image[i] + na) all = 0;
+            if (i >= 2 && (f.image[i] < base + FRAMES_HEAD || f.image[i] + na > base + FRAMES_BYTES)) all = 0; }
+        uint32_t value = 0xfffffff0u; *(uint32_t *)(void *)(block + FRAMES_FENCE) = value; *(uint32_t *)(void *)(block + FRAMES_DONE) = value;     /* (the counters go round) */
+        for (int turn = 0; turn < 6; ++turn) {
+            struct gpu g = { 0 }; static uint32_t w[8192]; side = turn & 1; const struct frames_run *const r = &f.run[side]; const int full = turn > 1; const uint32_t n = full ? r->words_all : r->words_first, m = full ? r->marks_all : r->marks_first; const uint32_t *const marks = (const void *)r->marks;
+            memcpy(w, (const void *)r->words, n * 4); for (uint32_t i = 0; i < m; ++i) w[marks[i] & 0xffff] = value + (marks[i] >> 16);
+            value += r->raise; at = 0; last = full ? plan.passes[side] : plan.first[side]; writes = 0; loose = 0; unflushed = 0; g.work = work; g.barrier = barrier; gpu_run(&g, w, n);
+            if (g.wrong || at != last || loose || g.open || (full && *(uint32_t *)(void *)(block + FRAMES_DONE) != value)) { printf("     %ux%u, %d bits, side %d: %s, %d of %d%s\n", sizes[z][0], sizes[z][1], ten ? 10 : 8, side, g.wrong ? g.wrong : "-", at, last, loose ? ", loose" : ""); all = 0; }
+            if (full && ((uint64_t *)(void *)(block + FRAMES_CLOCK))[1] <= ((uint64_t *)(void *)(block + FRAMES_CLOCK))[0]) all = 0;
+        }
+    }
+    check(all, "the commands are the planned passes, in order, each after what it reads is finished; no two images share memory");
+    check(frames_build(3840, 2176, base, game, 1, block + FRAMES_MADE, &f) == FRAMES_SIZE && frames_build(800, 600, base, game, 1, block + FRAMES_MADE, &f) == FRAMES_SIZE && frames_build(3840, 2160, base + 0x8000, game, 1, block + FRAMES_MADE, &f) == FRAMES_PLACE && frames_build(3840, 2160, 0x300000000ull, game, 1, block + FRAMES_MADE, &f) == FRAMES_SHADER, "a size or a place it is not made for is refused");
+    static uint32_t p[4096]; const int n = 4096; int k = 0; srand(1);
+#define FILL(e) for (int i = 0; i < n; ++i) { const uint32_t r = (uint32_t)rand(), q = (uint32_t)i; (void)r; (void)q; p[i] = (e); }
+    FILL(0xff000000u | (r & 0xffffff)); k += frames_bits(p, n) == 8; FILL(0xc0000000u | (r & 0x3fffffff)); k += frames_bits(p, n) == 10; FILL(0xc0000000u | (r & 0xfffff)); k += frames_bits(p, n) == 10; FILL(r & 0x3fffffff); k += frames_bits(p, n) == 10; FILL(0xff808080u); k += frames_bits(p, n) == 0; FILL(0); k += frames_bits(p, n) == 0; FILL(q < 4000 ? 0xc0000000u : 0xc0001234u + q); k += frames_bits(p, n) == 0; FILL(r); k += frames_bits(p, n) == 8;
+    check(k == 8, "8 or 10 bits a colour: told from the pixels, or left open");
+    return bad != 0;
+}

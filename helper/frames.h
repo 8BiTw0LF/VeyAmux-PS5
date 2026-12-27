@@ -1,0 +1,30 @@
+/* What the graphics chip is given for a picture between two of a game's: the passes of framegen/veyamux/plan.h as its commands, with the
+ * shaders, tables and images they use, laid out in one block of memory inside the game. Only numbers are made here: nothing is written to a
+ * game (director.c does that), so all of it is tested on a PC.
+ * Copyright (C) 2026 8BiTw0LF. SPDX-License-Identifier: GPL-3.0-or-later */
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+#include "../framegen/veyamux/plan.h"
+
+/* the block: a head of 256 KiB (counters the chip writes, then what frames_build makes), our two pictures, the images we work with */
+#define FRAMES_FENCE 0x000u                         /* where the chip notes how far it has come */
+#define FRAMES_DONE 0x040u                          /* ... and that a picture is finished */
+#define FRAMES_CLOCK 0x080u                         /* two clocks: the start and the end of a picture's work */
+#define FRAMES_NOTE 0x100u                          /* 256 bytes for the console's answers */
+#define FRAMES_MADE 0x1000u                         /* what frames_build makes is to be put here */
+#define FRAMES_HEAD 0x40000u
+#define FRAMES_PICTURE 0x1fe0000u                   /* a picture of 3840 x 2160 as the screen wants it */
+#define FRAMES_BYTES 0x5c00000u                     /* the whole block, for any size up to that */
+
+struct frames_run {                                 /* read by the code inside the game (hook.c) */
+    uint64_t words, marks;                          /* where the commands are, and which of them count on: place | step << 16 */
+    uint32_t words_first, words_all, marks_first, marks_all;     /* first: only the brightness of this picture, when there is none before it */
+    uint32_t raise, unused;                         /* the counters go up by this much */
+};
+struct frames { size_t size; uint64_t image[FG_IMAGES]; struct frames_run run[2]; };
+enum { FRAMES_OK, FRAMES_SIZE, FRAMES_PLACE, FRAMES_SHADER, FRAMES_ROOM };
+/* base: where the block is; picture: the game's two; ten: they have 10 bits a colour. made: FRAMES_HEAD - FRAMES_MADE bytes */
+int frames_build(uint32_t width, uint32_t height, uint64_t base, const uint64_t picture[2], int ten, unsigned char *made, struct frames *out);
+int frames_bits(const uint32_t *pixels, size_t count);     /* 8 or 10 bits a colour; 0: these do not tell */
+extern const unsigned char *const frames_shader[FG_SHADERS], *const frames_shader_end[FG_SHADERS];      /* shaders.c */

@@ -1,0 +1,132 @@
+/* See director.h. */
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <ps5/kernel.h>
+#include "director.h"
+#include "frames.h"
+#include "hook.h"
+
+enum { LOOK, BITS, SEND, CHECK, WORK, CLOCK, COMPARE, SHOW, WATCH, ASIDE, OVER };
+#ifndef LOOKS
+#define LOOKS 900                                   /* a second or so each: a game can be dark for long while it starts */
+#endif
+enum { SAMPLES = 16, TRIES = 90, PICTURES = 120 };
+static struct {
+    pid_t game; uint64_t data; director_say say; int state, asked, tries, free, ten, strikes, slow, fast; uint32_t ask, part, sets, flips, made, ending, own_flips; unsigned own_ms;
+    unsigned age, clock, seconds; float usual, sum[2][3]; struct frames frames; struct hook h;
+} d;
+static unsigned char made[FRAMES_HEAD - FRAMES_MADE], came[HOOK_CHUNK]; static uint32_t pixels[SAMPLES * HOOK_CHUNK / 4];
+
+static void say(const char *format, ...) __attribute__((format(printf, 1, 2)));
+static void say(const char *format, ...) { char text[400] = "fg: "; va_list a; va_start(a, format); vsnprintf(text + 4, sizeof(text) - 4, format, a); va_end(a); d.say(text); }
+static void go(int state) { d.state = state; d.asked = 0; d.part = 0; d.age = 0; d.clock = 0; d.flips = d.h.flips; }
+
+/* a request to the game's thread; 1 when it has been answered. Called again with the same request until then */
+static int door(uint32_t kind, uint64_t at, const void *bytes, uint32_t size, uint64_t v0, uint64_t v1) {
+    if (!d.asked) {
+        struct { uint32_t kind, size; uint64_t at, value[5]; } head = { kind, size, at, { v0, v1, 0, 0, 0 } };
+        _Static_assert(offsetof(struct door, kind) == 8 && offsetof(struct door, said) == 8 + sizeof(head), "the head of a request");
+        if (d.h.door.ask != d.h.door.answered) return 0;            /* (the one before it) */
+        d.ask = d.h.door.ask + 1;
+        if ((bytes && hook_send(d.game, d.data, offsetof(struct hook, door) + offsetof(struct door, bytes), bytes, size) != 0) || hook_send(d.game, d.data, offsetof(struct hook, door) + 8, &head, sizeof(head)) != 0 ||
+            hook_send(d.game, d.data, offsetof(struct hook, door) + offsetof(struct door, ask), &d.ask, 4) != 0) return 0;
+        d.asked = 1; return 0;
+    }
+    if (d.h.door.answered != d.ask) return 0;
+    d.asked = 0; if (kind == DOOR_GET) memcpy(came, (const void *)(uintptr_t)d.h.door.bytes, size);
+    return 1;
+}
+static int run(uint32_t how) { return hook_send(d.game, d.data, offsetof(struct hook, run), &how, 4); }
+static void over(const char *why, long number) { run(0); say("%s (%ld); the game runs on without added pictures", why, number); go(OVER); d.ending = d.free; }     /* (then the game's own pace again) */
+
+static uint64_t sample(uint64_t picture, uint32_t i, uint32_t width, uint32_t height) {    /* places spread over a picture */
+    const uint64_t size = (uint64_t)((width + 127) / 128) * ((height + 127) / 128) * 0x10000; return picture + (size * (2 * i + 1) / (2 * SAMPLES) & ~(uint64_t)(HOOK_CHUNK - 1));
+}
+static void add(float sum[3], const unsigned char *at) {
+    for (uint32_t i = 0; i < HOOK_CHUNK / 4; ++i) { uint32_t v; memcpy(&v, at + i * 4, 4); for (int k = 0; k < 3; ++k) sum[k] += d.ten ? (float)(v >> (10 * k) & 1023) / 1023.f : (float)(v >> (8 * k) & 255) / 255.f; }
+}
+static uint32_t width(void) { return (uint32_t)(d.h.attribute[1] >> 32); }
+static uint32_t height(void) { return (uint32_t)d.h.attribute[2]; }
+
+void director_begin(pid_t game, uint64_t data, director_say told) { memset(&d, 0, sizeof(d)); d.game = game; d.data = data; d.say = told; }
+
+int director_step(unsigned ms) {
+    static const char *const why[] = { "this console lacks something it takes", "its pictures are of another kind (more than two, or another format)", "its pictures are compressed", "it leaves too little memory", "the console gave no memory", "the console gave no place for the memory", "" };
+    if (!d.say) return 0;
+    if (!hook_look(d.game, d.data, &d.h)) return hook_alive(d.game) ? 1 : 0;
+    d.age += ms; d.clock += ms;
+    if (d.state > LOOK && d.state < OVER && (d.h.sets != d.sets || !d.h.first)) { say("the game set up its pictures anew"); go(LOOK); d.usual = 0; }
+    switch (d.state) {
+    case LOOK:
+        if (d.free) { if (door(DOOR_CALL, d.h.fn_rate, NULL, 0, d.h.handle, 1)) d.free = 0; return 1; }     /* (the game's own pace, until ours are there again) */
+        if (!d.h.sets || !d.h.flips || d.h.registers != d.h.entered) return 1;
+        d.sets = d.h.sets;
+        say("memory: %s; block %llx (%08x), 120 Hz offered %d set %08x, our pictures %08x from %u", d.h.block_why < BLOCK_TAKEN ? why[d.h.block_why] : "taken", (unsigned long long)d.h.block, (unsigned)d.h.block_said, d.h.offers, (unsigned)d.h.configured, (unsigned)d.h.joined, d.h.first);
+        if (!d.h.block || !d.h.first) { over("frame generation is not for this game yet", d.h.block ? d.h.joined : (long)d.h.block_why); return 1; }
+        if (kernel_get_vmem_protection(d.game, (intptr_t)d.h.data[0], 16) < 0 || !(kernel_get_vmem_protection(d.game, (intptr_t)d.h.data[0], 16) & PROT_READ)) { over("its pictures cannot be read", kernel_get_vmem_protection(d.game, (intptr_t)d.h.data[0], 16)); return 1; }
+        d.tries = 0; go(BITS); return 1;
+    case BITS:                                      /* 8 or 10 bits a colour? */
+        if (!d.asked && !d.part && d.age < 1000) return 1;
+        if (!door(DOOR_GET, sample(d.h.data[0], d.part, width(), height()), NULL, HOOK_CHUNK, 0, 0)) return 1;
+        memcpy((unsigned char *)pixels + d.part * HOOK_CHUNK, came, HOOK_CHUNK); if (++d.part < SAMPLES) return 1;
+        { const int bits = frames_bits(pixels, SAMPLES * HOOK_CHUNK / 4); if (!bits) { if (++d.tries >= LOOKS) over("its pictures do not tell how they are stored", (long)pixels[0]); else { d.part = 0; d.age = 0; } return 1; }
+          d.ten = bits == 10; say("%d bits a colour (%08x %08x), after %d looks", bits, pixels[0], pixels[SAMPLES * HOOK_CHUNK / 4 - 1], d.tries + 1); }
+        { const uint64_t two[2] = { d.h.data[0], d.h.data[1] }; const int e = frames_build(width(), height(), d.h.block, two, d.ten, made, &d.frames); if (e) { over("the work could not be laid out", e); return 1; } }
+        say("the work: %zu bytes, %u commands", d.frames.size, d.frames.run[0].words_all); go(SEND); d.own_flips = d.h.flips; d.own_ms = 0; return 1;
+    case SEND: case CHECK: {                        /* (meanwhile: how many pictures the game makes on its own) */
+        d.own_ms += ms;
+        const size_t at = (size_t)d.part * HOOK_CHUNK, left = d.frames.size - at; const uint32_t n = left < HOOK_CHUNK ? (uint32_t)left : HOOK_CHUNK;
+        if (!door(d.state == SEND ? DOOR_PUT : DOOR_GET, d.h.block + FRAMES_MADE + at, d.state == SEND ? made + at : NULL, n, 0, 0)) return 1;
+        if (d.state == CHECK && memcmp(came, made + at, n) != 0) { over("what was sent did not arrive whole", (long)at); return 1; }
+        ++d.part; if (at + n < d.frames.size) return 1;
+        if (d.state == SEND) { go(CHECK); return 1; }
+        if (hook_send(d.game, d.data, offsetof(struct hook, program), d.frames.run, sizeof(d.frames.run)) != 0) { over("the way to it could not be written", 0); return 1; }
+        d.usual = (float)(d.h.flips - d.own_flips) * 1000.f / (float)(d.own_ms ? d.own_ms : 1);
+        say("sent and read back; the game makes %.1f a second; the graphics chip starts, unseen", (double)d.usual); go(WORK); d.made = d.h.made; if (run(1) != 0) over("it could not be started", 0);
+        return 1; }
+    case WORK:
+        if (d.h.full) { over("the game has no room for our commands", (long)d.h.made); return 1; }
+        if (d.h.made - d.made < PICTURES) { if (d.age > 30000) over("the chip does not keep up", (long)d.h.late); return 1; }
+        d.sum[1][0] = (float)(d.h.flips - d.flips) * 1000.f / (float)(d.age ? d.age : 1); go(CLOCK); return 1;
+    case CLOCK:
+        if (!door(DOOR_GET, d.h.block + FRAMES_CLOCK, NULL, 16, 0, 0)) return 1;
+        { uint64_t two[2]; memcpy(two, came, 16); say("%u pictures worked on, %u left out; %.2f ms each; the game makes %.1f a second with it", d.h.made - d.made, d.h.late, two[1] > two[0] ? (double)(two[1] - two[0]) / 1e5 : 0., (double)d.sum[1][0]); }
+        if (d.sum[1][0] < d.usual * .8f && ++d.strikes < 3) { run(0); d.part = 0; go(SEND); d.own_flips = d.h.flips; d.own_ms = 0; return 1; }     /* (a loading screen? measured again, and sent again) */
+        if (d.sum[1][0] < d.usual * .8f) { over("it costs this game too much", (long)d.sum[1][0]); return 1; }
+        d.strikes = 0;
+        memset(d.sum, 0, sizeof(d.sum)); d.tries = 0; go(COMPARE); return 1;
+    case COMPARE: {                                 /* the same places in the game's picture and in ours */
+        const uint32_t ours = d.part & 1; if (!door(DOOR_GET, sample(ours ? d.frames.image[FG_OURS] : d.h.data[0], d.part / 2, width(), height()), NULL, HOOK_CHUNK, 0, 0)) return 1;
+        add(d.sum[ours], came); if (++d.part < 2 * SAMPLES) return 1;
+        float far = 0, light = 0; for (int k = 0; k < 3; ++k) { const float n = SAMPLES * HOOK_CHUNK / 4, a = d.sum[0][k] / n, b = d.sum[1][k] / n; if (a - b > far) far = a - b; if (b - a > far) far = b - a; light += a; }
+        if (d.tries % 15 == 0) say("the game's picture %.3f %.3f %.3f, ours %.3f %.3f %.3f", (double)(d.sum[0][0] / 4096), (double)(d.sum[0][1] / 4096), (double)(d.sum[0][2] / 4096), (double)(d.sum[1][0] / 4096), (double)(d.sum[1][1] / 4096), (double)(d.sum[1][2] / 4096));
+        if (light < .06f || far > .12f) { if (++d.tries > TRIES) { over("our picture is not like the game's", (long)(far * 1000)); return 1; } memset(d.sum, 0, sizeof(d.sum)); go(COMPARE); d.part = 0; return 1; }      /* (dark, or a new scene in between: once more) */
+        if (d.h.offers <= 0 || d.h.configured) { over("the screen does not run at 120 Hz, so there is no place to show them", (long)(d.h.offers > 0 ? d.h.configured : d.h.offers)); return 1; }
+        go(SHOW); return 1; }
+    case SHOW:                                      /* a picture at every refresh, and at once ours between the game's */
+        if (!d.part) { if (!door(DOOR_CALL, d.h.fn_rate, NULL, 0, d.h.handle, 0)) return 1; d.part = 1; d.free = 1; if ((int32_t)d.h.door.said) { over("the console refused the pace", (long)(int32_t)d.h.door.said); return 1; } }
+        if (run(2) != 0) { over("it could not be shown", 0); return 1; }
+        if (!d.seconds) say("shown from now on");
+        go(WATCH); d.slow = d.fast = 0; return 1;
+    case WATCH: case ASIDE: {
+        if (d.state == ASIDE && !d.part) { if (door(DOOR_CALL, d.h.fn_rate, NULL, 0, d.h.handle, 1)) { d.free = 0; d.part = 1; d.clock = 0; d.flips = d.h.flips; } return 1; }
+        const unsigned long_enough = d.state == ASIDE ? 3000 : 1000; if (d.clock < long_enough) return d.state == ASIDE ? 1 : 2;
+        const float now = (float)(d.h.flips - d.flips) * 1000.f / (float)d.clock; d.clock = 0; d.flips = d.h.flips;
+        if (d.state == ASIDE) {                     /* is it us, or the game itself? */
+            if (now > d.sum[0][0] * 1.15f && ++d.strikes >= 3) { say("%.1f a second with it, %.1f without", (double)d.sum[0][0], (double)now); over("it costs this game too much", (long)now); return 1; }
+            if (now > 5.f) d.usual = now;
+            go(SHOW); return 1;
+        }
+        ++d.seconds; if (d.seconds == 5 || d.seconds == 30 || d.seconds % 300 == 0) say("after %u s: the game %.1f a second, %u shown, %u left out", d.seconds, (double)now, d.h.shown, d.h.late);
+        if (!d.h.run) { over("the game has no room for our commands", (long)d.h.full); return 1; }
+        d.fast = now > d.usual * 1.25f && now > 66.f ? d.fast + 1 : 0; if (d.fast >= 2) { over("the game runs too fast with it", (long)now); return 1; }
+        d.slow = now < d.usual * .8f ? d.slow + 1 : 0; if (d.slow >= 3) { d.sum[0][0] = now; run(0); go(ASIDE); }
+        return 2; }
+    default:
+        if (d.ending) { if (door(DOOR_CALL, d.h.fn_rate, NULL, 0, d.h.handle, 1)) d.ending = 0; else return d.age > 10000 ? 0 : 1; }
+        return 0;
+    }
+}
