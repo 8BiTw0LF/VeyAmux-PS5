@@ -98,7 +98,6 @@ def player(q, name, mine):
     if v.startswith(('pieces', 'proof')) or (mine and v == 'member00001'): return {**ok, **words, 'streamingData': {'serverAbrStreamingUrl': f'{here}/videoplayback?v={v}&rn=7', 'adaptiveFormats': [f(248, 'video/webm; codecs="vp9"', width=640, height=360, fps=30), f(251, 'audio/webm; codecs="opus"')]}, 'playerConfig': {'mediaCommonConfig': {'mediaUstreamerRequestConfig': {'videoPlaybackUstreamerConfig': base64.urlsafe_b64encode(b'config').decode().rstrip('=')}}}}
     if name == 'TVHTML5': return {**ok, 'streamingData': {'adaptiveFormats': [f(248, 'video/webm; codecs="vp9"', width=640, height=360, fps=30, signatureCipher='s=1'), *[{**x, 'url': x['url']+'&n=abc'} for x in sound]]}}       # locked, and no other way: the next client
     return {**ok, **words, 'streamingData': {'adaptiveFormats': [f(248, 'video/webm; codecs="vp9"', width=640, height=360, fps=30, url=url('v.webm'), contentLength=size('v.webm')), f(134, 'video/mp4; codecs="avc1"', width=320, height=180, fps=30, url=url('small.mp4'), contentLength=size('small.mp4')), *sound]}}
-start = time.time()
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     def log_message(self, *a): pass
@@ -117,9 +116,10 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/s/_/ytlr/dg=0/m=base.js': return self.send(200, 'x;var n={clientId:"no.example",vb:"x"};load("\\/s\\/_\\/ytlr\\/none\\/m=other.js")')      # (the loader does not say it; the app beside it does)
         if p == '/s/_/ytlr/exm=base/ed=1/m=main.js': return self.send(200, "x;var c={ clientId : '861-abc.apps.googleusercontent.com', vb:\"theSecret\"};")
         if p == '/words': log.write(f"words {q.get('tlang', [''])[0]}\n"); return self.send(200, 'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nHej verden\n', 'text/vtt')
+        if p == '/live/master.m3u8' or p.startswith('/live/apart'): state['on air'] = time.time()       # (it begins when it is opened)
         if p == '/live/master.m3u8': return self.send(200, '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,CODECS="avc1.4d401f,mp4a.40.2",RESOLUTION=640x360,FRAME-RATE=30\nlist.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=9000000,CODECS="avc1.4d401f,mp4a.40.2",RESOLUTION=7680x4320,FRAME-RATE=30\nbig.m3u8\n')
         if p.startswith('/live/apart'): return self.send(200, f'#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="s",DEFAULT=YES,URI="{"c" if p[11] == "2" else "n"}.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=900000,CODECS="avc1.4d401f,mp4a.40.2",RESOLUTION=640x360,FRAME-RATE=30,AUDIO="a"\nb.m3u8\n')
-        if p in ('/live/list.m3u8', '/live/b.m3u8', '/live/c.m3u8', '/live/n.m3u8'): k = 's' if p[6] == 'l' else p[6]; n = 4+int((time.time()-start)/2) % 7; return self.send(200, f'#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:{max(0, n-4)}\n'+''.join(f'#EXTINF:2.0,\n/files/{k}{i:03}.{"ts" if k in "sb" else "aac"}\n' for i in range(max(0, n-4), n)))
+        if p in ('/live/list.m3u8', '/live/b.m3u8', '/live/c.m3u8', '/live/n.m3u8'): k = 's' if p[6] == 'l' else p[6]; n = 4+min(int((time.time()-state['on air'])/2), 8); return self.send(200, f'#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:{max(0, n-4)}\n'+''.join(f'#EXTINF:2.0,\n/files/{k}{i:03}.{"ts" if k in "sb" else "aac"}\n' for i in range(max(0, n-4), n)))
         if p.startswith('/files/'):
             f = d/p.split('/')[-1]; b = f.read_bytes(); r = re.match(r'bytes=(\d+)-(\d*)', self.headers.get('Range', '')); log.write(f"file {f.name} {self.headers.get('Range')} {self.headers['User-Agent'][:30]}\n")
             if not r: return self.send(200, b)
