@@ -168,7 +168,7 @@ void App::tubeFilmUpdate(float dt) {
     if (s == YouTube::State::Ready && !tubeOpened_) { tubeOpened_ = true; const TubeItem n = tube.now(); film_.title = n.title; film_.sub = n.channel; player.open(tube.reel()); player.setSpeed(tubeSpeed_); }
     if (!tubeOpened_) return;
     const Player::State p = player.state(); const double at = player.position(), all = player.duration();
-    if (p == Player::State::Failed && tubeTries_ < 2) { ++tubeTries_; startTube(tube.now(), std::max(0., at)); return; }      // (an address only holds for some hours: ask anew)
+    if (p == Player::State::Failed && tubeTries_ < 5) { ++tubeTries_; if (player.refused()) tube.refused(); startTube(tube.now(), std::max(0., at)); return; }      // (an address only holds for some hours: ask anew)
     for (const auto &x : tube.takeSubtitles()) player.addSubtitle(x.first, x.second);
     if (seekWanted_ >= 0 && (seekSoon_ -= dt) <= 0) { player.seek(seekWanted_); seekWanted_ = -1; }
     if (p == Player::State::Playing && !player.waiting()) tube.progress(at, all);

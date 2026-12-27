@@ -155,12 +155,17 @@ void Player::read(Reel reel, std::string path) {
     const AVCodec *k = v < 0 ? nullptr : avcodec_find_decoder(f->streams[v]->codecpar->codec_id);
     if (!k) { fail(v < 0 ? "there is no picture in it" : std::string("no decoder for ") + avcodec_get_name(f->streams[v]->codecpar->codec_id)); return; }
     AVStream *vs = f->streams[v]; begin_ = f->start_time == AV_NOPTS_VALUE ? 0 : std::max(0., timed ? 0. : double(f->start_time) / AV_TIME_BASE);      // (below 0: only the sound's run-up)
-    shift_ = 0;
-    if (two && a >= 0 && !timed) {                     // a broadcast whose sound lies apart: its times count from somewhere else when nothing in the file says from where
-        const double own = g->start_time == AV_NOPTS_VALUE ? 0 : double(g->start_time) / AV_TIME_BASE, round = double(1ll << 33) / 90000, stamp = reel.sound->stamp(); if (stamp >= 0) shift_ = stamp - own;
-        double off = own + shift_ - begin_; const double turns = std::round(off / round); shift_ -= turns * round; off -= turns * round; if (std::fabs(off) > 30) { shift_ -= off; off = 0; }
-        if (shift_ != 0) logLine("film: the sound lies apart, %.3f s from the picture", off);
-    }
+
+    // a film in parts begins where its list says; a broadcast's sound that lies apart has times that count from somewhere else when nothing says from where
+    const auto starts = [](const AVFormatContext *x) { return x->start_time == AV_NOPTS_VALUE ? 0 : double(x->start_time) / AV_TIME_BASE; }; if (timed && reel.picture->lies() >= 0) begin_ = starts(f) - reel.picture->lies();
+    const auto place = [&] {
+        shift_ = 0; if (!two || a < 0) return;
+        const double own = starts(g), round = double(1ll << 33) / 90000, stamp = reel.sound->stamp(), lies = reel.sound->lies(); if (timed && lies < 0) return;
+        shift_ = (stamp >= 0 ? stamp : own) - own; double off = own + shift_ - begin_ - std::max(0., lies); const double turns = std::round(off / round); shift_ -= turns * round; off -= turns * round;
+        if (std::fabs(off) > (timed ? 1 : 30)) { shift_ -= off; off = 0; }
+        if (!timed) logLine("film: the sound lies apart, %.3f s from the picture", off);
+    };
+    place();
     videoBase_ = av_q2d(vs->time_base); if (reel.duration <= 0) duration_ = f->duration == AV_NOPTS_VALUE ? 0 : double(f->duration) / AV_TIME_BASE;
     video_ = avcodec_alloc_context3(k); avcodec_parameters_to_context(video_, vs->codecpar); video_->pkt_timebase = vs->time_base; video_->thread_count = std::thread::hardware_concurrency() < 4 ? 8 : std::min(int(std::thread::hardware_concurrency()) - 2, 10); video_->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
     if (room && !ChipDecoder::given()) { std::string no; auto chip = std::make_shared<ChipDecoder>(); if (chip->open(vs->codecpar, *room, no)) { std::lock_guard l(m_); chip_ = chip; } else logLine("film: not on the chip: %s", no.c_str()); }
@@ -203,6 +208,7 @@ void Player::read(Reel reel, std::string path) {
             };
             e = go(film, reel.picture.get()); if (two && go(other, reel.sound.get()) < 0) soundEnd = true;
             f = film.f; g = two ? other.f : f; if (!f || (two && !g)) { if (!stop_ && seekTo_ == to) fail(trouble); if (stop_) break; if (seekTo_ == to) break; continue; }
+            place();
             if (e < 0) logLine("film: no way to %.0f s: %s", to, why(e).c_str());
             if (speaker_) avcodec_flush_buffers(speaker_);
             { std::lock_guard l(m_); clock_ = to; read_ = to; if (e < 0) from_ = 0; if (seekTo_ == to) seekTo_ = -1; state_ = State::Playing; } cv_.notify_all(); continue;     // (another one may have come meanwhile)
@@ -210,6 +216,7 @@ void Player::read(Reel reel, std::string path) {
         e = av_read_frame(listen ? g : f, p);
         if (e < 0) {
             if (e != AVERROR_EOF && !stop_ && seekTo_ < 0) logLine("film: reading ended: %s", why(e).c_str());
+            if (e == AVERROR(EIO) && reel.picture && !stop_ && seekTo_ < 0) { fail("it stopped coming"); break; }      // (not its end)
             std::lock_guard l(m_); if (listen) soundEnd = true; else end = true;
             if (seekTo_ < 0) { if (!listen) pieces_.push_back({ nullptr, serial_ }); allRead_ = end && soundEnd; } cv_.notify_all(); continue;
         }

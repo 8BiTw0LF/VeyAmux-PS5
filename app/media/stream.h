@@ -19,6 +19,8 @@ public:
     virtual bool canSeek() const { return false; }
     virtual bool timed() const { return false; }               // goes to a time by begin(), and is then read as a new file
     virtual double stamp() const { return -1; }                // when what it began with is played, if it says so beside the file
+    virtual double lies() const { return -1; }                 // a timed one: where in the film it begins now, when its own times say something else
+    virtual bool refused() const { return false; }             // the server said no (and was not merely out of reach)
     virtual void stop() = 0;                                   // from any thread: whoever waits in read() comes back
     virtual void close() = 0;
 };
@@ -32,6 +34,7 @@ public:
     int64_t size() const override { return file_.size(); }
     int64_t position() const override { return file_.position(); }
     bool canSeek() const override { return file_.canSeek(); }
+    bool refused() const override { return file_.refused(); }
     void stop() override { file_.stop(); }
     void close() override { file_.close(); }
 

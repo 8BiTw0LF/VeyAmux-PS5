@@ -165,8 +165,9 @@ std::vector<Found> findJellyfin(double seconds) {
 
 // ---- a file on a server
 
+static constexpr int64_t kSmall = 512 << 10;
 bool File::open(const std::string &url, const std::vector<std::string> &headers, std::string &error, int64_t piece, size_t room) {
-    close(); piece_ = piece; room_ = room; url_ = url; headers_ = headers; ring_.resize(room_); size_ = -1; tail_ = head_ = from_ = 0; at_ = 0; stop_ = false; ranges_ = answered_ = restart_ = done_ = failed_ = false; error_.clear();
+    close(); piece_ = piece; now_ = std::min(piece, kSmall); room_ = room; url_ = url; headers_ = headers; ring_.resize(room_); size_ = -1; tail_ = head_ = from_ = 0; at_ = 0; stop_ = refused_ = false; ranges_ = answered_ = restart_ = done_ = failed_ = false; error_.clear();
     thread_ = std::thread([this] { run(); });
     std::unique_lock l(m_); cv_.wait(l, [&] { return answered_ || failed_ || stop_; });
     if (failed_ || stop_) { error = error_.empty() ? "stopped" : error_; l.unlock(); close(); return false; }
@@ -197,15 +198,15 @@ size_t File::arrived(char *data, size_t one, size_t count, void *self) {
     return one * count;
 }
 void File::run() {
-    int tries = 0;
+    int tries = 0; Line line;                          // (the pieces come over the same connection)
     for (;;) {
         std::unique_lock l(m_); cv_.wait(l, [&] { return stop_ || restart_ || !done_; }); if (stop_) return;
         if (restart_) { restart_ = done_ = false; tail_ = head_ = at_; tries = 0; }
         from_ = head_; const int64_t from = from_; status_ = 0; l.unlock();
         if (size_ >= 0 && from >= size_) { l.lock(); done_ = true; cv_.notify_all(); continue; }
-        Call call(url_, headers_, &stop_); CURLcode e = CURLE_OUT_OF_MEMORY;
+        Call call(url_, headers_, &stop_, &line); CURLcode e = CURLE_OUT_OF_MEMORY;
         if (call.c) {
-            curl_easy_setopt(call.c, CURLOPT_RANGE, (std::to_string(from) + "-" + (piece_ ? std::to_string(from + piece_ - 1) : "")).c_str()); curl_easy_setopt(call.c, CURLOPT_WRITEFUNCTION, arrived); curl_easy_setopt(call.c, CURLOPT_WRITEDATA, this); curl_easy_setopt(call.c, CURLOPT_HEADERFUNCTION, header); curl_easy_setopt(call.c, CURLOPT_HEADERDATA, this);
+            curl_easy_setopt(call.c, CURLOPT_RANGE, (std::to_string(from) + "-" + (piece_ ? std::to_string(from + now_ - 1) : "")).c_str()); curl_easy_setopt(call.c, CURLOPT_WRITEFUNCTION, arrived); curl_easy_setopt(call.c, CURLOPT_WRITEDATA, this); curl_easy_setopt(call.c, CURLOPT_HEADERFUNCTION, header); curl_easy_setopt(call.c, CURLOPT_HEADERDATA, this);
             curl_easy_setopt(call.c, CURLOPT_BUFFERSIZE, 256L << 10); curl_easy_setopt(call.c, CURLOPT_CONNECTTIMEOUT, 10L); curl_easy_setopt(call.c, CURLOPT_TCP_KEEPALIVE, 1L);
             // (no limit on the time a film takes: a pause can be long. A connection that is dead ends in an error, and is made again)
             e = curl_easy_perform(call.c);
@@ -214,9 +215,10 @@ void File::run() {
         if (restart_) continue;
         if (e == CURLE_OK && (status_ == 206 || status_ == 200) && (size_ < 0 || head_ >= size_)) { done_ = true; if (size_ < 0) size_ = head_; cv_.notify_all(); continue; }
         if (head_ > from) tries = 0;
-        if (piece_ && e == CURLE_OK && status_ == 206 && head_ > from) continue;       // (the next piece)
+        if (piece_ && e == CURLE_OK && status_ == 206 && head_ > from) { now_ = std::min(now_ * 2, piece_); continue; }       // (the next piece, a larger one)
+        if (piece_ && status_ == 403 && now_ > kSmall) { logLine("network: %s: no more than %lld KB at a time", hostOf(url_).c_str(), static_cast<long long>(now_ >> 11)); piece_ = now_ / 2; now_ = kSmall; continue; }
         const bool refused = status_ >= 400 && status_ < 500;
-        if (refused || ++tries > 5 || (!ranges_ && head_ > 0)) { error_ = status_ >= 400 ? "the server answered " + std::to_string(status_) : call.why(e); logLine("network: %s: %s", hostOf(url_).c_str(), error_.c_str()); failed_ = done_ = true; cv_.notify_all(); continue; }
+        if (refused || ++tries > 5 || (!ranges_ && head_ > 0)) { error_ = status_ >= 400 ? "the server answered " + std::to_string(status_) : call.why(e); logLine("network: %s: %s", hostOf(url_).c_str(), error_.c_str()); refused_ = refused; failed_ = done_ = true; cv_.notify_all(); continue; }
         cv_.wait_for(l, std::chrono::milliseconds(300 * tries), [&] { return stop_ || restart_; });
     }
 }

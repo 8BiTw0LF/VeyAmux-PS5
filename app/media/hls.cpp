@@ -41,7 +41,7 @@ std::vector<Hls::Choice> Hls::choices(const std::string &list, const std::string
     return out;
 }
 
-net::Reply Hls::get(const std::string &url) { net::Request r; r.url = url; r.headers = headers_; r.seconds = 15; r.stop = &stop_; r.line = &line_; net::Reply a; for (int i = 0; i < 4 && !stop_; ++i) { a = net::fetch(r); if (a.status != 0 && a.status < 500) break; std::this_thread::sleep_for(std::chrono::milliseconds(250 * (i + 1))); } return a; }
+net::Reply Hls::get(const std::string &url) { net::Request r; r.url = url; r.headers = headers_; r.seconds = 15; r.stop = &stop_; r.line = &line_; net::Reply a; for (int i = 0; i < 4 && !stop_; ++i) { a = net::fetch(r); if (a.status == 401 || a.status == 403) refused_ = true; if (a.status != 0 && a.status < 500) break; std::this_thread::sleep_for(std::chrono::milliseconds(250 * (i + 1))); } return a; }
 bool Hls::list(std::string &error) {
     const net::Reply a = get(url_); if (!a.ok()) { error = a.status ? "the server answered " + std::to_string(a.status) : a.error; return false; }
     parts_.clear(); int64_t number = 0; double length = 0, at = 0; bool cut = false; whole_ = a.body.find("#EXT-X-ENDLIST") != std::string::npos;
@@ -50,6 +50,7 @@ bool Hls::list(std::string &error) {
         else if (starts(l, "#EXT-X-MEDIA-SEQUENCE:")) number = std::atoll(l.c_str() + 22);
         else if (starts(l, "#EXTINF:")) length = std::atof(l.c_str() + 8);
         else if (starts(l, "#EXT-X-DISCONTINUITY") && !starts(l, "#EXT-X-DISCONTINUITY-")) cut = true;
+        else if (starts(l, "#EXT-X-BYTERANGE:")) { error = "its parts lie in one file"; return false; }
         else if (starts(l, "#EXT-X-MAP:")) headUrl_ = beside(url_, field(l, "URI"));
         else if (starts(l, "#EXT-X-KEY:") && field(l, "METHOD") != "NONE") { error = "it is locked"; return false; }
         else if (l[0] != '#') { parts_.push_back({ number++, beside(url_, l), at, length, cut }); at += length; length = 0; cut = false; }
@@ -89,8 +90,8 @@ bool Hls::fill() {
 }
 bool Hls::begin(double at, std::string &error) {
     if (!list(error)) return false;
-    done_ = 0; at_ = 0; body_.clear(); next_ = 0; stamp_ = -1;
-    if (whole_) { next_ = parts_.back().number; for (const Part &p : parts_) if (at < p.from + p.length) { next_ = p.number; break; } }
+    done_ = 0; at_ = 0; body_.clear(); next_ = 0; stamp_ = lies_ = -1; if (film_ && !whole_) { error = "it is still on"; return false; }
+    if (whole_) { const Part *first = &parts_.back(); for (const Part &p : parts_) if (at < p.from + p.length) { first = &p; break; } next_ = first->number; if (film_) lies_ = first->from; }
     else if (!parts_.empty()) next_ = parts_[parts_.size() > 3 ? parts_.size() - 3 : 0].number;
     if (!headUrl_.empty()) { const net::Reply a = get(headUrl_); if (!a.ok()) { error = "its head is missing"; return false; } body_ = a.body; return true; }
     if (!fill()) { error = stop_ ? "stopped" : "nothing arrives"; return false; }

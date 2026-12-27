@@ -19,6 +19,8 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
      - Ingen browser: VeyAmux spørger YouTube som et tv (`tube.cpp`), på samme måde som PStube, der virker på en PS5 Pro i december 2026. TizenTube er et
        script til en browser; dets funktioner er lavet efter her: ingen reklamer, SponsorBlock, DeArrow, hastighed, kø, skjul Shorts og det sete.
      - Fem klienter prøves i rækkefølge (tabellen er SmartTubes). Hele filer foretrækkes; ellers stykvis (`sabr.cpp`). Live er HLS (`media/hls.cpp`).
+     - **YouTube kan svare ja til få bytes og nej (403) til resten** (set på konsollen 27. december kl. 22:46). Derfor hentes 512 KB og et stykke midtvejs, før en
+       vej vælges, filer hentes i stykker fra 512 KB til 4 MB, en vej, der afvises, prøves ikke igen de næste 10 minutter, og til sidst bruges HLS som ved live.
      - Billede og lyd er to strømme (`Player`, `Reel`); hastighed uden ændret tonehøjde er `media/stretch.h`.
      - Login med en kode som på et tv. Nøglen ligger i `/data/veyamux/youtube/account.json` (kun læsbar for VeyAmux).
      - Virker det ikke længere, er det oftest YouTube, der har ændret sig: loggen siger `tube: as <klient>: ...`. Se efter nye tabeller i SmartTube og PStube.

@@ -69,6 +69,7 @@ public:
     State state(); Reel reel(); const Text *why(std::string &more);
     TubeItem now(); std::vector<TubeSkip> skips(); std::vector<std::pair<std::string, std::string>> takeSubtitles();
     bool next(TubeItem &out);                          // the queue's first, else what YouTube suggests
+    void refused();                                    // what reel() gave does not come: another way the next time
     void progress(double at, double duration, bool ended = false); void stop();
     void like(int which); void subscribe(bool on);     // 1 good, -1 bad, 0 neither
     int liked(); bool subscribed();
@@ -87,7 +88,7 @@ private:
     Wish wish_; std::atomic<int> language_{ 0 }; Wish wishes(); std::string folder_; std::mutex m_; std::condition_variable cv_; std::thread threads_[4]; std::deque<std::function<void()>> jobs_[4]; std::atomic<bool> quit_{ false };       // 0 lists, 1 pictures, 2 the video, 3 what is told to YouTube
     std::atomic<int> changes_{ 1 }, number_{ 0 }, sign_{ 0 }, film_{ 0 }; std::vector<Level> levels_; View view_; std::deque<TubeItem> queue_; std::string pageMore_;
     std::string clientId_, clientSecret_, refresh_, access_, device_, agent_; double accessUntil_ = 0; std::mutex keyM_;
-    struct Known { std::string version, visitor, script; int stamp = 0; double until = 0; } known_[2]; int lastVoice_ = 0; double shut_[5] = {};     // [1]: signed in; shut_: until when a voice's videos are not asked for, as they were refused
+    struct Known { std::string version, visitor, script; int stamp = 0; double until = 0; } known_[2]; int lastVoice_ = 0; double shut_[5] = {}, shutParts_ = 0; bool inParts_ = false;     // [1]: signed in; shut_: until when a voice's videos are not asked for, as they were refused
     std::deque<TubeItem> wanted_; std::map<std::string, std::string> files_, titles_; std::set<std::string> asked_;
     State state_ = State::None; Reel reel_; const Text *why_ = nullptr; std::string whyMore_; TubeItem now_, next_; bool hasNext_ = false; std::vector<TubeSkip> skips_; std::vector<std::pair<std::string, std::string>> words_;
     struct Seen { TubeItem item; double at, length; }; std::deque<Seen> seen_; void keepSeen();      // on this console, the last one first

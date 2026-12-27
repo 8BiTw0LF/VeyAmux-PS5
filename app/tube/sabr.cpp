@@ -79,7 +79,7 @@ std::string Pieces::question() const {
 
 bool Pieces::answer(std::string_view body) {
     struct Segment { uint32_t id; bool head, ended, wanted; uint64_t size, expected; Place at; std::vector<std::string_view> chunks; }; std::vector<Segment> segments; const unsigned tag = sound_ ? track_.soundTag : track_.pictureTag; unsigned parts = 0;
-    const auto no = [&](const char *w, unsigned n = 0) { error_ = std::string("YouTube: ") + w + (n ? " " + std::to_string(n) : ""); return false; };
+    const auto no = [&](const char *w, unsigned n = 0) { refused_ = true; error_ = std::string("YouTube: ") + w + (n ? " " + std::to_string(n) : ""); return false; };
     wait_ = 0;
     while (!body.empty()) {
         uint32_t type, size; if (++parts > 8192 || !partVar(body, type) || !partVar(body, size) || size > body.size()) return no("an answer that was cut off");
@@ -129,7 +129,7 @@ bool Pieces::fill() {
         net::Request r; r.url = counted(url_, asked_++); r.post = true; r.body = question(); r.headers = { "Content-Type: application/x-protobuf", "Accept: application/vnd.yt-ump", "User-Agent: " + track_.agent }; r.seconds = 20; r.stop = &stop_; r.line = &line_;
         net::Reply a = net::fetch(r); if (stop_) return false;
         if (a.status == 0 && i < 4) { std::this_thread::sleep_for(std::chrono::milliseconds(300 * (i + 1))); continue; }        // (the network)
-        if (!a.ok()) { error_ = a.status ? "YouTube answered " + std::to_string(a.status) : a.error; logLine("tube: %s: %s", sound_ ? "sound" : "picture", error_.c_str()); return false; }
+        if (!a.ok()) { refused_ = a.status >= 400 && a.status < 500; error_ = a.status ? "YouTube answered " + std::to_string(a.status) : a.error; logLine("tube: %s: %s", sound_ ? "sound" : "picture", error_.c_str()); return false; }
         moved_ = false; body_ = std::move(a.body); if (!answer(body_)) { chunks_.clear(); logLine("tube: %s: %s", sound_ ? "sound" : "picture", error_.c_str()); return false; }
         if (!chunks_.empty()) return true;
         if (!ended_ && !moved_) for (uint64_t w = std::clamp<uint64_t>(wait_, 100, 5000); w && !stop_;) { const uint64_t n = std::min<uint64_t>(w, 50); std::this_thread::sleep_for(std::chrono::milliseconds(n)); w -= n; }

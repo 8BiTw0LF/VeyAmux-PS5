@@ -36,7 +36,7 @@ std::vector<Found> findJellyfin(double seconds);       // the servers on the hom
 class File {
 public:
     ~File() { close(); }
-    bool open(const std::string &url, const std::vector<std::string> &headers, std::string &error, int64_t piece = 0, size_t room = size_t(64) << 20);      // piece: asked for so much at a time (some servers are slow else); room: how much of it is held here
+    bool open(const std::string &url, const std::vector<std::string> &headers, std::string &error, int64_t piece = 0, size_t room = size_t(64) << 20);      // piece: asked for at most so much at a time (some servers are slow or refuse else), less to begin with; room: how much of it is held here
     void stop();                                       // whoever waits in read() gets -1; from any thread
     void close();
     int read(uint8_t *to, int count);                  // 0: the end; -1: stopped, or it cannot be had
@@ -44,6 +44,7 @@ public:
     int64_t size() const { return size_; }
     int64_t position() const { return at_; }
     bool canSeek() const { return ranges_; }
+    bool refused() const { return refused_; }
 
 private:
     size_t room_ = 0;                                  // an eighth of it is for what was read already
@@ -53,9 +54,9 @@ private:
     std::string url_; std::vector<std::string> headers_;
     std::vector<uint8_t> ring_;
     std::mutex m_; std::condition_variable cv_; std::thread thread_;
-    int64_t piece_ = 0, size_ = -1, tail_ = 0, head_ = 0, from_ = 0;       // tail_..head_ of the file is in the ring; from_: where this connection began
+    int64_t piece_ = 0, now_ = 0, size_ = -1, tail_ = 0, head_ = 0, from_ = 0;       // tail_..head_ of the file is in the ring; from_: where this connection began
     std::atomic<int64_t> at_{ 0 };
-    std::atomic<bool> stop_{ false };
+    std::atomic<bool> stop_{ false }, refused_{ false };
     bool ranges_ = false, answered_ = false, restart_ = false, done_ = false, failed_ = false;
     int status_ = 0; std::string error_;
 };

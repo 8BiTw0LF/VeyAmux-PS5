@@ -33,6 +33,7 @@ public:
     double speed() const { return speed_; }
     State state() const { return state_; }
     std::string error();
+    bool refused() const { return (reel_.picture && reel_.picture->refused()) || (reel_.sound && reel_.sound->refused()); }      // why it failed: the server said no
     bool waiting() const { return waiting_; }          // for the network
     void pause(bool on) { paused_ = on; }
     bool paused() const { return paused_; }
