@@ -18,7 +18,9 @@ It is the console's side of [VeyAmux for Linux](https://github.com/8BiTw0LF/VeyA
   **RetroAchievements** (softcore), and **netplay** for two over the network, also with VeyAmux on Linux.
 - **Moonlight:** the games on your PC (Sunshine), up to 4K and 120 fps, with frame generation, 7.1 sound, rumble and adaptive triggers.
 - **Jellyfin and Plex:** your films and series, with frame generation between their pictures, decoded by the console's video chip, in 7.1 surround or virtual surround for headphones.
-- **Try frame generation:** [Abyssal Garden](https://github.com/Noniv/abyssal-garden), a world under water, at 30, 40 or 60 fps, with VeyAmux' own method from the Linux version
+- **YouTube** in VeyAmux itself, without advertisements: SponsorBlock, honest titles (DeArrow), speed, a queue, live, subtitles, up to 4K, with frame generation. Sign in with a code for your subscriptions and history, or use it without.
+- **Played last:** the five games you played last on the front page, whether they are PS5, PS4, retro or from a PC.
+- **Try frame generation** (under *Settings*): [Abyssal Garden](https://github.com/Noniv/abyssal-garden), a world under water, at 30, 40 or 60 fps, with VeyAmux' own method from the Linux version
   making the frames in between, up to 120 fps. Compare side by side, or in slow motion, and see what a frame costs.
 - **Four themes** with moving backgrounds, each with its own style of the music, and **eight languages**.
 
@@ -69,6 +71,7 @@ tests/cores.sh                                           # the PS5's cores, run 
 | `examples/veyamux/` | the program: Vulkan, the pad, the backgrounds, the demo |
 | `app/` | the pages, drawing, music, the games list, texts. Nothing of the console in it |
 | `app/achievements.*`, `external/rcheevos/` | RetroAchievements |
+| `app/tube/` | YouTube, after TizenTube, SmartTube and PStube |
 | `app/live/`, `external/moonlight-common-c/` | Moonlight, and what every live stream shares |
 | `tools/music/` | how the Code theme's music is made |
 | `app/netplay.*` | netplay, the same protocol as VeyAmux for Linux |
@@ -84,7 +87,7 @@ tests/cores.sh                                           # the PS5's cores, run 
 
 ## Licence and thanks
 VeyAmux is **GPL-3.0-or-later** (`LICENSE`); the foundation is MIT (`LICENSE-foundation.md`). The tune "Nexus 3" is by 8BiTw0LF.
-Built on the work of **FFmpeg**, **dav1d**, **curl**, **Mbed TLS**, **Mihawk** (PS5 Vulkan Template, PS5_Vulkan, PS5_Mesa, and the core loader from PS5_RetroArch), the **libretro** project and every core's authors, **Moonlight** (moonlight-common-c and moonlight-qt, GPL-3.0; enet and nanors, MIT), **RetroAchievements** (rcheevos, MIT), **Bill Gardner and Keith Martin**, MIT Media Lab (the KEMAR measurements behind virtual surround), **ProsperoLight** and **EVO Player** (how the console's video decoder and adaptive triggers are used, GPL-3.0), **Sascha Willems** (Vulkan examples), the
+Built on the work of **FFmpeg**, **dav1d**, **curl**, **Mbed TLS**, **Mihawk** (PS5 Vulkan Template, PS5_Vulkan, PS5_Mesa, and the core loader from PS5_RetroArch), the **libretro** project and every core's authors, **TizenTube**, **SmartTube**, **PStube**, **SponsorBlock**, **Moonlight** (moonlight-common-c and moonlight-qt, GPL-3.0; enet and nanors, MIT), **RetroAchievements** (rcheevos, MIT), **Bill Gardner and Keith Martin**, MIT Media Lab (the KEMAR measurements behind virtual surround), **ProsperoLight** and **EVO Player** (how the console's video decoder and adaptive triggers are used, GPL-3.0), **Sascha Willems** (Vulkan examples), the
 **Mesa** developers (RADV), **John Törnblom** and ps5-payload-dev (the payload SDK) **Rich Geldreich** (miniz, MIT), **itsPLK** (Payload Manager's DNS lookup, GPL-3.0), **erickdavestech** and **porhe911** (ps5-dualsense-overlay and Common FPS for PS5: the way into the console's interface, GPL-3.0), **Daniel Stenberg** (curl), **Mbed TLS**, Mozilla's certificate list (MPL-2.0) and **Sean Barrett** (stb). Fonts: Inter,
 Cinzel, Press Start 2P (OFL 1.1), DejaVu Sans Mono. Every asset and its licence: `ps5/ASSETS.md`.
 

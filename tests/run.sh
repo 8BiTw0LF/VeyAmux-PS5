@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # What can be tested without a console: the music's styles, and the helper with a folder made like the console's.
 set -euo pipefail
-root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd); work=$(mktemp -d); trap 'kill ${pid:-} 2>/dev/null || true; rm -r "$work"' EXIT
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd); work=$(mktemp -d); trap 'kill ${tube:-} ${pid:-} 2>/dev/null || true; rm -r "$work"' EXIT
 gcc -O2 -w -c "$root/external/stb_vorbis.c" -o "$work/vorbis.o"
 g++ -std=c++20 -O2 -Wall -I"$root/app" -I"$root/external" "$root/tests/music_test.cpp" "$root/app/music.cpp" "$work/vorbis.o" -o "$work/music"; "$work/music" "$root/title/assets"
 g++ -std=c++20 -O1 -Wall -Wextra -Werror -I"$root/app" "$root/tests/pacing_test.cpp" -o "$work/pacing"; "$work/pacing"
@@ -10,19 +10,21 @@ g++ -std=c++20 -O1 -Wall -Wextra -Werror -iquote "$root/app" "$root/tests/servic
 g++ -std=c++20 -O1 -Wall -Wextra -Werror -iquote "$root/app" "$root/tests/recent_test.cpp" "$root/app/recent.cpp" "$root/app/services.cpp" -o "$work/recent"; "$work/recent" "$work"
 # films: Jellyfin and Plex against a made-up server, and the player against films made here
 "$root/installer/net.sh" pc > /dev/null; "$root/media/build.sh" pc > /dev/null; n=$root/.deps/net/pc; m=$root/.deps/media/pc; export NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
-python3 "$root/tests/films.py" "$work/films" 2> /dev/null; python3 "$root/tests/media_server.py" "$work/films" 18600 "$work/media.log" & server=$!; trap 'kill ${pid:-} ${server:-} 2>/dev/null || true; rm -r "$work"' EXIT
+python3 "$root/tests/films.py" "$work/films" 2> /dev/null; python3 "$root/tests/media_server.py" "$work/films" 18600 "$work/media.log" & server=$!; trap 'kill ${tube:-} ${pid:-} ${server:-} 2>/dev/null || true; rm -r "$work"' EXIT
 curls=("$n"/lib/libcurl.a "$n"/lib/libmbedtls.a "$n"/lib/libmbedx509.a "$n"/lib/libmbedcrypto.a); film=("$m"/lib/libavformat.a "$m"/lib/libavcodec.a "$m"/lib/libswresample.a "$m"/lib/libavutil.a "$m"/lib/libdav1d.a)
 build=(g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -Wno-missing-field-initializers -Wno-deprecated-declarations -fsanitize=address,undefined -DPS5_HOST_REFERENCE -isystem "$n/include" -isystem "$m/include")
 # (as a title on the console sees its sockets: this is where every request failed once)
 gcc -shared -fPIC -w "$root/tests/title_net.c" -o "$work/title.so" -ldl; g++ -std=c++20 -O1 -DPS5_HOST_REFERENCE -isystem "$n/include" "$root/tests/net_test.cpp" "$root/app/media/net.cpp" "${curls[@]}" -lpthread -o "$work/net"; sleep .5; LD_PRELOAD="$work/title.so" "$work/net" http://127.0.0.1:18600
 "${build[@]}" "$root/tests/library_test.cpp" "$root/app/media/library.cpp" "$root/app/media/net.cpp" "${curls[@]}" -lpthread -o "$work/library"; "$work/library" http://127.0.0.1:18600 "$work/lib/media" "$work/media.log"
 "${build[@]}" -DVEY_CHIP "$root/tests/player_test.cpp" "$root/tests/videodec2_fake.cpp" "$root"/app/media/{player,chip,head,net}.cpp "${film[@]}" "${curls[@]}" -lpthread -lm -o "$work/player"; "$work/player" "$work/films"; "$work/player" "$work/films" "" chip
+python3 "$root/tests/tube/server.py" "$work/tubefiles" 18800 "$work/tube.log" & tube=$!; for _ in $(seq 200); do [[ -f $work/tubefiles/done ]] && break; sleep .3; done; sleep 1; mkdir "$work/yt"
+"${build[@]}" -DVEY_CHIP "$root/tests/tube_test.cpp" "$root/tests/videodec2_fake.cpp" "$root"/app/tube/{read,sabr,tube}.cpp "$root"/app/media/{hls,player,chip,head,net}.cpp "${film[@]}" "${curls[@]}" -lpthread -lm -o "$work/tube"; "$work/tube" http://127.0.0.1:18800 "$work/yt" "$work/tube.log"; kill $tube
 g++ -std=c++20 -O2 -Wall -Wextra -Werror "$root/tests/head_test.cpp" "$root/app/media/head.cpp" -o "$work/head"; "$work/head"
 # RetroAchievements and netplay: the real RetroPlayer with a made-up core, against a made-up server and another process
 ra=(-DRC_CLIENT_SUPPORTS_HASH -DRC_DISABLE_LUA -isystem "$root/external/rcheevos/include" -isystem "$root/external/rcheevos/src" -isystem "$root/external/libretro"); mkdir "$work/rc"
 (cd "$work/rc" && gcc -O1 -w -c "${ra[@]}" "$root"/external/rcheevos/src/*.c "$root"/external/rcheevos/src/r{api,cheevos,hash}/*.c); gcc -O1 -shared -fPIC "$root/tests/retro/core.c" -o "$work/fake_libretro.so"
 "${build[@]}" "${ra[@]}" -isystem "$root/external" -isystem "$root/external/tinygltf" "$root/tests/online_test.cpp" "$root"/app/{retro,core3d,achievements,netplay}.cpp "$root/app/media/net.cpp" "$work"/rc/*.o "${curls[@]}" -lpthread -ldl -o "$work/online"
-python3 "$root/tests/retro/server.py" 18700 "$work/ra.log" & club=$!; trap 'kill ${pid:-} ${server:-} ${club:-} 2>/dev/null || true; rm -r "$work"' EXIT; sleep .5
+python3 "$root/tests/retro/server.py" 18700 "$work/ra.log" & club=$!; trap 'kill ${tube:-} ${pid:-} ${server:-} ${club:-} 2>/dev/null || true; rm -r "$work"' EXIT; sleep .5
 VEYAMUX_RA=http://127.0.0.1:18700 "$work/online" "$work/online-files" "$work/fake_libretro.so" "$work/ra.log"
 # Moonlight against a made-up PC that really streams: found, paired, played, in both codecs, with FFmpeg and the made-up decoder
 ml=$root/external/moonlight-common-c; mi=(-I"$ml/src" -I"$ml/enet/include" -I"$ml/nanors" -I"$ml/nanors/deps" -I"$ml/nanors/deps/obl" -I"$n/include"); mkdir "$work/ml"; python3 "$root/tests/live/media.py" "$work/live"
@@ -30,7 +32,7 @@ ml=$root/external/moonlight-common-c; mi=(-I"$ml/src" -I"$ml/enet/include" -I"$m
 g++ -std=c++20 -O1 -w "${mi[@]}" "$root/tests/live/host.cpp" "$work"/ml/{callbacks,compress,host,list,packet,peer,protocol,unix}.o "${curls[@]}" -lpthread -o "$work/host"
 "${build[@]}" -DVEY_CHIP -isystem "$ml/src" "$root/tests/live_test.cpp" "$root/tests/videodec2_fake.cpp" "$root"/app/live/{live,moonlight,triggers}.cpp "$root"/app/media/{chip,head,net}.cpp "$work"/ml/*.o "${film[@]}" "${curls[@]}" -lpthread -lm -o "$work/live_test"
 for run in h264 "hevc chip"; do
-    set -- $run; PC_CODEC=$1 python3 "$root/tests/live/pc.py" 2468 "$work/host" "$work/live" "$work/$1.log" > "$work/pc.txt" & pc=$!; trap 'kill ${pid:-} ${server:-} ${club:-} ${pc:-} 2>/dev/null || true; pkill -f "$work/host" || true; rm -r "$work"' EXIT
+    set -- $run; PC_CODEC=$1 python3 "$root/tests/live/pc.py" 2468 "$work/host" "$work/live" "$work/$1.log" > "$work/pc.txt" & pc=$!; trap 'kill ${tube:-} ${pid:-} ${server:-} ${club:-} ${pc:-} 2>/dev/null || true; pkill -f "$work/host" || true; rm -r "$work"' EXIT
     until grep -q ready "$work/pc.txt"; do sleep .2; done; VEYAMUX_SUNSHINE=127.0.0.1 "$work/live_test" "$work/keep-$1" "$work/$1.log" ${2:-}; kill $pc; wait $pc 2>/dev/null || true
 done
 gcc -Wall -Wextra -Werror -fsanitize=address,undefined -g -DVEYD_HOST "$root/helper/veyamuxd.c" -o "$work/veyamuxd"

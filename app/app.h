@@ -19,15 +19,16 @@
 #include "services.h"
 #include "strings.h"
 #include "theme.h"
+#include "tube/tube.h"
 #include "ui.h"
 
 #define VEYAMUX_VERSION "0.3.1"
 
 namespace vey {
 
-enum class Page { Start, GameList, RetroList, Remote, Stream, Play, Demo, Settings, Update, Media, Film, Moon, Live };
+enum class Page { Start, GameList, RetroList, Remote, Stream, Play, Demo, Settings, Update, Media, Film, Moon, Live, Tube };
 
-struct Settings { int theme = Vice, language = 0, volume = 5; bool music = true, moving = true, tv = false, smooth = true, tests = false; std::map<std::string, std::string> core; std::set<std::string> frames; std::string server, host; int speakers = 1, liveHeight = 1080, liveRate = 60, liveSpeed = 0; bool liveNumbers = false; };   // server, host: the addresses typed last; speakers: a film's sound: 0 stereo, 1 7.1, 2 made for headphones; core: the one picked for a system; frames: the PS5 games with frame generation
+struct Settings { int theme = Vice, language = 0, volume = 5; bool music = true, moving = true, tv = false, smooth = true, tests = false; std::map<std::string, std::string> core; std::set<std::string> frames; std::string server, host; int speakers = 1, liveHeight = 1080, liveRate = 60, liveSpeed = 0; bool liveNumbers = false; int tubeHeight = 2160, tubeSkip = 1; bool tubeTitles = true, tubeShorts = false, tubeUnseen = false; };   // server, host: the addresses typed last; speakers: a film's sound: 0 stereo, 1 7.1, 2 made for headphones; core: the one picked for a system; frames: the PS5 games with frame generation
 
 struct Demo {
     int rate = 30, wanted = 120, shown = 60;     // the game's fps, the fps wanted, and what the screen can show of it
@@ -54,6 +55,7 @@ public:
     RaAccount ra;                                            // RetroAchievements
     RetroPlayer retro;                                       // the game that runs on Page::Play
     float playAspect = 4.f / 3; int playLines = 224; bool playPicture = false;     // the picture the program has ready for it
+    YouTube tube;                                    // YouTube
     MediaLibrary media; Player player;                       // Jellyfin and Plex, and the film that plays
     std::string dataFolder = "/data/veyamux";
     float filmAspect = 16.f / 9; bool filmPicture = false, filmGenerating = false, filmStarted = false;     // filled by the program; filmStarted: another film begins
@@ -104,12 +106,18 @@ private:
     int mediaPicked_ = 0, mediaNumber_ = -1, signRow_ = 0; float mediaScroll_ = 0, osd_ = 0, seekSoon_ = 0; double seekWanted_ = -1, skipTo_ = 0;
     bool mediaChosen_ = false, mediaStart_ = false, mediaPlaceKept_ = false, nextOffered_ = false, filmTold_ = false;
     // typing, netplay and RetroAchievements (online.cpp)
-    enum class Typing { Nothing, Server, Pc, Host, RaUser, RaPassword };
+    enum class Typing { Nothing, Server, Pc, Host, RaUser, RaPassword, Search };
     void type(Typing what, const std::string &start); void keysPress(uint32_t b, int dx, int dy); void drawKeys(); bool typing() const { return typing_ != Typing::Nothing; }
     void card(const std::string &title, const std::string &text, const std::vector<std::string> &choices, int on);
     std::string netText() const; void netPress(uint32_t b, int dy); void drawNet(); void raPress(uint32_t b); void drawRa();
     Typing typing_ = Typing::Nothing; std::string typed_, raUser_, netHere_; int keyX_ = 0, keyY_ = 0, sheet_ = 0, netRow_ = 0; bool netOpen_ = false, raOpen_ = false;
 
+    // YouTube (tube/pages.cpp)
+    void openTube(); void tubeWishes(); void tubePress(uint32_t b, int dx, int dy); void tubeUpdate(float dt); void drawTube(); const TubeItem *tubeItem() const; std::vector<std::string> tubeOptions() const;
+    void startTube(const TubeItem &item, double from); void leaveTube(); bool tubeFilmPress(uint32_t b, int dx, int dy); void tubeFilmUpdate(float dt); void drawTubeFilm(); std::vector<int> tubeRows() const;
+    std::string tubeNextTitle() { TubeItem n; return tube.next(n) ? std::string(t(tr::tubeNext)) + ":  " + n.title : ""; }
+    YouTube::View tubeView_; int tubeSeen_ = 0, tubePlace_ = YouTube::Home, tubeHere_ = YouTube::Home, tubeLine_ = 0, tubeCol_ = 0, tubeRow_ = 0, tubeTries_ = 0; std::vector<int> tubeCols_; std::vector<std::pair<int, int>> tubeWay_; float tubeScroll_ = 0, tubeSide_ = 0, tubeSaid_ = 0, tubeAgain_ = 0; double tubeSpeed_ = 1, tubeHigh_ = 0; std::set<double> tubeSkipped_;
+    bool tubeMenu_ = true, tubeCard_ = false, tubeFilm_ = false, tubeOpened_ = false, tubeOver_ = false;       // tubeFilm_: what plays on Page::Film is YouTube's
     // Moonlight (live/pages.cpp)
     void openMoon(); void moonPress(uint32_t b, int dx, int dy); void moonUpdate(float dt); void drawMoon(); void drawLive(); void leaveLive(bool quit); std::vector<std::string> moonChoices() const;
     Moonlight::View moonView_; int moonPicked_ = 0, moonAt_ = 0, moonRow_ = 0; float moonScroll_ = 0, liveClick_ = 0; bool moonCard_ = false; std::string liveName_; uint32_t liveBefore_ = 0;

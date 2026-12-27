@@ -14,6 +14,8 @@ if [[ $which == ps5 ]]; then
     sdk=${PS5_PAYLOAD_SDK:?set PS5_PAYLOAD_SDK to the payload SDK}; export CC=$sdk/bin/prospero-clang AR=$sdk/bin/prospero-ar RANLIB=$sdk/bin/prospero-ranlib NM=$sdk/bin/prospero-nm
     extra=(--host=x86_64-pc-freebsd --disable-proxy)
 else export CC=gcc AR=ar RANLIB=ranlib NM=nm; fi
+# Several threads fetch at once: without its own locks its random numbers and keys get mixed up and connections fail now and then. DTLS-SRTP is for WebRTC.
+printf '\n#define MBEDTLS_THREADING_C\n#define MBEDTLS_THREADING_PTHREAD\n#define MBEDTLS_SSL_DTLS_SRTP\n' > threads.h; cfg=mbedtls-3.6.4/include/mbedtls/mbedtls_config.h; cat threads.h >> "$cfg"
 make -C mbedtls-3.6.4/library CC="$CC" AR="$AR" RANLIB="$RANLIB" CFLAGS=-Os static -j"$jobs" > "$out/mbedtls.log" 2>&1
 cp -r mbedtls-3.6.4/include/. "$out/include"; cp mbedtls-3.6.4/library/lib*.a "$out/lib"
 cd curl-8.16.0
@@ -30,7 +32,7 @@ int curlx_nonblock(curl_socket_t sockfd, int nonblock)
 }
 C
 grep -q '^static int the_usual_way' lib/curlx/nonblock.c
-CFLAGS=-Os ./configure "${extra[@]}" --prefix="$out" --enable-static --disable-shared --with-mbedtls="$out" --without-ca-bundle --without-ca-path --without-libpsl --without-zlib --without-brotli --without-zstd \
+CFLAGS=-Os LIBS=-lpthread ./configure "${extra[@]}" --prefix="$out" --enable-static --disable-shared --with-mbedtls="$out" --without-ca-bundle --without-ca-path --without-libpsl --without-zlib --without-brotli --without-zstd \
     --without-nghttp2 --without-libidn2 --without-libssh2 --disable-docs --disable-manual --disable-ftp --disable-file --disable-ldap --disable-ldaps --disable-rtsp --disable-dict --disable-telnet --disable-tftp --disable-pop3 \
     --disable-imap --disable-smb --disable-smtp --disable-gopher --disable-mqtt --disable-ipfs --disable-websockets --disable-ntlm --disable-unix-sockets > "$out/curl.log" 2>&1
 make -C lib -j"$jobs" install >> "$out/curl.log" 2>&1; make -C include install >> "$out/curl.log" 2>&1

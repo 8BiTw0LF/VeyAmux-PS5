@@ -14,8 +14,18 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
    Tjenester med DRM er droppet. **Vores egen frame generation skal virke på tværs af alle funktioner.**
    - Målet er, at de kører i VeyAmux selv, så tæt på Linux-udgaven som muligt. Rækkefølge: Jellyfin og Plex, Moonlight, Xbox Cloud (koden fra PSBox, GPL-3.0),
      GeForce NOW (OpenNOW PS5, GPL-3.0), til sidst YouTube.
-   - TizenTube er et script til `youtube.com/tv` og kræver en browsermotor (fx WebKit fra ProsperoWeb). PS5-browserne (ProsperoWeb, BrowserPS5) har ingen
-     WebRTC, så Xbox Cloud og GeForce NOW skal have egne klienter.
+   - PS5-browserne (ProsperoWeb, BrowserPS5) har ingen WebRTC, så Xbox Cloud og GeForce NOW skal have egne klienter.
+   - **YouTube er bygget (27. december 2026), ikke prøvet på konsollen eller mod det rigtige YouTube** (herfra er der ingen adgang). `app/tube/`:
+     - Ingen browser: VeyAmux spørger YouTube som et tv (`tube.cpp`), på samme måde som PStube, der virker på en PS5 Pro i december 2026. TizenTube er et
+       script til en browser; dets funktioner er lavet efter her: ingen reklamer, SponsorBlock, DeArrow, hastighed, kø, skjul Shorts og det sete.
+     - Fem klienter prøves i rækkefølge (tabellen er SmartTubes). Hele filer foretrækkes; ellers stykvis (`sabr.cpp`). Live er HLS (`media/hls.cpp`).
+     - Billede og lyd er to strømme (`Player`, `Reel`); hastighed uden ændret tonehøjde er `media/stretch.h`.
+     - Login med en kode som på et tv. Nøglen ligger i `/data/veyamux/youtube/account.json` (kun læsbar for VeyAmux).
+     - Virker det ikke længere, er det oftest YouTube, der har ændret sig: loggen siger `tube: as <klient>: ...`. Se efter nye tabeller i SmartTube og PStube.
+     - Mangler: kommentarer, HDR ud til skærmen, Shorts som egen visning, premiere-chat.
+     - Prøver: `tests/tube_test.cpp` mod `tests/tube/server.py`, der sender rigtige videoer på alle tre måder.
+   - **Netværk (rettet 27. december 2026):** alle forespørgsler fra titlen fejlede på konsollen med "Unsupported protocol". curl gjorde stikforbindelser
+     ikke-ventende med `fcntl`, som en titel ikke må; `installer/net.sh` retter det til `SO_NBIO`. `tests/title_net.c` laver titlens regler på en pc.
    - **Jellyfin og Plex er bygget (27. december 2026), ikke prøvet på konsollen.** `app/media/`: `net` (curl og Mbed TLS), `library` (samme kald som Linux'
      `MediaLibrary.cpp`), `player` (FFmpeg 7.1.2 og dav1d; lyden er uret), `film` (farver, HDR til SDR, og `Between` mellem filmens billeder), `pages`.
      - Kun direkte afspilning: serveren omregner ikke (HLS mangler). Billed-undertekster (PGS), HDR ud til skærmen og søgning mangler.
@@ -58,6 +68,11 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
    - **GTA VI, årsagen fundet (27. december):** pladsen er der, men konsollens normale læsning får intet ud af GTA VI's kode, heller ikke efter
      20 s, og svarer alligevel ja. FGNG og Leonida går derfor via sidetabellerne. **Vores forsøg på det (`helper/raw.c`, hjælperen 0.10) gav
      kernel panic på brugerens konsol.** Årsagen er ukendt, og vejen er slået fra (`HOOK_BY_TABLES`), til den er fundet. GTA VI røres ikke.
+   - **Mulige årsager til vores kernel panic, set i [ps5debug-NG](https://github.com/Pharaoh2k/ps5debug-NG) (27. december 2026, GPL-3.0, kører på 14.42):**
+     (1) fra firmware 14.00 ligger der en side af kernens egen kode i hvert program (`sigtramp_alias`, 0x800000000); læses den som data, genstarter
+     konsollen straks. (2) Den finder tabellernes plads ved at prøve på sig selv med en kendt værdi; `raw.c` stolede på SDK'ets tal uden prøve. (3) Den
+     afviser fysiske adresser over 64 GiB; vi tillod 1 TiB. Før `HOOK_BY_TABLES` slås til igen, skal alle tre med. Ikke bevist, hvilken det var.
+     Brugeren har ps5debug-NG og kan læse data ud med den; dens *attach* bruger ptrace og må ikke bruges på et spil.
    - Krogen søger et frit stykke midt i pladsen, så andre værktøjer kan bruges samtidig; testen lægger alle Leonidas stykker ind.
    - Loggen (`fg:`) viser trin, buffere, format, komprimering, billeder pr. sekund og ledig grafikhukommelse. Det skal bruges til trin 5.
 5. **Et ekstra billede mellem to af spillets** (27. december 2026). *Bygget, ikke prøvet på en konsol endnu.* Først til MARVEL Tōkon, men intet er
@@ -69,6 +84,10 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
      billeder bag spillets og beder om 120 Hz. Derefter gør den kun, hvad der bliver bedt om, ét lille skridt pr. billede.
    - **`helper/director.c`** (uden for spillet) bestemmer: 8 eller 10 bit, send arbejdet og læs det tilbage, 120 billeder uden at vise dem,
      sammenlign med spillets eget billede, vis, og hold øje med farten. Alt andet end det ventede ender med, at spillet kører uden.
+   - **Målt i MARVEL Tōkon på PS5 Pro 14.42 (27. december 2026):** hukommelsen blev givet, 121 billeder lavet uden at vise dem, 1,80 ms hver, spillet
+     holdt 57,8 billeder i sekundet. Så stoppede det: `sceVideoOutConfigureOutput(15)` svarede `0x80290016`. Mihawk har målt, at konsollen kun giver
+     120 Hz til en titel, hvis `param.json` har `attribute3` med `0x80040`. Hjælperen (0.14) læser det for alle spil, og valget er lukket for
+     spil, der siger nej. **Næste skridt:** 30 til 60 billeder på 60 Hz, som ikke kræver det, og et spil med 120 Hz og to ukomprimerede buffere.
    - Prøvet på pc: `tests/frames_test.c` og `tests/director_test.c` med et opdigtet spil, en model af chippen og af skærmen, og 14 slags fejl.
    - **Ukendt på konsollen:** farten på base-PS5, hviletilstand mens det kører, HDR, og om spillet tåler to visninger pr. billede.
    - Plads: noterne fylder nu 1,8 KB, så i GTA VI ved siden af Leonida er der ikke plads til begge.

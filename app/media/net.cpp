@@ -77,9 +77,10 @@ int along(void *stop, curl_off_t, curl_off_t, curl_off_t, curl_off_t) { return s
 size_t keep(char *data, size_t one, size_t count, void *to) { auto &s = *static_cast<std::string *>(to); if (s.size() + one * count > (size_t(64) << 20)) return 0; s.append(data, one * count); return one * count; }
 
 struct Call {                                          // what every request has in common
-    CURL *c = curl_easy_init(); curl_slist *list = nullptr, *at = nullptr; char error[CURL_ERROR_SIZE] = "";
-    Call(const std::string &url, const std::vector<std::string> &headers, const std::atomic<bool> *stop) {
+    Line *kept; CURL *c; curl_slist *list = nullptr, *at = nullptr; char error[CURL_ERROR_SIZE] = "";
+    Call(const std::string &url, const std::vector<std::string> &headers, const std::atomic<bool> *stop, Line *line = nullptr) : kept(line), c(line && line->curl ? line->curl : curl_easy_init()) {
         if (!c) return;
+        if (kept) { kept->curl = c; curl_easy_reset(c); if (kept->cookies) curl_easy_setopt(c, CURLOPT_COOKIEFILE, ""); }
         for (const std::string &h : headers) list = curl_slist_append(list, h.c_str());
         // (an access key is for this server only, and headers follow along: so no answer from elsewhere is asked for)
         curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, headers.empty() ? 1L : 0L); curl_easy_setopt(c, CURLOPT_MAXREDIRS, 5L);
@@ -90,11 +91,12 @@ struct Call {                                          // what every request has
         const std::string host = hostOf(url), address = lookUp(host);
         if (!address.empty()) { const std::string server = serverOf(url); const std::string port = server.substr(server.rfind(':') + 1); at = curl_slist_append(at, (host + ":" + port + ":" + address).c_str()); curl_easy_setopt(c, CURLOPT_RESOLVE, at); }
     }
-    ~Call() { if (c) curl_easy_cleanup(c); curl_slist_free_all(list); curl_slist_free_all(at); }
+    ~Call() { if (c && kept) curl_easy_reset(c); else if (c) curl_easy_cleanup(c); curl_slist_free_all(list); curl_slist_free_all(at); }
     Call(const Call &) = delete; Call &operator=(const Call &) = delete;
     std::string why(CURLcode e) const { return error[0] ? error : curl_easy_strerror(e); }
 };
 }  // namespace
+Line::~Line() { if (curl) curl_easy_cleanup(static_cast<CURL *>(curl)); }
 
 #if defined(PS5_HOST_REFERENCE)
 void dontWait(int s) { fcntl(s, F_SETFL, fcntl(s, F_GETFL) | O_NONBLOCK); }
@@ -129,7 +131,7 @@ std::string serverOf(const std::string &url) {
 std::string hostOf(const std::string &url) { std::string s = serverOf(url); if (s.empty()) return s; s.erase(0, s.find("://") + 3); return s.substr(0, s.rfind(':')); }
 
 Reply fetch(const Request &r) {
-    Reply out; Call call(r.url, r.headers, r.stop); if (!call.c) { out.error = "no memory"; return out; }
+    Reply out; Call call(r.url, r.headers, r.stop, r.line); if (!call.c) { out.error = "no memory"; return out; }
     curl_easy_setopt(call.c, CURLOPT_WRITEFUNCTION, keep); curl_easy_setopt(call.c, CURLOPT_WRITEDATA, &out.body); curl_easy_setopt(call.c, CURLOPT_CONNECTTIMEOUT, long(std::min(r.seconds, 10))); curl_easy_setopt(call.c, CURLOPT_TIMEOUT, long(r.seconds));
     if (r.post) { curl_easy_setopt(call.c, CURLOPT_POST, 1L); curl_easy_setopt(call.c, CURLOPT_POSTFIELDS, r.body.c_str()); curl_easy_setopt(call.c, CURLOPT_POSTFIELDSIZE, long(r.body.size())); }
     if (!r.only.empty()) {
@@ -162,8 +164,8 @@ std::vector<Found> findJellyfin(double seconds) {
 
 // ---- a file on a server
 
-bool File::open(const std::string &url, const std::vector<std::string> &headers, std::string &error) {
-    close(); url_ = url; headers_ = headers; ring_.resize(kRoom); size_ = -1; tail_ = head_ = from_ = 0; at_ = 0; stop_ = false; ranges_ = answered_ = restart_ = done_ = failed_ = false; error_.clear();
+bool File::open(const std::string &url, const std::vector<std::string> &headers, std::string &error, int64_t piece, size_t room) {
+    close(); piece_ = piece; room_ = room; url_ = url; headers_ = headers; ring_.resize(room_); size_ = -1; tail_ = head_ = from_ = 0; at_ = 0; stop_ = false; ranges_ = answered_ = restart_ = done_ = failed_ = false; error_.clear();
     thread_ = std::thread([this] { run(); });
     std::unique_lock l(m_); cv_.wait(l, [&] { return answered_ || failed_ || stop_; });
     if (failed_ || stop_) { error = error_.empty() ? "stopped" : error_; l.unlock(); close(); return false; }
@@ -186,9 +188,9 @@ size_t File::arrived(char *data, size_t one, size_t count, void *self) {
     std::unique_lock l(f.m_); if (f.status_ != 206 && !(f.status_ == 200 && f.from_ == 0)) return 0;
     while (left) {
         // room: what was read long ago gives way
-        f.cv_.wait(l, [&] { if (f.stop_ || f.restart_) return true; f.tail_ = std::max(f.tail_, std::min(f.at_.load() - int64_t(kBehind), f.head_)); return f.head_ - f.tail_ < int64_t(kRoom); });
+        f.cv_.wait(l, [&] { if (f.stop_ || f.restart_) return true; f.tail_ = std::max(f.tail_, std::min(f.at_.load() - int64_t(f.room_ / 8), f.head_)); return f.head_ - f.tail_ < int64_t(f.room_); });
         if (f.stop_ || f.restart_) return 0;
-        const size_t at = size_t(f.head_ % int64_t(kRoom)), n = std::min({ left, kRoom - at, size_t(int64_t(kRoom) - (f.head_ - f.tail_)) });
+        const size_t at = size_t(f.head_ % int64_t(f.room_)), n = std::min({ left, f.room_ - at, size_t(int64_t(f.room_) - (f.head_ - f.tail_)) });
         std::memcpy(f.ring_.data() + at, p, n); p += n; left -= n; f.head_ += int64_t(n); f.cv_.notify_all();
     }
     return one * count;
@@ -202,7 +204,7 @@ void File::run() {
         if (size_ >= 0 && from >= size_) { l.lock(); done_ = true; cv_.notify_all(); continue; }
         Call call(url_, headers_, &stop_); CURLcode e = CURLE_OUT_OF_MEMORY;
         if (call.c) {
-            curl_easy_setopt(call.c, CURLOPT_RANGE, (std::to_string(from) + "-").c_str()); curl_easy_setopt(call.c, CURLOPT_WRITEFUNCTION, arrived); curl_easy_setopt(call.c, CURLOPT_WRITEDATA, this); curl_easy_setopt(call.c, CURLOPT_HEADERFUNCTION, header); curl_easy_setopt(call.c, CURLOPT_HEADERDATA, this);
+            curl_easy_setopt(call.c, CURLOPT_RANGE, (std::to_string(from) + "-" + (piece_ ? std::to_string(from + piece_ - 1) : "")).c_str()); curl_easy_setopt(call.c, CURLOPT_WRITEFUNCTION, arrived); curl_easy_setopt(call.c, CURLOPT_WRITEDATA, this); curl_easy_setopt(call.c, CURLOPT_HEADERFUNCTION, header); curl_easy_setopt(call.c, CURLOPT_HEADERDATA, this);
             curl_easy_setopt(call.c, CURLOPT_BUFFERSIZE, 256L << 10); curl_easy_setopt(call.c, CURLOPT_CONNECTTIMEOUT, 10L); curl_easy_setopt(call.c, CURLOPT_TCP_KEEPALIVE, 1L);
             // (no limit on the time a film takes: a pause can be long. A connection that is dead ends in an error, and is made again)
             e = curl_easy_perform(call.c);
@@ -211,6 +213,7 @@ void File::run() {
         if (restart_) continue;
         if (e == CURLE_OK && (status_ == 206 || status_ == 200) && (size_ < 0 || head_ >= size_)) { done_ = true; if (size_ < 0) size_ = head_; cv_.notify_all(); continue; }
         if (head_ > from) tries = 0;
+        if (piece_ && e == CURLE_OK && status_ == 206 && head_ > from) continue;       // (the next piece)
         const bool refused = status_ >= 400 && status_ < 500;
         if (refused || ++tries > 5 || (!ranges_ && head_ > 0)) { error_ = status_ >= 400 ? "the server answered " + std::to_string(status_) : call.why(e); logLine("network: %s: %s", hostOf(url_).c_str(), error_.c_str()); failed_ = done_ = true; cv_.notify_all(); continue; }
         cv_.wait_for(l, std::chrono::milliseconds(300 * tries), [&] { return stop_ || restart_; });
@@ -221,7 +224,7 @@ int File::read(uint8_t *to, int count) {
     cv_.wait(l, [&] { return stop_ || (!restart_ && (head_ > at || done_)); });
     if (stop_) return -1;
     if (head_ <= at) return failed_ ? -1 : 0;
-    const size_t in = size_t(at % int64_t(kRoom)); const int n = int(std::min({ int64_t(count), head_ - at, int64_t(kRoom - in) }));
+    const size_t in = size_t(at % int64_t(room_)); const int n = int(std::min({ int64_t(count), head_ - at, int64_t(room_ - in) }));
     std::memcpy(to, ring_.data() + in, size_t(n)); at_ = at + n; cv_.notify_all(); return n;
 }
 bool File::seek(int64_t to) {

@@ -25,6 +25,7 @@ void App::keysPress(uint32_t b, int dx, int dy) {
     if (dy) keyY_ = (keyY_ + dy + 4) % 4;
     if (b == PAD_L1 || b == PAD_R1) sheet_ = (sheet_ + (b == PAD_L1 ? kSheets - 1 : 1)) % kSheets;
     if (b == PAD_CROSS && typed_.size() < 128) typed_ += kKeys[sheet_][keyY_][keyX_];
+    if (b == PAD_TRIANGLE && typed_.size() < 128) typed_ += ' ';
     if (b == PAD_SQUARE && !typed_.empty()) typed_.pop_back();
     if (b == PAD_CIRCLE) { typing_ = Typing::Nothing; wipe(typed_); }
     if (b != PAD_OPTIONS || typed_.empty()) return;
@@ -36,6 +37,7 @@ void App::keysPress(uint32_t b, int dx, int dy) {
     case Typing::Host: set.host = typed_; save(); retro.join(typed_); netOpen_ = menu_ = false; waitRelease_ = true; break;
     case Typing::RaUser: raUser_ = typed_; type(Typing::RaPassword, ""); return;
     case Typing::RaPassword: ra.signIn(raUser_, typed_); break;
+    case Typing::Search: tubeHere_ = YouTube::Search; tubeWay_.clear(); tubeLine_ = tubeCol_ = 0; tubeScroll_ = 0; tubeMenu_ = false; tube.go(YouTube::Search, typed_); break;
     case Typing::Nothing: break;
     }
     wipe(typed_);
@@ -43,7 +45,7 @@ void App::keysPress(uint32_t b, int dx, int dy) {
 
 void App::drawKeys() {
     const Theme &c = th(); const float key = 96, gap = 12, w = 10 * key + 9 * gap + 96, h = 640, x = (W - w) / 2, y = (H - h) / 2 - 10, r = 22 * c.round; ui.fill(0, 0, W, H, rgb(0, .45f)); ui.fill(x, y, w, h, c.surfaceDeep.alpha(.97f), r); ui.line(x, y, w, h, set.theme == Retro ? rgb(0) : c.accent.alpha(.5f), r, 1.8f);
-    const Text &what = typing_ == Typing::Server ? tr::mediaTypeHow : typing_ == Typing::Host ? tr::netAddress : typing_ == Typing::Pc ? tr::moonAddress : typing_ == Typing::RaUser ? tr::raUser : tr::raPassword;
+    const Text &what = typing_ == Typing::Server ? tr::mediaTypeHow : typing_ == Typing::Host ? tr::netAddress : typing_ == Typing::Pc ? tr::moonAddress : typing_ == Typing::RaUser ? tr::raUser : typing_ == Typing::Search ? tr::tubeSearch : tr::raPassword;
     ui.fit(t(what), W / 2, y + 30, w - 80, { c.body, 24, c.text }, Align::Center); ui.fill(x + 48, y + 80, w - 96, 72, c.surface, 12 * c.round); ui.line(x + 48, y + 80, w - 96, 72, c.accent, 12 * c.round, 2);
     ui.fit((typing_ == Typing::RaPassword ? std::string(typed_.size(), '*') : typed_) + (std::fmod(time, 1.f) < .5f ? "|" : " "), x + 72, y + 98, w - 150, { Mono, 30, c.heading });
     for (int j = 0; j < 4; ++j) for (int i = 0; i < 10; ++i) {
@@ -51,7 +53,7 @@ void App::drawKeys() {
         ui.fill(kx, ky, key, key, on ? c.accent : c.surface, 14 * c.round); ui.line(kx, ky, key, key, on ? c.accent2 : c.border, 14 * c.round, on ? 2.6f : 1.3f);
         if (ch == ' ') { ui.fill(kx + 24, ky + 58, key - 48, 4, ink); ui.fill(kx + 24, ky + 46, 4, 14, ink); ui.fill(kx + key - 28, ky + 46, 4, 14, ink); } else ui.text(std::string(1, ch), kx + key / 2, ky + 26, { MonoBold, 34, ink }, Align::Center);
     }
-    hints({ { "×", t(tr::choose) }, { "□", t(tr::typeDelete) }, { "L1", "" }, { "R1", sheet_ == 0 ? "ABC" : sheet_ == 1 ? "#+=" : "abc" }, { "≡", t(tr::typeDone) }, { "○", t(tr::back) } }, H - 62);
+    hints({ { "×", t(tr::choose) }, { "□", t(tr::typeDelete) }, { "△", "␣" }, { "L1", "" }, { "R1", sheet_ == 0 ? "ABC" : sheet_ == 1 ? "#+=" : "abc" }, { "≡", t(tr::typeDone) }, { "○", t(tr::back) } }, H - 62);
 }
 
 // ---- a card with a text and choices below it
