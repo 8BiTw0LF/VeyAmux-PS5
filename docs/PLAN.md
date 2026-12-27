@@ -21,8 +21,8 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
    - *Bekræftet (27. december):* MARVEL Tōkon: Fighting Souls kørte 116 s med krogen: 2 buffere i 4K, format `8100000022000000`, **ikke
      komprimerede**, ca. 56 billeder i sekundet, 230 MiB fri ved start. Det er det bedste spil at bygge trin 5 på.
    - **GTA VI, årsagen fundet (27. december):** pladsen er der, men konsollens normale læsning får intet ud af GTA VI's kode, heller ikke efter
-     20 s, og svarer alligevel ja. FGNG og Leonida går derfor via sidetabellerne. Det gør `helper/raw.c` nu også, kun mens spillet holdes.
-     *Klar til test.*
+     20 s, og svarer alligevel ja. FGNG og Leonida går derfor via sidetabellerne. **Vores forsøg på det (`helper/raw.c`, hjælperen 0.10) gav
+     kernel panic på brugerens konsol.** Årsagen er ukendt, og vejen er slået fra (`HOOK_BY_TABLES`), til den er fundet. GTA VI røres ikke.
    - Krogen søger et frit stykke midt i pladsen, så andre værktøjer kan bruges samtidig; testen lægger alle Leonidas stykker ind.
    - Loggen (`fg:`) viser trin, buffere, format, komprimering, billeder pr. sekund og ledig grafikhukommelse. Det skal bruges til trin 5.
 5. **Et ekstra billede i ét spil,** offline: først en ren kopi af det forrige billede for at få takten på plads, så VeyAmux' egen beregning fra

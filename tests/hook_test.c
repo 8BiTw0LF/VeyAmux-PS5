@@ -62,7 +62,8 @@ static uint32_t turn; static int step(void) { c->turn = ++turn; for (int i = 0; 
 static unsigned char before[3][PAGE], after[3][PAGE];
 static void picture(pid_t p, unsigned char to[3][PAGE]) { dumb = absent = 0; kernel_proc_copyout(p, (intptr_t)code, to[0], PAGE); kernel_proc_copyout(p, (intptr_t)data, to[1], PAGE); kernel_proc_copyout(p, (intptr_t)slots, to[2], PAGE); }
 
-int main(void) {
+int main(int argc, char **argv) {
+    const int plain = argc > 1 && !strcmp(argv[1], "plain");
     setvbuf(stdout, NULL, _IOLBF, 0); const int f = MAP_PRIVATE | MAP_ANONYMOUS, rw = PROT_READ | PROT_WRITE;
     c = mmap(NULL, sizeof(*c), rw, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     unsigned char *const all = mmap(NULL, PAGE * 8, rw, f, -1, 0), *const base = (unsigned char *)(((uintptr_t)all + PAGE - 1) & ~(uintptr_t)(PAGE - 1));
@@ -110,8 +111,12 @@ int main(void) {
     /* GTA VI's code on the console: it can be run, the console's own way brings nothing and says yes, only the page tables lead there */
     memset(c, 0, sizeof(*c)); turn = 0; raws = 0; mprotect(code, PAGE, rw); memset(code, 0, PAGE); mprotect(code, PAGE, PROT_READ | PROT_EXEC); memset(data, 0, PAGE); { const pid_t g = fork(); if (g == 0) game(); usleep(50000);
         const struct hook_place dark = { at.flip, at.set, (uint64_t)code + 0x1040, 0xf80, at.data, at.data_room }; away = (intptr_t)code + 0x1000; const int k = hook_enter(g, &dark, &where, &detail); away = 0;
-        check(k == HOOK_IN && raws >= 3 && !loose && step() && step() && c->flips == 1 && c->registers == 1 && hook_look(g, where, &h) && h.flips == 1, "code that cannot be read (GTA VI): it goes in by the page tables, only while the game is held"); kill(g, SIGKILL); waitpid(g, &st, 0); }
+        if (plain) { static unsigned char now[2][PAGE]; int clean = 1; kernel_proc_copyout(g, (intptr_t)code, now[0], PAGE); kernel_proc_copyout(g, (intptr_t)data, now[1], PAGE); for (int i = 0; i < PAGE; ++i) clean &= !now[0][i] && !now[1][i];
+            check(k == HOOK_WAIT && !raws && clean && step() && step() && c->flips == 1 && c->registers == 1, "code that cannot be read (GTA VI): on the console nothing goes in, nothing is changed, the tables are never used"); }
+        if (!plain) check(k == HOOK_IN && raws >= 3 && !loose && step() && step() && c->flips == 1 && c->registers == 1 && hook_look(g, where, &h) && h.flips == 1, "code that cannot be read (GTA VI): it goes in by the page tables, only while the game is held");
+        kill(g, SIGKILL); waitpid(g, &st, 0); }
     memset(c, 0, sizeof(*c)); turn = 0; count = 9; memset(records, 0x11, sizeof(records)); mprotect(code, PAGE, rw); memset(code, 0, PAGE); mprotect(code, PAGE, PROT_READ | PROT_EXEC); memset(data, 0, PAGE); const pid_t q = fork(); if (q == 0) game(); usleep(50000);
     check(hook_enter(q, &at, &where, &detail) == HOOK_IN && step() && hook_look(q, where, &h) && h.count == 9 && h.data[5] && h.magic == HOOK_MAGIC && step(), "more buffers than there is room to note"); kill(q, SIGKILL);
+    if (plain) check(!raws, "and in none of the other tests either");
     return bad != 0;
 }

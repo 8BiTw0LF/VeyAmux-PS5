@@ -74,7 +74,7 @@ static void record(const char *format, ...) __attribute__((format(printf, 1, 2))
 static void record(const char *format, ...) {
     char text[600]; va_list a; va_start(a, format); vsnprintf(text, sizeof(text), format, a); va_end(a); note("%s", text);
     struct stat st; const int fresh = stat("/data/veyamux/games.log", &st) != 0 || st.st_size > (1 << 18); FILE *f = fopen("/data/veyamux/games.log", fresh ? "w" : "a");
-    if (f) { fprintf(f, "%s\n", text); fclose(f); if (fresh) chmod("/data/veyamux/games.log", 0666); }
+    if (f) { fprintf(f, "%s\n", text); fflush(f); fsync(fileno(f)); fclose(f);   /* (on the disk before the next step: it must outlive the console) */ if (fresh) chmod("/data/veyamux/games.log", 0666); }
 }
 extern int sceKernelGetAppInfo(pid_t, void *);
 static int is_title(pid_t pid, const char *id) {    /* (other programs are called eboot.bin too) */
@@ -126,9 +126,10 @@ static void fg_link(void) {                         /* the program is there with
         fg.at.code = base + code.at; fg.at.code_room = code.size; fg.at.data = base + data.at; fg.at.data_room = data.size;
     }
     if (fg.age < fg.next) return;
+    if (!fg.waits && !fg.tries) record("fg: going into process %d", (int)fg.game);
     const int e = hook_enter(fg.game, &fg.at, &fg.data, &detail);
     if (e == HOOK_BUSY) return;                     /* (another tool holds the game: after it) */
-    if (e == HOOK_WAIT) { if (!fg.waits++) record("fg: waiting for the game's pages: %s", hook_seen()); fg.next = fg.age + (fg.waits < 20 ? 50 : 500); return; }
+    if (e == HOOK_WAIT) { if (!fg.waits++) record("fg: waiting for the game's pages: %s", hook_seen()); fg.next = fg.age + 200; if (fg.waits >= 5) fg_end("this game's code cannot be read: not supported yet", fg.waits); return; }
     if (e == HOOK_FUNCTIONS && ++fg.tries < 10) return;             /* (not yet) */
     record("fg: process %d, %u ms after it was seen: step %d, %x, %d waits; %s", (int)fg.game, fg.age, e, (unsigned)detail, fg.waits, hook_seen());
     if (e != HOOK_IN) { fg_end("the game runs without it", e); return; }

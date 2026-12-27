@@ -76,21 +76,27 @@ static int stop(pid_t game) {
     for (int i = 0; i < 250; ++i) { usleep(2000); if (stands(game)) { usleep(10000); return hook_alive(game) ? 0 : -1; } }   /* (then a moment for its other threads) */
     kill(game, SIGCONT); return -1;
 }
+/* Off on the console: a PS5 Pro (14.42) had a kernel panic with GTA VI on 27 December 2026, in the first version that reached a game's pages
+ * by its page tables (raw.h). Not to be turned on before the cause is known. The tests define it. */
+#ifndef HOOK_BY_TABLES
+#define HOOK_BY_TABLES 0
+#endif
 static pid_t held;                                  /* the game we hold still right now: only then may its pages be reached past the console's own way */
+static int by_tables(pid_t game) { return HOOK_BY_TABLES && held == game && stands(game) && hook_alive(game); }
 static int get(pid_t game, uint64_t at, void *to, size_t size) {    /* a read that brought nothing also says yes: the last byte tells */
     unsigned char *const b = to; const size_t last = size - 1;
     b[last] = 0xa5; if (kernel_proc_copyout(game, (intptr_t)at, to, size) == 0) {
         if (b[last] != 0xa5) return 0;
         b[last] = 0x5a; if (kernel_proc_copyout(game, (intptr_t)at, to, size) == 0 && b[last] != 0x5a) return 0;
     }
-    return held == game && stands(game) && hook_alive(game) ? raw_get(game, at, to, size) : -1;
+    return by_tables(game) ? raw_get(game, at, to, size) : -1;
 }
 static int put(pid_t game, uint64_t at, const void *from, size_t size) {   /* within a page at a time, and read back */
     const unsigned char *b = from; unsigned char back[0x1000];
     while (size) {
         size_t n = 0x1000 - (size_t)(at & 0xfff); if (n > size) n = size;
         int same = kernel_proc_copyin(game, b, (intptr_t)at, n) == 0 && get(game, at, back, n) == 0 && memcmp(back, b, n) == 0;
-        if (!same && held == game && stands(game) && hook_alive(game)) same = raw_put(game, at, b, n) == 0 && get(game, at, back, n) == 0 && memcmp(back, b, n) == 0;
+        if (!same && by_tables(game)) same = raw_put(game, at, b, n) == 0 && get(game, at, back, n) == 0 && memcmp(back, b, n) == 0;
         if (!same) return -1;
         at += n; b += n; size -= n;
     }
