@@ -13,19 +13,21 @@
 #include <sys/types.h>
 
 #define HOOK_MAGIC 0x324b4f4f48594556ull
-#define HOOK_BUFFERS 12u
-struct hook_buffer { uint64_t data, meta, format; uint32_t handle, width, height, tiling, dcc, set; };
-struct hook {                                       /* in the game's memory; written there by our code, only read from here */
+#define HOOK_BUFFERS 6u
+struct hook {                                       /* in the game's memory; written there by our code, only read from here. Small: other tools need the room too */
     uint64_t magic, fn_flip, fn_register, fn_size, fn_free;
     volatile uint32_t entered, registers, register_said;        /* calls begun and finished; the console's last answer */
-    volatile uint32_t flips, index, mode, handle;               /* pictures; the last one */
+    volatile uint32_t flips, index, mode;                       /* pictures; the last one */
     volatile int32_t free_said;
+    volatile uint32_t handle, set, start, count;                /* the last registration that was accepted */
+    uint32_t unused;
     volatile uint64_t free;                         /* memory the graphics can use that the game had left at its first call */
-    volatile uint64_t attribute[8];                 /* the game's description of its last registered buffers */
-    struct hook_buffer buffers[HOOK_BUFFERS];
+    volatile uint64_t attribute[7];                 /* its description: [0] tiling above, [1] width above, [2] height, [4] format, [6] compression */
+    volatile uint64_t data[HOOK_BUFFERS], meta[HOOK_BUFFERS];   /* its first buffers, and where their compression is noted */
 };
-struct hook_place { uint64_t flip, set, code, code_room, data, data_room; };
-enum { HOOK_IN, HOOK_BIG, HOOK_STOP, HOOK_READ, HOOK_FUNCTIONS, HOOK_CODE, HOOK_DATA, HOOK_WRITE, HOOK_SET, HOOK_FLIP };   /* HOOK_FUNCTIONS: not linked yet, or another tool's */
-int hook_enter(pid_t game, const struct hook_place *at, int *detail);   /* HOOK_IN, or where it stopped, with the game as it was */
+struct hook_place { uint64_t flip, set, code, code_room, data, data_room; };    /* the rooms; hook_enter looks for a free stretch in each */
+enum { HOOK_IN, HOOK_BIG, HOOK_STOP, HOOK_READ, HOOK_FUNCTIONS, HOOK_CODE, HOOK_DATA, HOOK_WRITE, HOOK_SET, HOOK_FLIP, HOOK_BUSY };
+/* HOOK_FUNCTIONS: not linked yet, or another tool's; HOOK_BUSY: another tool holds the game right now. HOOK_IN: *data is where struct hook is */
+int hook_enter(pid_t game, const struct hook_place *at, uint64_t *data, int *detail);   /* else where it stopped, with the game as it was */
 int hook_look(pid_t game, uint64_t data, struct hook *out);     /* 1: it is ours and was read */
 int hook_alive(pid_t game);                         /* 0: gone, or on its way out: then nothing of it is touched */

@@ -107,7 +107,7 @@ static int room_of(const char *id, struct room *code, struct room *data) {     /
     return said;
 }
 enum { FG_OFF, FG_START, FG_LINK, FG_SET, FG_RUNS };
-static struct { char id[VEYD_TITLE + 1]; int state, tries, said; unsigned ms, age; pid_t game; struct hook_place at; uint32_t flips; } fg;
+static struct { char id[VEYD_TITLE + 1]; int state, tries, said; unsigned ms, age; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; } fg;
 static void fg_end(const char *why, int number) { record("fg: %s (%d)", why, number); fg.state = FG_OFF; }
 static void fg_begin(const char *id) { char name[256]; memset(&fg, 0, sizeof(fg)); snprintf(fg.id, sizeof(fg.id), "%s", id); fg.state = FG_START; game_name(id, name, sizeof(name)); record("---- %s (%s), firmware %08x: frame generation", id, name, kernel_get_fw_version()); }
 static int fg_quick(void) { return fg.state == FG_START || fg.state == FG_LINK; }
@@ -125,17 +125,18 @@ static void fg_link(void) {                         /* the program is there with
         struct room code, data; const int e = room_of(fg.id, &code, &data); if (e) { fg_end("no room found in this game", e); return; }
         fg.at.code = base + code.at; fg.at.code_room = code.size; fg.at.data = base + data.at; fg.at.data_room = data.size;
     }
-    const int e = hook_enter(fg.game, &fg.at, &detail);
+    const int e = hook_enter(fg.game, &fg.at, &fg.data, &detail);
+    if (e == HOOK_BUSY) return;                     /* (another tool holds the game: after it) */
     if (e == HOOK_FUNCTIONS && ++fg.tries < 10) return;             /* (not yet) */
     record("fg: process %d, %u ms after it was seen: step %d, %x", (int)fg.game, fg.age, e, (unsigned)detail);
     if (e != HOOK_IN) { fg_end("the game runs without it", e); return; }
     fg.state = FG_SET; fg.age = 0;
 }
 static void fg_say(const char *when, const struct hook *h) {
-    const struct hook_buffer *const b = &h->buffers[h->index < HOOK_BUFFERS ? h->index : 0]; int buffers = 0; for (unsigned i = 0; i < HOOK_BUFFERS; ++i) buffers += h->buffers[i].data != 0;
-    record("fg, %s: calls %u/%u (%08x), pictures %u, last %d mode %u; %d buffers, %u x %u, format %llx, tiling %u, compression %x at %llx, at %llx; free %llu KiB (%08x)", when, h->entered, h->registers, h->register_said, h->flips, (int)h->index, h->mode,
-        buffers, b->width, b->height, (unsigned long long)b->format, b->tiling, b->dcc, (unsigned long long)b->meta, (unsigned long long)b->data, (unsigned long long)(h->free >> 10), (unsigned)h->free_said);
+    record("fg, %s: calls %u/%u (%08x), pictures %u, last %d mode %u; screen %x set %u, %u buffers from %u, %u x %u, format %llx, tiling %u, compression %llx; free %llu KiB (%08x)", when, h->entered, h->registers, h->register_said, h->flips, (int)h->index, h->mode,
+        h->handle, h->set, h->count, h->start, (unsigned)(h->attribute[1] >> 32), (unsigned)h->attribute[2], (unsigned long long)h->attribute[4], (unsigned)(h->attribute[0] >> 32), (unsigned long long)h->attribute[6], (unsigned long long)(h->free >> 10), (unsigned)h->free_said);
 }
+static void fg_buffers(const struct hook *h) { for (unsigned i = 0; i < HOOK_BUFFERS && i < h->count; ++i) record("fg: buffer %u at %llx, its compression at %llx", h->start + i, (unsigned long long)h->data[i], (unsigned long long)h->meta[i]); }
 static void fg_step(unsigned ms) {
     struct hook h;
     if (fg.state == FG_OFF) return;
@@ -151,9 +152,9 @@ static void fg_step(unsigned ms) {
     if (fg.ms < 1000) return;
     fg.ms = 0;
     if (!hook_alive(fg.game)) { record("fg: %s has ended after %u s", fg.id, fg.age / 1000); fg.state = FG_OFF; return; }
-    if (!hook_look(fg.game, fg.at.data, &h)) return;
+    if (!hook_look(fg.game, fg.data, &h)) return;
     if (fg.state == FG_SET) {
-        if (h.registers && h.flips) { fg_say("the first pictures", &h); fg.state = FG_RUNS; fg.age = 0; fg.flips = h.flips; }
+        if (h.registers && h.flips) { fg_say("the first pictures", &h); fg_buffers(&h); fg.state = FG_RUNS; fg.age = 0; fg.flips = h.flips; }
         else if (fg.age > 30000 && !fg.said) { fg.said = 1; fg_say("nothing shown in 30 s", &h); }
         return;
     }

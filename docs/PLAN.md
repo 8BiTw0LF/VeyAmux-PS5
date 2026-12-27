@@ -16,8 +16,13 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
    - **Brug aldrig ptrace på et spil.** Første forsøg lånte en af spillets tråde for at skaffe hukommelse, og GTA VI kom aldrig videre end
      opstarten. Leonida (lowbit) har målt det samme. Nu holdes spillet med SIGSTOP, og koden (under 500 bytes) ligger i den ubrugte rest af
      den sidste side bag spillets egen kode. Stedet regnes ud fra hovedet i spillets `eboot.bin`.
+   - *Bekræftet på 14.42 (27. december):* i Hollow Knight: Silksong gik krogen ind, og spillet kørte 177 s med ca. 117 billeder i sekundet:
+     3 buffere, 3840 x 2160, format `8000000022000000`, **komprimerede (`208`)**.
+   - GTA VI: Leonidas første stykke lå, hvor vi ville ind. Krogen søger nu efter et frit stykke midt i pladsen, og testen lægger alle
+     Leonidas stykker (01.003.001) ind først. Holder et andet værktøj spillet, venter vi.
    - Loggen (`fg:`) viser trin, buffere, format, komprimering, billeder pr. sekund og ledig grafikhukommelse. Det skal bruges til trin 5.
-5. **Et ekstra billede i ét spil,** offline: først en ren kopi af det forrige billede for at få takten på plads, så MihawkGen. Takten fra XRS Sync (se nedenfor).
+5. **Et ekstra billede i ét spil,** offline: først en ren kopi af det forrige billede for at få takten på plads, så VeyAmux' egen beregning fra
+   Linux-udgaven (brugerens ønske): `LxLuma`, `LxLkLevel`, `LxMvFill`, `LxMvSelect` og `LxInterp` variant 4. Den bruger kun færdige billeder. Takten fra XRS Sync (se nedenfor).
 6. **Flere spil,** en profil pr. spil, og valget i VeyAmux' launcher.
 7. **Emulatorer:** 48 kerner er med, også N64, Dreamcast og PSP (se nedenfor). *Klar til test.*
 8. Senere: Retro TV, opskalering, medier, Moonlight.

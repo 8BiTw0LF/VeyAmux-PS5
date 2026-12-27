@@ -40,7 +40,7 @@ int kernel_get_vmem_protection(pid_t p, intptr_t a, size_t n) {
     fclose(f); return found;
 }
 
-static uint64_t about[8], records[16]; static int first = 2, count = 2;
+static uint64_t about[8], records[40]; static int first = 2, count = 2;
 static void *busy(void *u) { while (!u) { ++c->work; usleep(100); } return u; }
 static void game(void) {                            /* does one thing each time the test raises `turn` */
     typedef uint64_t (*flip)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t); typedef int32_t (*set)(int, int, int, void *, int, void *, int, void *); pthread_t t;
@@ -67,26 +67,40 @@ int main(void) {
     records[0] = 0x210000000; records[1] = 0xaaa; records[4] = 0x220000000; about[0] = 0; about[1] = 3840ull << 32; about[2] = 2160; about[4] = 0x80ull << 56; about[6] = 3;
     const pid_t p = fork(); if (p == 0) game();
     /* (across a border of 4 KiB, where a write has to be cut in two) */
-    const struct hook_place at = { (uint64_t)&slots[3], (uint64_t)&slots[700], (uint64_t)code + 0x1f00, 0x1000, (uint64_t)data + 0x1ec0, 0x1000 }; int detail, st; struct hook h; usleep(50000); picture(p, before);
+    const struct hook_place at = { (uint64_t)&slots[3], (uint64_t)&slots[700], (uint64_t)code + 0x1540, 0x1000, (uint64_t)data + 0x1980, 0x1000 }; int detail, st; uint64_t where = 0; struct hook h; usleep(50000); picture(p, before);
     int same = 1; const char *failed = "";
-#define KEEPS(want, what) do { const int e = hook_enter(p, &use, &detail); picture(p, after); usleep(20000); const uint64_t w = c->work; usleep(20000); if (e != (want) || memcmp(before, after, sizeof(before)) || c->work == w) { same = 0; failed = what; printf("     %s: step %d %x\n", what, e, (unsigned)detail); } } while (0)
+#define KEEPS(want, what) do { const int e = hook_enter(p, &use, &where, &detail); picture(p, after); usleep(20000); const uint64_t w = c->work; usleep(20000); if (e != (want) || memcmp(before, after, sizeof(before)) || c->work == w) { same = 0; failed = what; printf("     %s: step %d %x\n", what, e, (unsigned)detail); } } while (0)
     struct hook_place use = at;
-    use.code_room = 16; KEEPS(HOOK_BIG, "too little room for the code"); use = at; use.data_room = 16; KEEPS(HOOK_BIG, "too little room for the data"); use = at;
+    use.code_room = 16; KEEPS(HOOK_CODE, "too little room for the code"); use = at; use.data_room = 16; KEEPS(HOOK_DATA, "too little room for the data"); use = at;
     lost = 2; KEEPS(HOOK_FUNCTIONS, "not the console's flip"); lost = 3; KEEPS(HOOK_FUNCTIONS, "not the console's registration"); lost = 0;
-    use.code = (uint64_t)code + 0xf80; KEEPS(HOOK_CODE, "code in the way"); use.code = at.data; KEEPS(HOOK_CODE, "a place that cannot run"); use = at; use.data = (uint64_t)data + 0x7c0; KEEPS(HOOK_DATA, "data in the way"); use.data = at.code; KEEPS(HOOK_DATA, "a place that cannot be written"); use = at;
+    use.code = (uint64_t)code + 0x100; use.code_room = 0xf00; KEEPS(HOOK_CODE, "code in the way"); use = at; use.code = at.data; KEEPS(HOOK_CODE, "a place that cannot run"); use = at; use.data = (uint64_t)data; use.data_room = 0x880; KEEPS(HOOK_DATA, "data in the way"); use = at; use.data = at.code; KEEPS(HOOK_DATA, "a place that cannot be written"); use = at;
     dumb = 1; KEEPS(HOOK_READ, "reads that bring nothing"); check(same, same ? "whatever stops it before the first write, the game is as it was, and runs on" : failed);
     same = 1; int total = 0;                          /* every single write fails once */
-    for (dead_at = 1; dead_at < 20; ++dead_at) { writes = 0; const int e = hook_enter(p, &at, &detail); if (e == HOOK_IN) break; ++total; picture(p, after); same &= !memcmp(before[2], after[2], PAGE); const unsigned char none[0x1000] = { 0 }; const int f1 = memory(p); same &= pwrite(f1, none, 0x1000, (off_t)at.code) == 0x1000 && pwrite(f1, none, 0x1000, (off_t)at.data) == 0x1000; close(f1); }
-    dead_at = 0; check(same && total == 6, "a write that fails: both pointers are the game's own again");
-    check(hook_look(p, at.data, &h) && h.magic == HOOK_MAGIC && !h.flips, "then it goes in");
-    picture(p, after); check(!memcmp(before[0], after[0], 0x1f00) && !memcmp(before[1], after[1], 0x1ec0) && kernel_get_vmem_protection(p, (intptr_t)slots, 8) == 1 && kernel_get_vmem_protection(p, (intptr_t)code, 8) == 5, "what was there is untouched, and so are the pages' locks");
-    check(step() && c->registers == 1 && hook_look(p, at.data, &h) && h.entered == 1 && h.registers == 1 && h.register_said == 3 && h.buffers[2].data == 0x210000000 && h.buffers[2].meta == 0xaaa && h.buffers[3].data == 0x220000000 && h.buffers[3].width == 3840 && h.buffers[3].height == 2160 && h.buffers[3].dcc == 3 && !h.buffers[1].data && !h.buffers[4].data && h.free == 77 << 20, "the buffers are noted, the game's call goes through whole");
-    int fine = 1; for (int i = 0; i < 98; ++i) fine &= step(); check(fine && c->flips == 98 && hook_look(p, at.data, &h) && h.flips == 98 && h.index == (uint32_t)-1, "98 pictures, each passed on exactly as it was");
-    fine = step(); c->refuse = 1; fine &= step(); check(fine && hook_look(p, at.data, &h) && h.register_said == (uint32_t)-5 && h.registers == 2 && h.buffers[2].data == 0x210000000, "a refused registration changes nothing");
-    const int e = hook_enter(p, &at, &detail); check(e == HOOK_FUNCTIONS && step() && hook_look(p, at.data, &h) && h.flips == 100, "it does not go in twice");
-    check(waitpid(p, &st, WNOHANG) == 0, "the game still runs"); kill(p, SIGKILL); usleep(50000); check(!hook_alive(p) && !hook_look(p, at.data, &h) && hook_enter(p, &at, &detail) == HOOK_STOP, "a game that has ended is not touched");
-    /* a registration with more buffers than we note, in a game of its own */
-    waitpid(p, &st, 0); memset(c, 0, sizeof(*c)); turn = 0; first = 11; count = 4; const pid_t q = fork(); if (q == 0) game(); usleep(50000);
-    check(hook_enter(q, &at, &detail) == HOOK_IN && step() && hook_look(q, at.data, &h) && h.buffers[11].data == 0x210000000 && !h.buffers[0].data && step(), "more buffers than there is room to note: the rest are left out"); kill(q, SIGKILL);
+    for (dead_at = 1; dead_at < 20; ++dead_at) { writes = 0; const int e = hook_enter(p, &at, &where, &detail); if (e == HOOK_IN) break; ++total; picture(p, after); same &= !memcmp(before[2], after[2], PAGE); const unsigned char none[0x1000] = { 0 }; const int f1 = memory(p); same &= pwrite(f1, none, 0x1000, (off_t)at.code) == 0x1000 && pwrite(f1, none, 0x1000, (off_t)at.data) == 0x1000; close(f1); }
+    dead_at = 0; if (total != 6) printf("     %d writes\n", total); check(same && total == 6, "a write that fails: both pointers are the game's own again");
+    check(hook_look(p, where, &h) && h.magic == HOOK_MAGIC && !h.flips, "then it goes in");
+    picture(p, after); check(!memcmp(before[0], after[0], 0x1540) && !memcmp(before[1], after[1], 0x1980) && where >= at.data && where < at.data + at.data_room && kernel_get_vmem_protection(p, (intptr_t)slots, 8) == 1 && kernel_get_vmem_protection(p, (intptr_t)code, 8) == 5, "what was there is untouched, and so are the pages' locks");
+    check(step() && c->registers == 1 && hook_look(p, where, &h) && h.entered == 1 && h.registers == 1 && h.register_said == 3 && h.start == 2 && h.count == 2 && h.handle == 5 && h.set == 1 && h.data[0] == 0x210000000 && h.meta[0] == 0xaaa && h.data[1] == 0x220000000 && h.attribute[1] >> 32 == 3840 && h.attribute[2] == 2160 && h.attribute[6] == 3 && !h.data[2] && h.free == 77 << 20, "the buffers are noted, the game's call goes through whole");
+    int fine = 1; for (int i = 0; i < 98; ++i) fine &= step(); check(fine && c->flips == 98 && hook_look(p, where, &h) && h.flips == 98 && h.index == (uint32_t)-1, "98 pictures, each passed on exactly as it was");
+    fine = step(); c->refuse = 1; fine &= step(); check(fine && hook_look(p, where, &h) && h.register_said == (uint32_t)-5 && h.registers == 2 && h.data[0] == 0x210000000, "a refused registration changes nothing");
+    const int e = hook_enter(p, &at, &where, &detail); check(e == HOOK_FUNCTIONS && step() && hook_look(p, where, &h) && h.flips == 100, "it does not go in twice");
+    check(waitpid(p, &st, WNOHANG) == 0, "the game still runs"); kill(p, SIGKILL); usleep(50000); check(!hook_alive(p) && !hook_look(p, where, &h) && hook_enter(p, &at, &where, &detail) == HOOK_STOP, "a game that has ended is not touched");
+    /* GTA VI with every piece of Leonida's in its room (its caves.map for 01.003.001): there is a place beside them, the same one with and without them */
+    waitpid(p, &st, 0); static const unsigned text[][2] = { { 0x12e0, 0x1380 }, { 0x2220, 0x226c }, { 0x2270, 0x239e }, { 0x2400, 0x24f0 }, { 0x2500, 0x2580 }, { 0x2b60, 0x2bba }, { 0x3700, 0x3744 }, { 0x3780, 0x3880 }, { 0x3f00, 0x3f5a }, { 0x3fa8, 0x3ff8 } },
+        notes[][2] = { { 0x1e00, 0x1e18 }, { 0x1f00, 0x1fd0 }, { 0x2000, 0x2b00 }, { 0x2cc0, 0x2f60 }, { 0x3010, 0x3014 }, { 0x3020, 0x30f0 }, { 0x3180, 0x3200 }, { 0x3200, 0x32c0 }, { 0x3380, 0x3450 }, { 0x3500, 0x3be8 }, { 0x3d00, 0x3ec0 }, { 0x3f20, 0x3f30 }, { 0x3f80, 0x3f90 } };
+    uint64_t went[2][2] = { { 0 } }; fine = 1;
+    for (int with = 0; with < 2; ++with) {
+        memset(c, 0, sizeof(*c)); turn = 0; mprotect(code, PAGE, rw); memset(code, 0, PAGE); memset(data, 0, PAGE); memset(code, 0xc3, 0x12f1);
+        if (with) { for (size_t i = 0; i < sizeof(text) / sizeof(text[0]); ++i) memset(code + text[i][0], 0x90, text[i][1] - text[i][0]); for (size_t i = 0; i < sizeof(notes) / sizeof(notes[0]); ++i) memset(data + notes[i][0], 1, notes[i][1] - notes[i][0]); }
+        mprotect(code, PAGE, PROT_READ | PROT_EXEC); const pid_t q = fork(); if (q == 0) game(); usleep(50000);
+        const struct hook_place gta = { at.flip, at.set, (uint64_t)code + 0x1340, 0x2cc0, (uint64_t)data + 0x1e00, 0x2200 }; const int k = hook_enter(q, &gta, &where, &detail); fine &= k == HOOK_IN && step() && step(); went[with][0] = (uint64_t)detail >> 16; went[with][1] = (uint64_t)detail & 0xffff;
+        for (size_t i = 0; i < sizeof(text) / sizeof(text[0]); ++i) fine &= went[with][0] + 0x1340 + 0x200 <= text[i][0] || went[with][0] + 0x1340 >= text[i][1];
+        for (size_t i = 0; i < sizeof(notes) / sizeof(notes[0]); ++i) fine &= went[with][1] + 0x1e00 + sizeof(h) <= notes[i][0] || went[with][1] + 0x1e00 >= notes[i][1];
+        if (!with) { kill(q, SIGSTOP); usleep(20000); check(hook_enter(q, &gta, &where, &detail) == HOOK_BUSY, "a game another tool holds is left to it"); }
+        kill(q, SIGKILL); waitpid(q, &st, 0);
+    }
+    check(fine, "GTA VI beside Leonida, whichever comes first: no piece of either is touched"); printf("     code +%llx/+%llx, notes +%llx/+%llx\n", (unsigned long long)went[0][0], (unsigned long long)went[1][0], (unsigned long long)went[0][1], (unsigned long long)went[1][1]);
+    memset(c, 0, sizeof(*c)); turn = 0; count = 9; memset(records, 0x11, sizeof(records)); mprotect(code, PAGE, rw); memset(code, 0, PAGE); mprotect(code, PAGE, PROT_READ | PROT_EXEC); memset(data, 0, PAGE); const pid_t q = fork(); if (q == 0) game(); usleep(50000);
+    check(hook_enter(q, &at, &where, &detail) == HOOK_IN && step() && hook_look(q, where, &h) && h.count == 9 && h.data[5] && h.magic == HOOK_MAGIC && step(), "more buffers than there is room to note"); kill(q, SIGKILL);
     return bad != 0;
 }
