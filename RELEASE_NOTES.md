@@ -1,7 +1,8 @@
 VeyAmux now runs on a real console: a PS5 Pro with firmware 14.42, with Mr. Boom as the first game.
 
 - **Update from inside VeyAmux:** *Settings → Update VeyAmux*. It fetches the new version, closes, updates and opens again by itself; settings, games and saves stay. *Get test versions* (off by default) takes the newest test build too.
-- **Remote Play and Streaming** on the front page. They find the console's apps for it and open them: PlayStation Remote Play, Moonlight, GeForce NOW and Xbox Cloud; Netflix, Prime Video, Disney+, HBO Max, YouTube, Plex and every other media app that is installed. For one that is missing, VeyAmux says where it comes from. *Settings* is on the Options button now.
+- **Remote Play and Streaming** on the front page: Xbox Cloud Gaming, GeForce NOW and Moonlight; Jellyfin, Plex and YouTube. For now VeyAmux finds the console's apps for them and opens them, and says where a missing one comes from. *Settings* is on the Options button now.
+- **VeyAmux's own frame generation everywhere**: the test and the retro games now use the method from the Linux version too, the same as in PS5 games.
 - **The frame rate test is Abyssal Garden**, the world under water from VeyAmux for Linux. It flies by itself, or swim with the sticks and L2/R2. Its world is built the first time you open it, which takes a while.
 - **The installer works with NanoDNS** and brings its own HTTPS. Send `VeyAmux-Installer.elf` to port 9021 to install or update; your settings, games and saves stay.
 - **The buttons' symbols** (cross, circle, square, triangle) sit in the middle of their buttons, and every icon is centred.

@@ -9,12 +9,16 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
    billedet pixel for pixel Linux-udgavens (`tests/abyssal.sh`). Verdenen bygges én gang, ca. 15-20 s. Farten på konsollen er ukendt. Mål tiden pr. billede på begge modeller (tallet står øverst til højre). *Klar til test.*
 3. **Spil:** hjælperen finder spillene, og det valgte starter. *Klar til test; stierne til navne og billeder er ikke bekræftet på en konsol.*
 3a. **Remote Play og Streaming** (27. december 2026) på forsiden i stedet for frame generation og indstillinger (de er på Options-knappen). `app/services.cpp`
-   finder konsollens egne apps og åbner dem: chiaki4ps5, ProsperoLight (Moonlight), OpenNOW PS5, PSBox; Netflix m.fl. Medie-apps kendes på `applicationCategoryType`.
-   VeyAmux henter ingen af dem: brugeren får vist, hvor de kommer fra. Næste skridt: Remote Play og Moonlight i VeyAmux selv.
-   - **Brugerens krav (27. december 2026): PS5-udgaven skal være så tæt på Linux-udgaven som muligt,** og Xbox Cloud, GeForce NOW og streamingtjenesterne
-     skal køre fra VeyAmux. Han foreslog en egen browser. Undersøgt samme dag: de åbne PS5-browsere (ProsperoWeb, BrowserPS5) har ingen WebRTC (altså
-     ingen cloud gaming) og ingen DRM (altså ikke Netflix, Disney+, Prime Video, HBO Max). Konsollens egen browser melder PlayReady, men ingen har vist,
-     at en tjeneste giver den en licens. PSBox (Xbox) og OpenNOW PS5 (GeForce NOW) er i stedet egne klienter uden browser, begge GPL-3.0, og kan bygges ind.
+   finder konsollens apps og åbner dem. **Brugerens valg (27. december 2026, 03:32):** Remote Play = Xbox Cloud, GeForce NOW og Moonlight (ingen
+   PlayStation Remote Play: vi er allerede på en PlayStation). Streaming = Jellyfin, Plex og YouTube som [TizenTube](https://github.com/reisxd/TizenTube).
+   Tjenester med DRM er droppet. **Vores egen frame generation skal virke på tværs af alle funktioner.**
+   - Målet er, at de kører i VeyAmux selv, så tæt på Linux-udgaven som muligt. Rækkefølge: Jellyfin og Plex, Moonlight, Xbox Cloud (koden fra PSBox, GPL-3.0),
+     GeForce NOW (OpenNOW PS5, GPL-3.0), til sidst YouTube.
+   - TizenTube er et script til `youtube.com/tv` og kræver en browsermotor (fx WebKit fra ProsperoWeb). PS5-browserne (ProsperoWeb, BrowserPS5) har ingen
+     WebRTC, så Xbox Cloud og GeForce NOW skal have egne klienter.
+   - **`app/between`** er den fælles vej: den kører listen af trin fra `framegen/veyamux/plan.c` i titlens Vulkan, på to billeder i enhver størrelse fra
+     512 x 384. Testen og retro-spillene bruger den nu; video og streams skal også. MihawkGen er fjernet: på samme klip i 720p gav den 33,02 dB mod
+     34,94 dB for vores egen. På tegnet pixelgrafik (256 x 224 forstørret 4 gange) giver vores 35,1 dB. Farten på konsollen er ikke målt.
 3b. **Frame generation vælges i spillisten**, før spillet starter (27. december 2026). Der er ingen menu i selve spillet: et vindue ovenpå kan
    ikke lave billeder, og menuen krævede kode i konsollens brugerflade. Den kode er fjernet. Valget huskes for hvert spil.
    - Uden valget rører VeyAmux ikke spillet. PS4-spil kan ikke vælge det endnu.
@@ -65,7 +69,7 @@ afleverer sit billede.
 ## LPZ Framegen 2.0 og XRS (gennemgået 24. december 2026, GPL-3.0)
 - **XRS** (selve metoden) bygger på spillets bevægelsesvektorer, dybde, HUD-lag og kamera. Adresserne er fundet i ét bestemt spil.
   Den kan ikke bruges på et færdigt billede, altså hverken på Linux-udgavens kilder eller på retro-spil, der tegnes af processoren.
-  Først relevant i trin 6, i en profil til et spil, hvor de data er fundet. MihawkGen har allerede en lignende vej (`fg_splat`).
+  Først relevant i trin 6, i en profil til et spil, hvor de data er fundet.
 - **XRS Sync** (takten) er uafhængig af spillet: mellembilledet laves, i samme øjeblik det nye rigtige billede er der, og vises først.
   Ved 2× er forsinkelsen et halvt billede i stedet for et helt. Retro-spillene og Linux-udgaven gjorde det allerede; demoen gør det nu
   (`app/pacing.h`). **Brug den takt i trin 5.**
