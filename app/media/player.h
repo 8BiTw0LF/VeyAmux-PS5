@@ -77,7 +77,7 @@ private:
     std::string error_; Info info_;
     std::deque<Piece> pieces_; size_t bytes_ = 0; double read_ = 0;                  // read_: the last piece's time
     std::deque<Shown> shown_; int64_t numbered_ = 0; int serial_ = 0; double from_ = 0; bool videoEnd_ = false, allRead_ = false;     // from_: what lies before it is not shown (after a seek)
-    AVCodecContext *video_ = nullptr, *speaker_ = nullptr; SwrContext *mixer_ = nullptr; double videoBase_ = 0, begin_ = 0; int mixLayout_ = 0, mixRate_ = 0, mixFormat_ = -1;
+    AVCodecContext *video_ = nullptr, *speaker_ = nullptr; SwrContext *mixer_ = nullptr; double videoBase_ = 0, begin_ = 0, shift_ = 0; int mixLayout_ = 0, mixRate_ = 0, mixFormat_ = -1;
     std::atomic<bool> heardWide_{ false }; int heardOf_ = 2; Head head_;               // heardOf_: the channels in heard_, 2 or 8 (FFmpeg's order)
     size_t heardCount() const { return (heard_.size() - heardAt_) / size_t(heardOf_); }
     std::vector<int16_t> heard_; size_t heardAt_ = 0; double heardTime_ = 0; bool rolling_ = false, silent_ = true;      // heard_[heardAt_..]: what comes, heardTime_: when its first lies

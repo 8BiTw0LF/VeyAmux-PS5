@@ -13,6 +13,8 @@ extern "C" {
 #include <libavutil/opt.h>
 #include <libavutil/pixdesc.h>
 #include <libswresample/swresample.h>
+#include <libavutil/pixdesc.h>
+#include <libswscale/swscale.h>
 }
 #include "../retro.h"
 
@@ -114,7 +116,7 @@ void Player::hear(AVFrame *f, double base) {
     }
     const size_t of = size_t(heardOf_); std::vector<int16_t> out(size_t(swr_get_out_samples(mixer_, f->nb_samples)) * of); uint8_t *to = reinterpret_cast<uint8_t *>(out.data());
     const int n = swr_convert(mixer_, &to, int(out.size() / of), const_cast<const uint8_t **>(f->extended_data), f->nb_samples); if (n <= 0) return;
-    const double at = f->best_effort_timestamp == AV_NOPTS_VALUE ? -1 : double(f->best_effort_timestamp) * base - begin_;
+    const double at = f->best_effort_timestamp == AV_NOPTS_VALUE ? -1 : double(f->best_effort_timestamp) * base - begin_ + shift_;
     std::lock_guard l(m_);
     if (heardAt_ > size_t(kRate) * of) { heard_.erase(heard_.begin(), heard_.begin() + std::ptrdiff_t(heardAt_)); heardAt_ = 0; }
     double end = heardTime_ + double(heardCount()) / kRate; size_t skip = 0;
@@ -153,6 +155,12 @@ void Player::read(Reel reel, std::string path) {
     const AVCodec *k = v < 0 ? nullptr : avcodec_find_decoder(f->streams[v]->codecpar->codec_id);
     if (!k) { fail(v < 0 ? "there is no picture in it" : std::string("no decoder for ") + avcodec_get_name(f->streams[v]->codecpar->codec_id)); return; }
     AVStream *vs = f->streams[v]; begin_ = f->start_time == AV_NOPTS_VALUE ? 0 : std::max(0., timed ? 0. : double(f->start_time) / AV_TIME_BASE);      // (below 0: only the sound's run-up)
+    shift_ = 0;
+    if (two && a >= 0 && !timed) {                     // a broadcast whose sound lies apart: its times count from somewhere else when nothing in the file says from where
+        const double own = g->start_time == AV_NOPTS_VALUE ? 0 : double(g->start_time) / AV_TIME_BASE, round = double(1ll << 33) / 90000, stamp = reel.sound->stamp(); if (stamp >= 0) shift_ = stamp - own;
+        double off = own + shift_ - begin_; const double turns = std::round(off / round); shift_ -= turns * round; off -= turns * round; if (std::fabs(off) > 30) { shift_ -= off; off = 0; }
+        if (shift_ != 0) logLine("film: the sound lies apart, %.3f s from the picture", off);
+    }
     videoBase_ = av_q2d(vs->time_base); if (reel.duration <= 0) duration_ = f->duration == AV_NOPTS_VALUE ? 0 : double(f->duration) / AV_TIME_BASE;
     video_ = avcodec_alloc_context3(k); avcodec_parameters_to_context(video_, vs->codecpar); video_->pkt_timebase = vs->time_base; video_->thread_count = std::thread::hardware_concurrency() < 4 ? 8 : std::min(int(std::thread::hardware_concurrency()) - 2, 10); video_->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
     if (room && !ChipDecoder::given()) { std::string no; auto chip = std::make_shared<ChipDecoder>(); if (chip->open(vs->codecpar, *room, no)) { std::lock_guard l(m_); chip_ = chip; } else logLine("film: not on the chip: %s", no.c_str()); }
@@ -206,7 +214,7 @@ void Player::read(Reel reel, std::string path) {
             if (seekTo_ < 0) { if (!listen) pieces_.push_back({ nullptr, serial_ }); allRead_ = end && soundEnd; } cv_.notify_all(); continue;
         }
         if (listen) {
-            if (p->stream_index == a && speaker_) { const double base = av_q2d(g->streams[a]->time_base); if (p->pts != AV_NOPTS_VALUE) soundAt = double(p->pts) * base - begin_; if (avcodec_send_packet(speaker_, p) >= 0) while (avcodec_receive_frame(speaker_, heard) >= 0) hear(heard, base); }
+            if (p->stream_index == a && speaker_) { const double base = av_q2d(g->streams[a]->time_base); if (p->pts != AV_NOPTS_VALUE) soundAt = double(p->pts) * base - begin_ + shift_; if (avcodec_send_packet(speaker_, p) >= 0) while (avcodec_receive_frame(speaker_, heard) >= 0) hear(heard, base); }
             av_packet_unref(p); continue;
         }
         const int s = p->stream_index; const AVStream *stream = f->streams[s];
@@ -228,7 +236,23 @@ void Player::software(const std::string &w) {
     std::lock_guard l(m_); chip_.reset(); info_.chip = false; if (seekTo_ < 0) seekTo_ = clock_.load(); cv_.notify_all();       // (from the key picture before it)
 }
 
+namespace {
+// Colours the graphics chip is not given as they are (RGB, palettes, grey, packed YUV) are made into plain YUV first. Only old and rare kinds have them
+struct Plain {
+    SwsContext *c = nullptr; ~Plain() { sws_freeContext(c); }
+    static bool is(int format) { const AVPixFmtDescriptor *k = av_pix_fmt_desc_get(AVPixelFormat(format)); return !k || (k->flags & AV_PIX_FMT_FLAG_HWACCEL) || ((k->flags & AV_PIX_FMT_FLAG_PLANAR) && !(k->flags & (AV_PIX_FMT_FLAG_RGB | AV_PIX_FMT_FLAG_BE | AV_PIX_FMT_FLAG_FLOAT)) && k->nb_components >= 3); }
+    void make(AVFrame *f) {
+        if (is(f->format)) return;
+        const AVPixFmtDescriptor *k = av_pix_fmt_desc_get(AVPixelFormat(f->format)); const bool deep = k->comp[0].depth > 8; AVFrame *to = av_frame_alloc(); to->format = deep ? AV_PIX_FMT_YUV444P10LE : AV_PIX_FMT_YUV444P; to->width = f->width; to->height = f->height;
+        c = sws_getCachedContext(c, f->width, f->height, AVPixelFormat(f->format), f->width, f->height, AVPixelFormat(to->format), SWS_BILINEAR | SWS_ACCURATE_RND, nullptr, nullptr, nullptr);
+        if (c) { const int *own = sws_getCoefficients(f->height < 720 ? SWS_CS_ITU601 : SWS_CS_ITU709); sws_setColorspaceDetails(c, own, f->color_range == AVCOL_RANGE_JPEG, own, 0, 0, 1 << 16, 1 << 16); }
+        if (c && av_frame_get_buffer(to, 0) >= 0 && sws_scale(c, f->data, f->linesize, 0, f->height, to->data, to->linesize) > 0) { av_frame_copy_props(to, f); to->color_range = AVCOL_RANGE_MPEG; to->colorspace = AVCOL_SPC_UNSPECIFIED; av_frame_unref(f); av_frame_move_ref(f, to); }
+        av_frame_free(&to);
+    }
+};
+}  // namespace
 void Player::decode() {
+    Plain plain;
     AVFrame *f = av_frame_alloc(); int serial = 0; bool ended = false, skip = false; int bad = 0; const std::shared_ptr<ChipDecoder> chip = chip_;       // skip: what comes belongs to the chip still
     while (!stop_) {
         Piece piece{};
@@ -242,7 +266,7 @@ void Player::decode() {
         ended = !piece.packet; av_packet_free(&piece.packet);
         if (e < 0 && e != AVERROR_EOF && ++bad <= 5) logLine("film: a picture could not be read: %s", why(e).c_str());
         while ((chip_ ? chip->receive(f) : avcodec_receive_frame(video_, f)) >= 0) {
-            const double at = f->best_effort_timestamp == AV_NOPTS_VALUE ? -1 : double(f->best_effort_timestamp) * videoBase_ - begin_;
+            const double at = f->best_effort_timestamp == AV_NOPTS_VALUE ? -1 : double(f->best_effort_timestamp) * videoBase_ - begin_; if (!chip_) plain.make(f);
             std::unique_lock l(m_); cv_.wait(l, [&] { return stop_ || serial != serial_ || shown_.size() < kPictures; });
             if (stop_ || serial != serial_) { av_frame_unref(f); break; }
             const double step = info_.rate > 0 ? 1 / info_.rate : .04, when = at >= 0 ? at : shown_.empty() ? from_ : shown_.back().at + step;

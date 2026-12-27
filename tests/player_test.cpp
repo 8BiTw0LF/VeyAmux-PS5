@@ -20,7 +20,7 @@ using namespace vey;
 static int wrong = 0;
 static void check(bool ok, const char *what, double got = 0) { std::printf("%s %s (%.3f)\n", ok ? "ok  " : "FAIL", what, got); wrong += !ok; std::fflush(stdout); }
 // the films' pictures carry their number as 12 light or dark fields along the top
-static int numberIn(const AVFrame *f) { int n = 0; const bool high = f->format == AV_PIX_FMT_P010LE, deep = high || f->format == AV_PIX_FMT_YUV420P10LE; for (int i = 0; i < 12; ++i) { const int x = f->width * (2 * i + 1) / 24, y = 16, v = deep ? reinterpret_cast<const uint16_t *>(f->data[0] + y * f->linesize[0])[x] >> (high ? 8 : 2) : f->data[0][y * f->linesize[0] + x]; if (v > 128) n |= 1 << i; } return n; }
+static int numberIn(const AVFrame *f) { int n = 0; const bool high = f->format == AV_PIX_FMT_P010LE, deep = high || f->format == AV_PIX_FMT_YUV420P10LE || f->format == AV_PIX_FMT_YUV422P10LE; for (int i = 0; i < 12; ++i) { const int x = f->width * (2 * i + 1) / 24, y = 16, v = deep ? reinterpret_cast<const uint16_t *>(f->data[0] + y * f->linesize[0])[x] >> (high ? 8 : 2) : f->data[0][y * f->linesize[0] + x]; if (v > 128) n |= 1 << i; } return n; }
 
 struct Room : ChipRoom {                               // as the graphics memory: the same pieces for every film
     std::vector<std::vector<uint8_t>> b; bool make(size_t bytes, int count, uint8_t **at) override { if (b.size() < size_t(count) || b[0].size() < bytes + 0x4000) b.assign(size_t(count), std::vector<uint8_t>(bytes + 0x4000)); for (int i = 0; i < count; ++i) at[i] = reinterpret_cast<uint8_t *>((reinterpret_cast<uintptr_t>(b[size_t(i)].data()) + 0x3fff) & ~uintptr_t(0x3fff)); return true; }
@@ -64,6 +64,10 @@ int main(int argc, char **argv) {
         }
         p.seek(9.2); r.go(1.6, false); check(p.state() == Player::State::Ended, "it ends"); p.seek(4); r.go(.5, false); check(p.state() == Player::State::Playing && p.position() > 4, "and can be taken back", p.position());
         const auto from = std::chrono::steady_clock::now(); p.close(); check(std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count() < .5, "it closes at once");
+    }
+    for (const char *name : { "rle.mov", "prores.mov", "grey.mkv", "old.wmv", "divx.avi", "packed.mov" }) {
+        std::printf("-- %s\n", name); Player p; if (chip) p.room = &room; p.open(dir + "/" + name, {}, 0); check(until(p, Player::State::Playing, 20) && !p.info().chip, "a rarer kind opens"); if (p.state() != Player::State::Playing) continue;
+        Run r{ p }; r.rate = p.info().rate; r.go(3); check(r.moments > 200 && r.worst < (name[0] == 'o' ? 1.1 : .1) && !r.jumps, "with the right pictures", r.worst); check(std::fabs(r.beep - 2) < .08, "and its sound", r.beep);
     }
     // surround: each speaker of the film is heard where it stands, in the console's order (front left, right, middle, low, side left, right, back left, right)
     for (const char *name : { "wide.mkv", "six.mkv" }) for (const int way : { 0, 1, 2 }) {          // 0 eight speakers, 1 two, 2 headphones

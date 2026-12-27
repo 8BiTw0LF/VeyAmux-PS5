@@ -11,7 +11,7 @@ g++ -std=c++20 -O1 -Wall -Wextra -Werror -iquote "$root/app" "$root/tests/recent
 # films: Jellyfin and Plex against a made-up server, and the player against films made here
 "$root/installer/net.sh" pc > /dev/null; "$root/media/build.sh" pc > /dev/null; n=$root/.deps/net/pc; m=$root/.deps/media/pc; export NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
 python3 "$root/tests/films.py" "$work/films" 2> /dev/null; python3 "$root/tests/media_server.py" "$work/films" 18600 "$work/media.log" & server=$!; trap 'kill ${tube:-} ${pid:-} ${server:-} 2>/dev/null || true; rm -r "$work"' EXIT
-curls=("$n"/lib/libcurl.a "$n"/lib/libmbedtls.a "$n"/lib/libmbedx509.a "$n"/lib/libmbedcrypto.a); film=("$m"/lib/libavformat.a "$m"/lib/libavcodec.a "$m"/lib/libswresample.a "$m"/lib/libavutil.a "$m"/lib/libdav1d.a)
+curls=("$n"/lib/libcurl.a "$n"/lib/libmbedtls.a "$n"/lib/libmbedx509.a "$n"/lib/libmbedcrypto.a); film=("$m"/lib/libavformat.a "$m"/lib/libavcodec.a "$m"/lib/libswresample.a "$m"/lib/libswscale.a "$m"/lib/libavutil.a "$m"/lib/libdav1d.a)
 build=(g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -Wno-missing-field-initializers -Wno-deprecated-declarations -fsanitize=address,undefined -DPS5_HOST_REFERENCE -isystem "$n/include" -isystem "$m/include")
 # (as a title on the console sees its sockets: this is where every request failed once)
 gcc -shared -fPIC -w "$root/tests/title_net.c" -o "$work/title.so" -ldl; g++ -std=c++20 -O1 -DPS5_HOST_REFERENCE -isystem "$n/include" "$root/tests/net_test.cpp" "$root/app/media/net.cpp" "${curls[@]}" -lpthread -o "$work/net"; sleep .5; LD_PRELOAD="$work/title.so" "$work/net" http://127.0.0.1:18600

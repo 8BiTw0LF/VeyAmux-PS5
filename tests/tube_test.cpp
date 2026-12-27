@@ -15,6 +15,9 @@ namespace vey { void logLine(const char *f, ...) { va_list a; va_start(a, f); st
 static int bad;
 static void check(bool ok, const char *w, double x = 0) { std::printf("%s %s (%.3f)\n", ok ? "ok  " : "FAIL", w, x); std::fflush(stdout); bad += !ok; }
 static void rest(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+struct Room : ChipRoom {                               // as the graphics memory: the same pieces for every film
+    std::vector<std::vector<uint8_t>> b; bool make(size_t bytes, int count, uint8_t **at) override { if (b.size() < size_t(count) || b[0].size() < bytes + 0x4000) b.assign(size_t(count), std::vector<uint8_t>(bytes + 0x4000)); for (int i = 0; i < count; ++i) at[i] = reinterpret_cast<uint8_t *>((reinterpret_cast<uintptr_t>(b[size_t(i)].data()) + 0x3fff) & ~uintptr_t(0x3fff)); return true; }
+};
 struct See { YouTube &t; YouTube::View v; int seen = 0; const YouTube::View &operator()() { for (int i = 0; i < 400; ++i) { t.view(v, seen); if (!v.busy) break; rest(20); } return v; } };
 static std::string text(const std::string &file) { std::ifstream f(file); return { std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>() }; }
 struct Run { Player &p; double worst = 0; int pictures = 0, heard = 0; int64_t last = 0; bool backwards = false;
@@ -61,7 +64,9 @@ int main(int, char **v) {
         p.seek(17); r.go(1.5); check(p.position() > 17.3 && p.position() < 18.7, "to another place in it", p.position()); p.seek(3); r.go(1.5); check(p.position() > 3.3 && p.position() < 4.7, "and back", p.position()); p.seek(22); r.go(3.5); check(p.state() == Player::State::Ended, "to its end", p.position()); }
     { Player p; check(playing(t, p, video("pieces00001", 50), -1) && std::fabs(p.position() - 12) < 1.5, "in pieces from the middle", p.position()); Run r{ p }; r.go(1); check(p.position() > 12.3 && r.heard > 30, "goes on there", p.position()); }
     { Player p; std::string more; const bool ok = playing(t, p, video("proof000001"), 0); check(!ok, "a server that wants proof of its own app: an error"); check(t.state() == YouTube::State::Failed && t.why(more) == &tr::tubeRefused, "with a reason"); }
-    { Player p; check(playing(t, p, video("live0000001"), 0), "a broadcast plays"); Run r{ p }; r.go(9); check(r.pictures > 200 && p.duration() == 0 && r.heard > 400 && !r.backwards, "and goes on", r.pictures); p.close(); }
+    Room room;
+    { Player p; p.room = &room; check(playing(t, p, video("live0000001"), 0), "a broadcast plays"); Run r{ p }; r.go(9); check(r.pictures > 200 && p.duration() == 0 && r.heard > 400 && !r.backwards, "and goes on", r.pictures); p.close(); }
+    for (const char *id : { "live0000002", "live0000003" }) { Player p; p.room = &room; check(playing(t, p, video(id), 0), "a broadcast whose sound lies apart plays"); Run r{ p }; r.go(6); check(r.pictures > 130 && r.heard > 280 && !r.backwards, "and goes on, with its sound", r.pictures); p.close(); }
     for (int i = 0; i < 10; ++i) { Player p; t.play(video(i & 1 ? "pieces00001" : "whole000001"), i); rest(i * 23); if (t.state() == YouTube::State::Ready) p.open(t.reel()); rest(i * 11); if (i % 3 == 0) t.stop(); } check(true, "opened and left at any time");
     std::string more; const auto fails = [&](const char *id) { t.play(video(id), 0); for (int k = 0; k < 600 && t.state() == YouTube::State::Looking; ++k) rest(10); return t.state() == YouTube::State::Failed ? t.why(more) : nullptr; };
     check(fails("adults00001") == &tr::tubeSignInVideo && more == "Sign in to confirm your age", "one that asks for the viewer's age"); check(fails("gone0000001") == &tr::tubeCannot && more == "Video unavailable", "one that is gone"); check(fails("later000001") == &tr::tubeSoon, "one that has not begun");

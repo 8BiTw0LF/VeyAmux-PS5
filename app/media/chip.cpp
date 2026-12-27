@@ -98,6 +98,11 @@ bool ChipDecoder::again() { return false; } bool ChipDecoder::stuck() const { re
 
 namespace {
 size_t round16k(size_t n) { return (n + 0x3fff) & ~size_t(0x3fff); }
+// out of the processor's cache: the chip reads and writes the memory itself
+void past(const void *from, size_t bytes) {
+    const uintptr_t end = reinterpret_cast<uintptr_t>(from) + bytes; for (uintptr_t line = reinterpret_cast<uintptr_t>(from) & ~uintptr_t(63); line < end; line += 64) __builtin_ia32_clflush(reinterpret_cast<const void *>(line));
+    __builtin_ia32_mfence();
+}
 struct Direct {
     void *at = nullptr; int64_t start = -1; size_t size = 0;
     int make(size_t bytes) { size = round16k(bytes); int e = sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), size, 0x4000, 12, &start); if (e) { start = -1; return e; } return sceKernelMapDirectMemory(&at, size, 0x33, 0, start, 0x4000); }
@@ -139,9 +144,10 @@ bool ChipDecoder::open(const AVCodecParameters *p, ChipRoom &room, std::string &
     DecoderConfig &d = c.config; d = {}; d.size = sizeof(d); d.resource = 1; d.codec = h264 ? 1 : hevc_ ? 974921 : 2382845; d.profile = h264 ? 100 : hevc_ ? (deep_ ? 2 : 1) : deep_ ? 2 : 0;
     d.level = h264 ? (large ? 52 : 51) : hevc_ ? (large ? 153 : 123) : large ? 51 : 41; d.width = w; d.height = h; d.pictures = -1; d.depth = 4; d.queue = uint64_t(c.queue); d.affinity = 0x3f; d.priority = 700; d.progressive = 1;
     DecoderMemory &m = c.memory; int e = 0;
-    // four pictures at a time when there is memory for it, else one
+    // four pictures at a time when there is memory for it, else one. VP9 only one: at four, pictures come out that were made from the wrong ones (PStube
+    // measured it in 4K; here it was seen in ordinary videos)
     for (const uint32_t depth : { 4u, 1u }) {
-        if (live && depth > 1) continue;               // (each at a time is a picture later)
+        if ((live || vp9_) && depth > 1) continue;     // (live: each at a time is a picture later)
         d.depth = depth; m = {}; m.size = sizeof(m); step = "decoder memory"; if ((e = sceVideodec2QueryDecoderMemoryInfo(&d, &m))) continue;
         c.cpuSize = round16k(m.cpuBytes); step = "processor memory"; if ((e = sceKernelMapNamedFlexibleMemory(&m.cpu, c.cpuSize, 3, 0, "VeyAmuxFilm"))) { m.cpu = nullptr; continue; }
         c.cpu = m.cpu; break;
@@ -152,6 +158,7 @@ bool ChipDecoder::open(const AVCodecParameters *p, ChipRoom &room, std::string &
     if ((e = c.input.make(kInput * kInputs))) return fail(e);
     slots_ = std::make_shared<Slots>(); slots_->bytes = round16k(m.frameBytes); if (!m.frameBytes || !room.make(slots_->bytes, kSlots, slots_->at)) return fail(-1);
     if (m.frameAlign) for (const uint8_t *a : slots_->at) if (reinterpret_cast<uintptr_t>(a) % m.frameAlign) { step = "picture alignment"; return fail(-1); }
+    for (const uint8_t *a : slots_->at) past(a, slots_->bytes);      // (what the processor still holds of it would be written over a picture later)
     step = "decoder"; { DecoderMemory copy = m; if ((e = call([&] { return sceVideodec2CreateDecoder(&d, &copy, &c.decoder); })) || !c.decoder) return fail(e); }
     step = "reset"; if ((e = call([&] { return sceVideodec2Reset(c.decoder); }))) return fail(e);
     p_ = avcodec_parameters_alloc(); in_ = av_packet_alloc(); out_ = av_packet_alloc(); avcodec_parameters_copy(p_, p);
@@ -180,29 +187,30 @@ bool ChipDecoder::again() {
     for (AVFrame *f : ready_) av_frame_free(&f);
     ready_.clear(); times_.clear(); lead_ = start_ = true; needKey_ = ended_ = false; bad_ = waited_ = 0; if (!c_ || left_) return false;
     // a new decoder in the same memory: some 4K films do not start again after a reset alone; and a new filter, which gives the parameter sets again
-    Console &c = *c_; DecoderMemory m = c.memory; if (c.decoder) call([&] { return sceVideodec2DeleteDecoder(c.decoder); });
+    // (VP9 without the shortcut for whole pictures from here on, as PStube, when that fits in the same memory)
+    Console &c = *c_; DecoderMemory m = c.memory;
+    if (vp9_ && c.config.progressive) { DecoderConfig d = c.config; d.progressive = 0; DecoderMemory n{}; n.size = sizeof(n); if (!sceVideodec2QueryDecoderMemoryInfo(&d, &n) && n.cpuBytes <= c.cpuSize && n.gpuBytes <= m.gpuBytes && n.bothBytes <= m.bothBytes && n.frameBytes <= slots_->bytes) c.config = d; }
+    if (c.decoder) call([&] { return sceVideodec2DeleteDecoder(c.decoder); });
     c.decoder = nullptr; int e = call([&] { return sceVideodec2CreateDecoder(&c.config, &m, &c.decoder); }); if (!e && c.decoder) e = call([&] { return sceVideodec2Reset(c.decoder); });
     if (e || !c.decoder) { logLine("film: the video decoder did not start again: %08x", unsigned(e)); return false; }
     return filter();
 }
 
-// VP9 has pictures that are never shown and only others are made from. The chip works on four at a time, and such a one takes its turn like the rest: it
+// VP9 has pictures that are never shown and only others are made from. Such a one takes its turn like the rest: it
 // is said to be there, but its memory still holds what was shown long ago (known from PStube, GPL-3.0). So some marks are put there first, and when all
-// of them are there afterwards, there is no picture. (The marks go past the processor's cache: the chip reads and writes the memory itself.)
+// of them are there afterwards, there is no picture.
 namespace {
 constexpr int kMarks = 64; constexpr uint64_t kMark = 0x9a3cc5718e27d46bull;
 size_t markAt(int k, size_t size) { return (size / kMarks * size_t(k) + size_t(k) * 1216 % (size / kMarks)) & ~size_t(63); }
-void past(const void *line) { __builtin_ia32_clflush(line); }
 }
 void ChipDecoder::mark(int i) {
     const size_t size = size_t(c_->config.width) * size_t(c_->config.height) * 3 / 2; slots_->marked[i] = true;
-    for (int k = 0; k < kMarks; ++k) { uint64_t v[8]; for (uint64_t &x : v) x = kMark + uint64_t(k); uint8_t *at = slots_->at[i] + markAt(k, size); std::memcpy(at, v, sizeof(v)); past(at); }
-    __builtin_ia32_mfence();
+    for (int k = 0; k < kMarks; ++k) { uint64_t v[8]; for (uint64_t &x : v) x = kMark + uint64_t(k); uint8_t *at = slots_->at[i] + markAt(k, size); std::memcpy(at, v, sizeof(v)); past(at, sizeof(v)); }
 }
 bool ChipDecoder::written(int i) const {
     if (!slots_->marked[i]) return true;
-    const size_t size = size_t(c_->config.width) * size_t(c_->config.height) * 3 / 2; for (int k = 0; k < kMarks; ++k) past(slots_->at[i] + markAt(k, size));
-    __builtin_ia32_mfence(); for (int k = 0; k < kMarks; ++k) { uint64_t v[8]; std::memcpy(v, slots_->at[i] + markAt(k, size), sizeof(v)); for (const uint64_t x : v) if (x != kMark + uint64_t(k)) return true; }
+    const size_t size = size_t(c_->config.width) * size_t(c_->config.height) * 3 / 2; for (int k = 0; k < kMarks; ++k) past(slots_->at[i] + markAt(k, size), 64);
+    for (int k = 0; k < kMarks; ++k) { uint64_t v[8]; std::memcpy(v, slots_->at[i] + markAt(k, size), sizeof(v)); for (const uint64_t x : v) if (x != kMark + uint64_t(k)) return true; }
     return false;
 }
 
@@ -231,7 +239,7 @@ int ChipDecoder::one(const uint8_t *au, size_t size, int64_t pts, bool shown, bo
     if (start_ && !vp9_) { if (!stream::begins(hevc_, marked, au, size, sets_, first_)) return ++waited_ > 600 ? AVERROR_EXTERNAL : 0; au = first_.data(); size = first_.size(); }
     start_ = false;
     if (size > kInput) return AVERROR(ENOMEM);
-    uint8_t *in = static_cast<uint8_t *>(c_->input.at) + size_t(inputs_++ % kInputs) * kInput; std::memcpy(in, au, size);
+    uint8_t *in = static_cast<uint8_t *>(c_->input.at) + size_t(inputs_++ % kInputs) * kInput; std::memcpy(in, au, size); past(in, size);
     const int i = slot(); if (i < 0) return AVERROR(ENOMEM);
     if (vp9_) mark(i);
     if (live_ && failed_) { failed_ = false; if (const int e = call([&] { return sceVideodec2Reset(c_->decoder); }); e || left_) return AVERROR_EXTERNAL; }      // (this is the key picture it waited for)

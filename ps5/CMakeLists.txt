@@ -105,7 +105,7 @@ add_library(samples OBJECT
 	${platform_source})
 # FFmpeg, dav1d, curl and mbedTLS (media/build.sh, installer/net.sh)
 set(media_libraries)
-foreach(library media/${deps_for}/lib/libavformat.a media/${deps_for}/lib/libavcodec.a media/${deps_for}/lib/libswresample.a media/${deps_for}/lib/libavutil.a media/${deps_for}/lib/libdav1d.a
+foreach(library media/${deps_for}/lib/libavformat.a media/${deps_for}/lib/libavcodec.a media/${deps_for}/lib/libswresample.a media/${deps_for}/lib/libswscale.a media/${deps_for}/lib/libavutil.a media/${deps_for}/lib/libdav1d.a
 		net/${deps_for}/lib/libcurl.a net/${deps_for}/lib/libmbedtls.a net/${deps_for}/lib/libmbedx509.a net/${deps_for}/lib/libmbedcrypto.a)
 	list(APPEND media_libraries ${ROOT}/.deps/${library})
 endforeach()

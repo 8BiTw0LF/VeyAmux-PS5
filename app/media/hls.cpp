@@ -57,6 +57,20 @@ bool Hls::list(std::string &error) {
     if (parts_.empty() && whole_) { error = "an empty list"; return false; }
     return true;
 }
+// Sound that lies in a list of its own can be bare AAC: a tag (ID3) in front of each part says when it is played, in the broadcast's own time
+void Hls::unwrap() {
+    const auto four = [&](size_t at, int bits) { uint32_t v = 0; for (size_t i = 0; i < 4; ++i) v = v << bits | uint8_t(body_[at + i]); return size_t(v); };
+    while (body_.size() >= 10 && body_.compare(0, 3, "ID3") == 0) {
+        const bool newer = body_[3] >= 4; const size_t end = std::min(body_.size(), 10 + four(6, 7)); size_t at = 10;
+        while (at + 10 < end && body_[at]) {
+            const size_t size = four(at + 4, newer ? 7 : 8), from = at + 10; if (size > end - from) break;
+            static const char owner[] = "com.apple.streaming.transportStreamTimestamp";
+            if (stamp_ < 0 && body_.compare(at, 4, "PRIV") == 0 && size >= sizeof(owner) + 8 && std::memcmp(body_.data() + from, owner, sizeof(owner)) == 0) stamp_ = double((uint64_t(four(from + sizeof(owner), 8)) << 32 | four(from + sizeof(owner) + 4, 8)) & 0x1ffffffffull) / 90000;
+            at = from + size;
+        }
+        body_.erase(0, end);
+    }
+}
 bool Hls::fill() {
     body_.clear(); at_ = 0; const auto from = std::chrono::steady_clock::now();
     while (!stop_) {
@@ -64,7 +78,7 @@ bool Hls::fill() {
             if (p.number > next_ && next_) logLine("hls: %lld parts are gone", static_cast<long long>(p.number - next_));
             const net::Reply a = get(p.url); if (stop_) return false;
             next_ = p.number + 1; if (!a.ok()) { logLine("hls: a part is missing (%d)", a.status); if (a.status == 403 || a.status == 401) return false; break; }
-            body_ = a.body; return true;
+            body_ = a.body; unwrap(); if (body_.empty()) break; return true;
         }
         if (whole_ && (parts_.empty() || next_ > parts_.back().number)) return true;               // the end
         if (std::chrono::steady_clock::now() - from > std::chrono::seconds(45)) return false;
@@ -75,7 +89,7 @@ bool Hls::fill() {
 }
 bool Hls::begin(double at, std::string &error) {
     if (!list(error)) return false;
-    done_ = 0; at_ = 0; body_.clear(); next_ = 0;
+    done_ = 0; at_ = 0; body_.clear(); next_ = 0; stamp_ = -1;
     if (whole_) { next_ = parts_.back().number; for (const Part &p : parts_) if (at < p.from + p.length) { next_ = p.number; break; } }
     else if (!parts_.empty()) next_ = parts_[parts_.size() > 3 ? parts_.size() - 3 : 0].number;
     if (!headUrl_.empty()) { const net::Reply a = get(headUrl_); if (!a.ok()) { error = "its head is missing"; return false; } body_ = a.body; return true; }

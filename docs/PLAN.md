@@ -29,6 +29,11 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
    - **Jellyfin og Plex er bygget (27. december 2026), ikke prøvet på konsollen.** `app/media/`: `net` (curl og Mbed TLS), `library` (samme kald som Linux'
      `MediaLibrary.cpp`), `player` (FFmpeg 7.1.2 og dav1d; lyden er uret), `film` (farver, HDR til SDR, og `Between` mellem filmens billeder), `pages`.
      - Kun direkte afspilning: serveren omregner ikke (HLS mangler). Billed-undertekster (PGS), HDR ud til skærmen og søgning mangler.
+     - **FFmpeg har alt med** (27. december 2026): alle afkodere og filtyper, der ikke kræver andre biblioteker. Farver, som skærmkoden ikke tager (RGB, grå,
+       pakket YUV), oversættes med swscale (`Plain` i `player.cpp`).
+     - **VP9 får chippen ét billede ad gangen.** Med fire gav konsollen billeder bygget på de forkerte (PStube målte det i 4K). Det læste skal også ud af
+       processorens cache før hvert kald (`past`).
+     - **Live med lyden for sig:** lydlisten kan være ren AAC, hvor kun et ID3-mærke siger tiden (`Hls::unwrap`, `Player::shift_`).
      - **Hardware-afkodning** (`chip.cpp`, `sceVideodec2`): H.264, HEVC og VP9; chippen skriver direkte i Vulkans hukommelse. AV1 går på processoren.
        Siger chippen nej, fortsætter FFmpeg samme sted. Svarer den slet ikke, bruges den ikke igen, før VeyAmux genstartes. Loggen: `film: decoded by`.
      - **Surround:** otte kanaler til konsollen (format 2; for, midte, bas, side, bag) eller virtuel surround til hovedtelefoner (`head.cpp`, KEMAR-målinger).
@@ -38,6 +43,14 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
      - Nøglerne ligger i `/data/veyamux/media/servers.json` (kun læsbar for VeyAmux), aldrig i adresser eller log.
      - Usikkert på konsollen: om søgningen på netværket (UDP 7359) er tilladt, om skærmen dæmpes under en film, og farten.
      - Prøver: `tests/library_test.cpp` mod `tests/media_server.py`, `tests/player_test.cpp` med film fra `tests/films.py`.
+   - **Mediecenteret bygges efter [PM4K-TV](https://github.com/8BiTw0LF/PM4K-TV)** (brugerens ønske 27. december 2026). PM4K er Python inde i Kodi. Kodi
+     findes ikke til en PS5-titel (vindue, OpenGL og Python mangler), og afkodningen er den samme FFmpeg. Funktionerne laves derfor i VeyAmux selv
+     (GPL-2.0-or-later passer med vores GPL-3.0). Rækkefølge:
+     1. Undertekster: ASS med udseende (libass), billeder (PGS, VobSub, DVB), automatisk sprog som `pm4ktv_subtitles.py`, og løft over menuen.
+     2. Bibliotek: søgning, samlinger, medvirkende, lignende, afspilningslister, set/ikke set, flere versioner af samme film.
+     3. Afspilning: egne mapper og USB, kapitler, billedhastighed som filmen (24 Hz), HDR10 ud til skærmen, omregning på serveren som sidste udvej.
+     4. Dolby Vision: profil 7 og 8 vises som deres HDR10-lag; profil 5 kræver omregning af farverne (libplacebo/libdovi). Lyd som bitstrøm (Atmos, DTS:X)
+        er ikke undersøgt; vi sender 7.1 som PCM.
    - **Moonlight er bygget (27. december 2026), ikke prøvet på konsollen.** `app/live/`:
      - `live`: det fælles for alt, der spilles et andet sted: tager hele billeder og Opus-pakker imod, afkoder (chippen ét billede ad gangen for lav
        forsinkelse, ellers FFmpeg), og viser med billeder imellem. **Xbox Cloud og GeForce NOW skal bruge den samme.**

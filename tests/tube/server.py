@@ -11,6 +11,14 @@ if not (d/'done').exists():
     ff(*snd, '-c:a', 'libopus', '-b:a', '64k', str(d/'a.webm')); ff(*snd, '-c:a', 'aac', '-movflags', '+faststart', str(d/'a.m4a'))
     for k, i in (('v', 'v.webm'), ('a', 'a.webm')): ff('-i', str(d/i), '-c', 'copy', '-f', 'webm', '-cluster_time_limit', '2000', '-live', '1', str(d/f'{k}.live.webm'))
     ff(*src, *snd, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '60', '-c:a', 'aac', '-f', 'hls', '-hls_time', '2', '-hls_list_size', '0', '-hls_segment_filename', str(d/'s%03d.ts'), str(d/'all.m3u8')); ff('-f', 'lavfi', '-i', 'testsrc2=s=480x270', '-frames:v', '1', str(d/'p.jpg')); (d/'done').touch()
+if not (d/'apart').exists():                           # a broadcast that has been on for hours, with its sound in a list of its own: bare AAC, and a tag that says when
+    ff('-i', str(d/'all.m3u8'), '-map', '0:v', '-c', 'copy', '-output_ts_offset', '40000', '-f', 'hls', '-hls_time', '2', '-hls_list_size', '0', '-hls_segment_filename', str(d/'b%03d.ts'), str(d/'apart.m3u8')); ff(*snd, '-c:a', 'aac', '-f', 'adts', str(d/'a.aac'))
+    begin = float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=start_time', '-of', 'csv=p=0', str(d/'b000.ts')], check=True, capture_output=True, text=True).stdout); b = (d/'a.aac').read_bytes(); frames = []
+    while len(b) > 7: n = (b[3] & 3) << 11 | b[4] << 3 | b[5] >> 5; frames.append(b[:n]); b = b[n:]
+    for i in range(12):
+        first, last = round(i*93.75), round((i+1)*93.75); own = b'com.apple.streaming.transportStreamTimestamp\0'+struct.pack('>Q', round((begin+first*1024/48000)*90000)); frame = b'PRIV'+bytes([0, 0, 0, len(own), 0, 0])+own
+        body = b''.join(frames[first:last]); (d/f'c{i:03}.aac').write_bytes(b'ID3\x04\0\0'+bytes([0, 0, 0, len(frame)])+frame+body); (d/f'n{i:03}.aac').write_bytes(body)
+    (d/'apart').touch()
 def clusters(p):                                       # the head of a webm, and its clusters with the time each begins at
     b = p.read_bytes(); at = [m.start() for m in re.finditer(b'\x1f\x43\xb6\x75', b)]; out = []
     for i, a in enumerate(at):
@@ -85,6 +93,7 @@ def player(q, name, mine):
     if v == 'adults00001': return {'playabilityStatus': {'status': 'LOGIN_REQUIRED', 'reason': 'Sign in to confirm your age'}}
     if v == 'gone0000001': return {'playabilityStatus': {'status': 'ERROR', 'reason': 'Video unavailable'}}
     if v == 'later000001': return {'playabilityStatus': {'status': 'LIVE_STREAM_OFFLINE', 'reason': 'Premieres in 2 hours'}, 'videoDetails': video}
+    if v in ('live0000002', 'live0000003'): return {**ok, 'videoDetails': {**video, 'isLive': True}, 'streamingData': {'hlsManifestUrl': f'{here}/live/apart{v[-1]}.m3u8'}}
     if v == 'live0000001': return {**ok, 'videoDetails': {**video, 'isLive': True}, 'streamingData': {'hlsManifestUrl': f'{here}/live/master.m3u8'}}
     if v.startswith(('pieces', 'proof')) or (mine and v == 'member00001'): return {**ok, **words, 'streamingData': {'serverAbrStreamingUrl': f'{here}/videoplayback?v={v}&rn=7', 'adaptiveFormats': [f(248, 'video/webm; codecs="vp9"', width=640, height=360, fps=30), f(251, 'audio/webm; codecs="opus"')]}, 'playerConfig': {'mediaCommonConfig': {'mediaUstreamerRequestConfig': {'videoPlaybackUstreamerConfig': base64.urlsafe_b64encode(b'config').decode().rstrip('=')}}}}
     if name == 'TVHTML5': return {**ok, 'streamingData': {'adaptiveFormats': [f(248, 'video/webm; codecs="vp9"', width=640, height=360, fps=30, signatureCipher='s=1'), *[{**x, 'url': x['url']+'&n=abc'} for x in sound]]}}       # locked, and no other way: the next client
@@ -109,7 +118,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/s/_/ytlr/exm=base/ed=1/m=main.js': return self.send(200, "x;var c={ clientId : '861-abc.apps.googleusercontent.com', vb:\"theSecret\"};")
         if p == '/words': log.write(f"words {q.get('tlang', [''])[0]}\n"); return self.send(200, 'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nHej verden\n', 'text/vtt')
         if p == '/live/master.m3u8': return self.send(200, '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,CODECS="avc1.4d401f,mp4a.40.2",RESOLUTION=640x360,FRAME-RATE=30\nlist.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=9000000,CODECS="avc1.4d401f,mp4a.40.2",RESOLUTION=7680x4320,FRAME-RATE=30\nbig.m3u8\n')
-        if p == '/live/list.m3u8': n = 4+int((time.time()-start)/2) % 7; return self.send(200, f'#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:{max(0, n-4)}\n'+''.join(f'#EXTINF:2.0,\n/files/s{i:03}.ts\n' for i in range(max(0, n-4), n)))
+        if p.startswith('/live/apart'): return self.send(200, f'#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="s",DEFAULT=YES,URI="{"c" if p[11] == "2" else "n"}.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=900000,CODECS="avc1.4d401f,mp4a.40.2",RESOLUTION=640x360,FRAME-RATE=30,AUDIO="a"\nb.m3u8\n')
+        if p in ('/live/list.m3u8', '/live/b.m3u8', '/live/c.m3u8', '/live/n.m3u8'): k = 's' if p[6] == 'l' else p[6]; n = 4+int((time.time()-start)/2) % 7; return self.send(200, f'#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:{max(0, n-4)}\n'+''.join(f'#EXTINF:2.0,\n/files/{k}{i:03}.{"ts" if k in "sb" else "aac"}\n' for i in range(max(0, n-4), n)))
         if p.startswith('/files/'):
             f = d/p.split('/')[-1]; b = f.read_bytes(); r = re.match(r'bytes=(\d+)-(\d*)', self.headers.get('Range', '')); log.write(f"file {f.name} {self.headers.get('Range')} {self.headers['User-Agent'][:30]}\n")
             if not r: return self.send(200, b)

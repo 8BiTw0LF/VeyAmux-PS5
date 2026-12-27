@@ -1,6 +1,6 @@
 // The console's video decoder, made up for the PC: FFmpeg behind the same calls, as strict as the real one is known to be. It refuses wrong sizes,
 // a level too low for the picture, a start without a key picture and its parameter sets, Dolby Vision's extra parts, and a parameter set given twice.
-// VP9, four at a time: a picture comes three calls after it was asked for, and one that is never shown takes its turn too: said to be there, but its
+// VP9: a picture comes at once, or, four at a time, three calls after it was asked for; and one that is never shown takes its turn too: said to be there, but its
 // memory is as it was before.
 // VEYAMUX_CHIP_FAIL=n: the n'th picture and all after it are refused; VEYAMUX_CHIP_HANG=n: that one never comes back.
 #include <cstdio>
@@ -80,8 +80,8 @@ int sceVideodec2Decode(void *d, DecoderInput *in, DecoderFrame *to, DecoderOutpu
         if (skipped && f->given < 12 && !f->c->frame_num) return int(0x811d0303);
     } else if ((a[in->bytes - 1] & 0xe0) == 0xc0) return int(0x811d0305);     // several pictures in one
     f->started = true; AVPacket *p = av_packet_alloc(); av_new_packet(p, int(in->bytes)); std::memcpy(p->data, a, in->bytes); const int e = avcodec_send_packet(f->c, p); av_packet_free(&p); to->accepted = 1; if (e < 0) return int(0x811d0302);
+    if (f->config.codec == 2382845) { AVFrame *k = av_frame_alloc(); const bool shown = avcodec_receive_frame(f->c, k) >= 0; f->turns.push_back(shown); if (shown) f->made.push_back(k); else av_frame_free(&k); if (f->turns.size() > (f->config.depth == 1 ? 0u : 3u)) turn(*f, to, o); return 0; }
     if (f->config.depth == 1) { AVFrame *k = av_frame_alloc(); if (avcodec_receive_frame(f->c, k) >= 0) f->kept = k; else av_frame_free(&k); return 0; }
-    if (f->config.codec == 2382845) { AVFrame *k = av_frame_alloc(); const bool shown = avcodec_receive_frame(f->c, k) >= 0; f->turns.push_back(shown); if (shown) f->made.push_back(k); else av_frame_free(&k); if (f->turns.size() > 3) turn(*f, to, o); return 0; }
     out(*f, to, o); return 0;
 }
 int sceVideodec2Flush(void *d, DecoderFrame *to, DecoderOutput *o) { auto *f = static_cast<Fake *>(d); if (f->kept) { out(*f, to, o); return 0; } if (!f->turns.empty()) { turn(*f, to, o); return 0; } if (!f->ending) { avcodec_send_packet(f->c, nullptr); f->ending = true; } out(*f, to, o); return 0; }

@@ -134,7 +134,7 @@ T(nextDisc, "Next disc", "Næste disc", "Nächste Disc", "Disco siguiente", "Dis
 T(screen, "Picture", "Billede", "Bild", "Imagen", "Image", "Bild", "Bilde", "Изображение")
 T(sharp, "Sharp", "Skarpt", "Scharf", "Nítida", "Nette", "Skarp", "Skarpt", "Чёткое")
 T(oldTv, "Old TV", "Gammelt tv", "Alter Fernseher", "Tele antigua", "Vieille télé", "Gammal tv", "Gammel TV", "Старый телевизор")
-T(smooth, "Frame generation (120 Hz)", "Frame generation (120 Hz)", "Frame Generation (120 Hz)", "Generación de fotogramas (120 Hz)", "Génération d'images (120 Hz)", "Bildgenerering (120 Hz)", "Bildegenerering (120 Hz)", "Генерация кадров (120 Гц)")
+T(smooth, "Frame generation (2×)", "Frame generation (2×)", "Frame Generation (2×)", "Generación de fotogramas (2×)", "Génération d'images (2×)", "Bildgenerering (2×)", "Bildegenerering (2×)", "Генерация кадров (2×)")
 T(update, "Update VeyAmux", "Opdater VeyAmux", "VeyAmux aktualisieren", "Actualizar VeyAmux", "Mettre à jour VeyAmux", "Uppdatera VeyAmux", "Oppdater VeyAmux", "Обновить VeyAmux")
 T(testVersions, "Get test versions", "Hent testversioner", "Testversionen laden", "Recibir versiones de prueba", "Recevoir les versions de test", "Hämta testversioner", "Hent testversjoner", "Получать тестовые версии")
 T(updChecking, "Looking for a new version ...", "Leder efter en ny version ...", "Suche nach einer neuen Version ...", "Buscando una versión nueva ...", "Recherche d'une nouvelle version ...", "Letar efter en ny version ...", "Ser etter en ny versjon ...", "Поиск новой версии ...")

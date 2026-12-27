@@ -21,6 +21,9 @@ for name, rate, video in (('h264.mkv', '24000/1001', 'libx264 -preset veryfast -
     if name == 'vp9.webm':                             # twice, as YouTube does it: only then has it pictures that are never shown, which others are made from
         (d/name).rename(d/'once.webm'); two = ['ffmpeg', '-v', 'error', '-y', '-i', d/'once.webm', '-c:v'] + video.split() + ['-passlogfile', d/'pass', '-pass']
         subprocess.run(two + ['1', '-an', '-f', 'null', '-'], check=True); subprocess.run(two + ['2', '-c:a', 'copy', d/name], check=True); (d/'once.webm').unlink(); [x.unlink() for x in d.glob('pass*')]
+# older and rarer kinds, some with colours the graphics chip is not given as they are
+for name, how in (('rle.mov', '-c:v qtrle -pix_fmt rgb24 -c:a pcm_s16le'), ('prores.mov', '-c:v prores_ks -pix_fmt yuv422p10le -c:a pcm_s24le'), ('grey.mkv', '-c:v ffv1 -pix_fmt gray -c:a flac'), ('old.wmv', '-c:v wmv2 -b:v 2M -c:a wmav2 -b:a 128k'), ('divx.avi', '-c:v mpeg4 -b:v 2M -c:a mp2 -b:a 192k'), ('packed.mov', '-c:v rawvideo -pix_fmt yuyv422 -c:a pcm_s16le')):
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', d/'h264.mkv', '-map', '0:v', '-map', '0:a:0', '-t', '4'] + how.split() + [d/name], check=True)
 # surround: speaker number k (in FFmpeg's order) is the only one to be heard from second k to second k + .9
 for name, layout, count, codec in (('wide.mkv', '7.1', 8, 'flac'), ('six.mkv', '5.1', 6, 'ac3')):
     t = np.arange(480000) / 48000; s = np.stack([np.sin(t * 2 * np.pi * (50 if k == 3 else 600)) * .5 * ((t >= k + .05) & (t < k + .9)) for k in range(count)], 1); (d/'s.raw').write_bytes((s * 32767).astype('<i2').tobytes())

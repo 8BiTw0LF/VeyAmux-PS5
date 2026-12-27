@@ -18,6 +18,7 @@ public:
     virtual int64_t position() const { return 0; }
     virtual bool canSeek() const { return false; }
     virtual bool timed() const { return false; }               // goes to a time by begin(), and is then read as a new file
+    virtual double stamp() const { return -1; }                // when what it began with is played, if it says so beside the file
     virtual void stop() = 0;                                   // from any thread: whoever waits in read() comes back
     virtual void close() = 0;
 };

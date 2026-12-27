@@ -20,14 +20,15 @@ public:
     int read(uint8_t *to, int count) override;
     int64_t position() const override { return done_; }
     bool timed() const override { return whole_; }     // (a film can be gone through, a broadcast plays on)
+    double stamp() const override { return stamp_; }
     void stop() override { stop_ = true; }
     void close() override { body_.clear(); }
 
 private:
     struct Part { int64_t number; std::string url; double from, length; bool cut; };
-    bool list(std::string &error); bool fill(); net::Reply get(const std::string &url);
+    bool list(std::string &error); bool fill(); net::Reply get(const std::string &url); void unwrap();
     std::string url_; std::vector<std::string> headers_; net::Line line_; std::atomic<bool> stop_{ false };
-    std::vector<Part> parts_; bool whole_ = false; double target_ = 5; int64_t next_ = 0, done_ = 0; std::string body_, head_, headUrl_; size_t at_ = 0;
+    std::vector<Part> parts_; bool whole_ = false; double target_ = 5; int64_t next_ = 0, done_ = 0; std::string body_, head_, headUrl_; size_t at_ = 0; double stamp_ = -1;
 };
 
 }  // namespace vey
