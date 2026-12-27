@@ -13,7 +13,7 @@ const std::vector<Service> &remoteServices() {
         { "PlayStation Remote Play", icon::svc_ps, "PPSA48766", "chiaki4ps5|chiaki*", "github.com/Valevixi/chiaki4ps5" },
         { "Moonlight", icon::svc_moonlight, "PPSA99002", "prosperolight|moonlight|moonlight ps5", "github.com/BlackBearRevived/ProsperoLight" },
         { "GeForce NOW", icon::svc_gfn, "PPSA99082", "opennow*|geforce now", "github.com/OpenCloudGaming/OpenNOW-PS5" },
-        { "Xbox Cloud Gaming", icon::svc_xbox, "", "psbox cloud gaming*|psbox|xbox cloud gaming*", "github.com/RafaelNGP/psbox-cloud-gaming" },
+        { "Xbox Cloud Gaming", icon::svc_xbox, "PPSA99810", "psbox cloud gaming*|psbox|xbox cloud gaming*", "github.com/RafaelNGP/psbox-cloud-gaming" },
     };
     return all;
 }

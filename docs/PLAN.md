@@ -11,6 +11,10 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
 3a. **Remote Play og Streaming** (27. december 2026) på forsiden i stedet for frame generation og indstillinger (de er på Options-knappen). `app/services.cpp`
    finder konsollens egne apps og åbner dem: chiaki4ps5, ProsperoLight (Moonlight), OpenNOW PS5, PSBox; Netflix m.fl. Medie-apps kendes på `applicationCategoryType`.
    VeyAmux henter ingen af dem: brugeren får vist, hvor de kommer fra. Næste skridt: Remote Play og Moonlight i VeyAmux selv.
+   - **Brugerens krav (27. december 2026): PS5-udgaven skal være så tæt på Linux-udgaven som muligt,** og Xbox Cloud, GeForce NOW og streamingtjenesterne
+     skal køre fra VeyAmux. Han foreslog en egen browser. Undersøgt samme dag: de åbne PS5-browsere (ProsperoWeb, BrowserPS5) har ingen WebRTC (altså
+     ingen cloud gaming) og ingen DRM (altså ikke Netflix, Disney+, Prime Video, HBO Max). Konsollens egen browser melder PlayReady, men ingen har vist,
+     at en tjeneste giver den en licens. PSBox (Xbox) og OpenNOW PS5 (GeForce NOW) er i stedet egne klienter uden browser, begge GPL-3.0, og kan bygges ind.
 3b. **Frame generation vælges i spillisten**, før spillet starter (27. december 2026). Der er ingen menu i selve spillet: et vindue ovenpå kan
    ikke lave billeder, og menuen krævede kode i konsollens brugerflade. Den kode er fjernet. Valget huskes for hvert spil.
    - Uden valget rører VeyAmux ikke spillet. PS4-spil kan ikke vælge det endnu.
