@@ -215,7 +215,8 @@ int main(int argc, char **argv) {
         drawn += p.take(f); int16_t s[1600]; p.audio(s, 800); for (int16_t v : s) heard += v != 0;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(200)); p.take(f);
-    const auto wait = [&] { for (int i = 0; i < 1000 && (said = p.message()).empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(3)); return said; };
+    const auto one = [&] { const RetroPlayer::Note n = p.message(); return n.text ? std::string(n.text->in[0]) : std::string(); };
+    const auto wait = [&] { for (int i = 0; i < 1000 && (said = one()).empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(3)); return said; };
     p.saveState(); const std::string a = wait(); p.loadState(); const std::string b = wait();
     std::map<uint32_t, int> colours; for (size_t i = 0; i + 3 < f.rgba.size(); i += 4) { uint32_t c; std::memcpy(&c, &f.rgba[i], 4); ++colours[c]; } coloured = int(colours.size());
     if (FILE *o = std::fopen(argv[4], "wb")) { std::fprintf(o, "P6\n%d %d\n255\n", f.w, f.h); for (size_t i = 0; i + 3 < f.rgba.size(); i += 4) std::fwrite(&f.rgba[i], 1, 3, o); std::fclose(o); }
