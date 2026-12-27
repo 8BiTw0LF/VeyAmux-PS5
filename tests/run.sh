@@ -11,6 +11,7 @@ python3 "$root/tests/helper_test.py" "$work"
 gcc -Wall -Wextra -Werror -fsanitize=address,undefined -g -DIMPORTS_LOWEST=4096 -I"$root/tests/stubs" "$root/tests/imports_test.c" "$root/helper/imports.c" -o "$work/imports"; "$work/imports"
 gcc -D_GNU_SOURCE -Os -fno-builtin -fno-jump-tables -fno-stack-protector -fcf-protection=none -Wall -Wextra -I"$root/tests/stubs" -c "$root/helper/hook.c" -o "$work/hook.o"
 if readelf -SW "$work/hook.o" | grep -q "rela[.]\?vey_hook"; then echo "FAIL the code for the game refers to something outside itself"; exit 1; fi
+gcc -Wall -Wextra -Werror -fsanitize=address,undefined -g -DRAW_LOWEST=4096 -I"$root/tests/stubs" "$root/tests/raw_test.c" "$root/helper/raw.c" -o "$work/raw"; "$work/raw"
 gcc -Wall -Wextra -Werror -fsanitize=address,undefined -g "$root/tests/room_test.c" "$root/helper/room.c" -o "$work/room"; "$work/room" "$root/dist/PPSA99271/eboot.bin"
 gcc -D_GNU_SOURCE -O1 -Wall -Wextra -Werror -I"$root/tests/stubs" "$root/tests/hook_test.c" "$work/hook.o" -lpthread -o "$work/hook"; "$work/hook"
 gcc -D_GNU_SOURCE -Wall -Wextra "$root/tests/dns_test.c" "$root/installer/dns_ps5.c" "$root/installer/dns_packet.c" -lpthread -o "$work/dns"; "$work/dns"

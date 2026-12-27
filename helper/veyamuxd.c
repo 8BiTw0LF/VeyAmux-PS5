@@ -128,7 +128,7 @@ static void fg_link(void) {                         /* the program is there with
     if (fg.age < fg.next) return;
     const int e = hook_enter(fg.game, &fg.at, &fg.data, &detail);
     if (e == HOOK_BUSY) return;                     /* (another tool holds the game: after it) */
-    if (e == HOOK_WAIT) { if (!fg.waits++) record("fg: waiting for the game's pages: %s", hook_seen()); fg.next = fg.age + 30; return; }
+    if (e == HOOK_WAIT) { if (!fg.waits++) record("fg: waiting for the game's pages: %s", hook_seen()); fg.next = fg.age + (fg.waits < 20 ? 50 : 500); return; }
     if (e == HOOK_FUNCTIONS && ++fg.tries < 10) return;             /* (not yet) */
     record("fg: process %d, %u ms after it was seen: step %d, %x, %d waits; %s", (int)fg.game, fg.age, e, (unsigned)detail, fg.waits, hook_seen());
     if (e != HOOK_IN) { fg_end("the game runs without it", e); return; }

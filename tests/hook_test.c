@@ -13,6 +13,7 @@
 #include <unistd.h>
 #include <ps5/kernel.h>
 #include "../helper/hook.h"
+#include "../helper/raw.h"
 
 enum { PAGE = 0x4000 };
 static struct shared { volatile uint32_t turn, done, flips, registers, wrong, refuse; volatile uint64_t args[6], work; } *c;
@@ -31,9 +32,12 @@ intptr_t kernel_dynlib_dlsym(pid_t p, uint32_t h, const char *n) {
     return 0;
 }
 static int memory(pid_t p) { char path[64]; snprintf(path, sizeof(path), "/proc/%d/mem", (int)p); return open(path, O_RDWR); }
-int kernel_proc_copyout(pid_t p, intptr_t a, void *to, size_t n) { if (dumb) return 0; if (away && a < away + 0x1000 && a + (intptr_t)n > away) return -1; const int f = memory(p); const ssize_t k = f < 0 ? -1 : pread(f, to, n, a); if (f >= 0) close(f); return k == (ssize_t)n ? 0 : -1; }
-static int writes;
-int kernel_proc_copyin(pid_t p, const void *from, intptr_t a, size_t n) { if (++writes == dead_at) return -1; const int f = memory(p); const ssize_t k = f < 0 ? -1 : pwrite(f, from, n, a); if (f >= 0) close(f); return k == (ssize_t)n ? 0 : -1; }
+int kernel_proc_copyout(pid_t p, intptr_t a, void *to, size_t n) { if (dumb) return 0; if (away && a < away + 0x1000 && a + (intptr_t)n > away) return 0; const int f = memory(p); const ssize_t k = f < 0 ? -1 : pread(f, to, n, a); if (f >= 0) close(f); return k == (ssize_t)n ? 0 : -1; }
+static int writes, absent, raws, loose;
+static char state(pid_t p) { char path[64], t[256] = { 0 }; snprintf(path, sizeof(path), "/proc/%d/stat", (int)p); FILE *f = fopen(path, "r"); if (!f) return 0; if (!fread(t, 1, 255, f)) t[0] = 0; fclose(f); const char *e = strrchr(t, ')'); return e ? e[2] : 0; }
+int raw_get(pid_t p, uint64_t a, void *to, size_t n) { ++raws; if (state(p) != 'T') loose = 1; if (absent) return -1; const int f = memory(p); const ssize_t k = pread(f, to, n, (off_t)a); close(f); return k == (ssize_t)n ? 0 : -1; }
+int raw_put(pid_t p, uint64_t a, const void *from, size_t n) { ++raws; if (state(p) != 'T') loose = 1; if (absent || dead_at) return -1; const int f = memory(p); const ssize_t k = pwrite(f, from, n, (off_t)a); close(f); return k == (ssize_t)n ? 0 : -1; }
+int kernel_proc_copyin(pid_t p, const void *from, intptr_t a, size_t n) { if (++writes == dead_at) return -1; if (away && a < away + 0x1000 && a + (intptr_t)n > away) return 0; const int f = memory(p); const ssize_t k = f < 0 ? -1 : pwrite(f, from, n, a); if (f >= 0) close(f); return k == (ssize_t)n ? 0 : -1; }
 int kernel_get_vmem_protection(pid_t p, intptr_t a, size_t n) {
     char path[64], line[512]; int found = -1; snprintf(path, sizeof(path), "/proc/%d/maps", (int)p); FILE *f = fopen(path, "r"); if (!f) return -1;
     while (fgets(line, sizeof(line), f)) { unsigned long lo, hi; char m[8]; if (sscanf(line, "%lx-%lx %7s", &lo, &hi, m) == 3 && (unsigned long)a >= lo && (unsigned long)a + n <= hi) found = (m[0] == 'r') | (m[1] == 'w') << 1 | (m[2] == 'x') << 2; }
@@ -56,7 +60,7 @@ static void game(void) {                            /* does one thing each time 
 static int bad; static void check(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); bad += !ok; }
 static uint32_t turn; static int step(void) { c->turn = ++turn; for (int i = 0; i < 20000 && c->done != turn; ++i) usleep(100); return c->done == turn && !c->wrong; }
 static unsigned char before[3][PAGE], after[3][PAGE];
-static void picture(pid_t p, unsigned char to[3][PAGE]) { dumb = 0; kernel_proc_copyout(p, (intptr_t)code, to[0], PAGE); kernel_proc_copyout(p, (intptr_t)data, to[1], PAGE); kernel_proc_copyout(p, (intptr_t)slots, to[2], PAGE); }
+static void picture(pid_t p, unsigned char to[3][PAGE]) { dumb = absent = 0; kernel_proc_copyout(p, (intptr_t)code, to[0], PAGE); kernel_proc_copyout(p, (intptr_t)data, to[1], PAGE); kernel_proc_copyout(p, (intptr_t)slots, to[2], PAGE); }
 
 int main(void) {
     setvbuf(stdout, NULL, _IOLBF, 0); const int f = MAP_PRIVATE | MAP_ANONYMOUS, rw = PROT_READ | PROT_WRITE;
@@ -74,9 +78,9 @@ int main(void) {
     use.code_room = 16; KEEPS(HOOK_CODE, "too little room for the code"); use = at; use.data_room = 16; KEEPS(HOOK_DATA, "too little room for the data"); use = at;
     lost = 2; KEEPS(HOOK_FUNCTIONS, "not the console's flip"); lost = 3; KEEPS(HOOK_FUNCTIONS, "not the console's registration"); lost = 0;
     use.code = (uint64_t)code + 0x100; use.code_room = 0xf00; KEEPS(HOOK_CODE, "code in the way"); use = at; use.code = at.data; KEEPS(HOOK_CODE, "a place that cannot run"); use = at; use.data = (uint64_t)data; use.data_room = 0x880; KEEPS(HOOK_DATA, "data in the way"); use = at; use.data = at.code; KEEPS(HOOK_DATA, "a place that cannot be written"); use = at;
-    dumb = 1; KEEPS(HOOK_WAIT, "reads that bring nothing"); check(same, same ? "whatever stops it before the first write, the game is as it was, and runs on" : failed);
+    dumb = absent = 1; KEEPS(HOOK_READ, "reads that bring nothing"); check(same, same ? "whatever stops it before the first write, the game is as it was, and runs on" : failed);
     away = (intptr_t)code + 0x1000; /* the page all of its room is on */
-    use.code = (uint64_t)code + 0x1100; use.code_room = 0xf00; { const int e = hook_enter(p, &use, &where, &detail); away = 0; picture(p, after); same = e == HOOK_WAIT && !memcmp(before, after, sizeof(before)) && strstr(hook_seen(), "code: 3840 bytes unread") != NULL; }
+    use.code = (uint64_t)code + 0x1100; use.code_room = 0xf00; { absent = 1; const int e = hook_enter(p, &use, &where, &detail); absent = 0; away = 0; picture(p, after); same = e == HOOK_WAIT && !memcmp(before, after, sizeof(before)) && strstr(hook_seen(), "code: 3840 bytes unread") != NULL; }
     use = at; check(same, "a page that is not there yet: it waits, and the game is not touched"); if (!same) puts(hook_seen());
     same = 1; int total = 0;                          /* every single write fails once */
     for (dead_at = 1; dead_at < 20; ++dead_at) { writes = 0; const int e = hook_enter(p, &at, &where, &detail); if (e == HOOK_IN) break; ++total; picture(p, after); same &= !memcmp(before[2], after[2], PAGE); const unsigned char none[0x1000] = { 0 }; const int f1 = memory(p); same &= pwrite(f1, none, 0x1000, (off_t)at.code) == 0x1000 && pwrite(f1, none, 0x1000, (off_t)at.data) == 0x1000; close(f1); }
@@ -103,6 +107,10 @@ int main(void) {
         kill(q, SIGKILL); waitpid(q, &st, 0);
     }
     check(fine, "GTA VI beside Leonida, whichever comes first: no piece of either is touched"); printf("     code +%llx/+%llx, notes +%llx/+%llx\n", (unsigned long long)went[0][0], (unsigned long long)went[1][0], (unsigned long long)went[0][1], (unsigned long long)went[1][1]);
+    /* GTA VI's code on the console: it can be run, the console's own way brings nothing and says yes, only the page tables lead there */
+    memset(c, 0, sizeof(*c)); turn = 0; raws = 0; mprotect(code, PAGE, rw); memset(code, 0, PAGE); mprotect(code, PAGE, PROT_READ | PROT_EXEC); memset(data, 0, PAGE); { const pid_t g = fork(); if (g == 0) game(); usleep(50000);
+        const struct hook_place dark = { at.flip, at.set, (uint64_t)code + 0x1040, 0xf80, at.data, at.data_room }; away = (intptr_t)code + 0x1000; const int k = hook_enter(g, &dark, &where, &detail); away = 0;
+        check(k == HOOK_IN && raws >= 3 && !loose && step() && step() && c->flips == 1 && c->registers == 1 && hook_look(g, where, &h) && h.flips == 1, "code that cannot be read (GTA VI): it goes in by the page tables, only while the game is held"); kill(g, SIGKILL); waitpid(g, &st, 0); }
     memset(c, 0, sizeof(*c)); turn = 0; count = 9; memset(records, 0x11, sizeof(records)); mprotect(code, PAGE, rw); memset(code, 0, PAGE); mprotect(code, PAGE, PROT_READ | PROT_EXEC); memset(data, 0, PAGE); const pid_t q = fork(); if (q == 0) game(); usleep(50000);
     check(hook_enter(q, &at, &where, &detail) == HOOK_IN && step() && hook_look(q, where, &h) && h.count == 9 && h.data[5] && h.magic == HOOK_MAGIC && step(), "more buffers than there is room to note"); kill(q, SIGKILL);
     return bad != 0;

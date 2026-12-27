@@ -14,6 +14,7 @@
 #endif
 #include <ps5/kernel.h>
 #include "hook.h"
+#include "raw.h"
 
 #define THERE __attribute__((section("vey_hook"), noinline, used))
 extern const unsigned char __start_vey_hook[], __stop_vey_hook[];
@@ -75,17 +76,22 @@ static int stop(pid_t game) {
     for (int i = 0; i < 250; ++i) { usleep(2000); if (stands(game)) { usleep(10000); return hook_alive(game) ? 0 : -1; } }   /* (then a moment for its other threads) */
     kill(game, SIGCONT); return -1;
 }
+static pid_t held;                                  /* the game we hold still right now: only then may its pages be reached past the console's own way */
 static int get(pid_t game, uint64_t at, void *to, size_t size) {    /* a read that brought nothing also says yes: the last byte tells */
     unsigned char *const b = to; const size_t last = size - 1;
-    b[last] = 0xa5; if (kernel_proc_copyout(game, (intptr_t)at, to, size) != 0) return -1;
-    if (b[last] != 0xa5) return 0;
-    b[last] = 0x5a; return kernel_proc_copyout(game, (intptr_t)at, to, size) == 0 && b[last] != 0x5a ? 0 : -1;
+    b[last] = 0xa5; if (kernel_proc_copyout(game, (intptr_t)at, to, size) == 0) {
+        if (b[last] != 0xa5) return 0;
+        b[last] = 0x5a; if (kernel_proc_copyout(game, (intptr_t)at, to, size) == 0 && b[last] != 0x5a) return 0;
+    }
+    return held == game && stands(game) && hook_alive(game) ? raw_get(game, at, to, size) : -1;
 }
 static int put(pid_t game, uint64_t at, const void *from, size_t size) {   /* within a page at a time, and read back */
     const unsigned char *b = from; unsigned char back[0x1000];
     while (size) {
         size_t n = 0x1000 - (size_t)(at & 0xfff); if (n > size) n = size;
-        if (kernel_proc_copyin(game, b, (intptr_t)at, n) != 0 || get(game, at, back, n) != 0 || memcmp(back, b, n) != 0) return -1;
+        int same = kernel_proc_copyin(game, b, (intptr_t)at, n) == 0 && get(game, at, back, n) == 0 && memcmp(back, b, n) == 0;
+        if (!same && held == game && stands(game) && hook_alive(game)) same = raw_put(game, at, b, n) == 0 && get(game, at, back, n) == 0 && memcmp(back, b, n) == 0;
+        if (!same) return -1;
         at += n; b += n; size -= n;
     }
     return 0;
@@ -133,17 +139,17 @@ int hook_enter(pid_t game, const struct hook_place *at, uint64_t *data, int *det
 #define CODE_AT() stretch(game, at->code, at->code_room, size, at->code_room * 2 / 3, &looks[0])
 #define NOTES_AT() stretch(game, at->data, at->data_room, sizeof(s), at->data_room * 2 / 5, &looks[1])
     if (!hook_alive(game)) return HOOK_STOP;
-    { const uint64_t c = CODE_AT(), n = NOTES_AT(); if ((!c && looks[0].unread) || (!n && looks[1].unread)) return HOOK_WAIT; }     /* (only a look: nothing is stopped for it) */
     step = stop(game); if (step) return step > 0 ? HOOK_BUSY : HOOK_STOP;
+    held = game;
     do {
         step = HOOK_READ; if (get(game, at->flip, &s.fn_flip, 8) != 0 || get(game, at->set, &s.fn_register, 8) != 0) break;
         /* only the console's own functions: anything else is not linked yet, or another tool's hook */
         step = HOOK_FUNCTIONS; *detail = (function(game, agc, "sceAgcDcbSetFlip") != s.fn_flip || !s.fn_flip ? 1 : 0) | (function(game, video, "sceVideoOutRegisterBuffers2") != s.fn_register || !s.fn_register ? 2 : 0); if (*detail) break;
         s.fn_size = function(game, kernel, "sceKernelGetDirectMemorySize"); s.fn_free = function(game, kernel, "sceKernelAvailableDirectMemorySize");     /* (only to know; it goes without) */
         step = HOOK_CODE; *detail = kernel_get_vmem_protection(game, (intptr_t)at->code, 16); if (*detail < 0 || !(*detail & PROT_EXEC)) break;
-        const uint64_t there = CODE_AT(); if (!there) break;
+        const uint64_t there = CODE_AT(); if (!there) { if (looks[0].unread) step = HOOK_WAIT; break; }
         step = HOOK_DATA; *detail = kernel_get_vmem_protection(game, (intptr_t)at->data, 16); if (*detail < 0 || !(*detail & PROT_WRITE)) break;
-        const uint64_t notes = NOTES_AT(); if (!notes) break;
+        const uint64_t notes = NOTES_AT(); if (!notes) { if (looks[1].unread) step = HOOK_WAIT; break; }
         memcpy(code, __start_vey_hook, size);
         for (size_t i = 0; i + 8 <= size; ++i) { uint64_t v; memcpy(&v, code + i, 8); if (v == PLACEHOLDER) { memcpy(code + i, &notes, 8); ++marks; } }
         const uint64_t moved = there - (uint64_t)(uintptr_t)__start_vey_hook, flip = moved + (uint64_t)(uintptr_t)hook_flip, set = moved + (uint64_t)(uintptr_t)hook_register;
@@ -153,7 +159,7 @@ int hook_enter(pid_t game, const struct hook_place *at, uint64_t *data, int *det
         step = HOOK_FLIP; if (put(game, at->flip, &flip, 8) != 0) { *detail = put(game, at->flip, &s.fn_flip, 8) | put(game, at->set, &s.fn_register, 8); break; }
         step = HOOK_IN; *data = notes; *detail = (int)(there - at->code) << 16 | (int)(notes - at->data);
     } while (0);
-    kill(game, SIGCONT);
+    held = 0; kill(game, SIGCONT);
     return step;
 }
 int hook_look(pid_t game, uint64_t data, struct hook *out) { return hook_alive(game) && get(game, data, out, sizeof(*out)) == 0 && out->magic == HOOK_MAGIC; }

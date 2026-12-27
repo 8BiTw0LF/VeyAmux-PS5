@@ -28,7 +28,7 @@ struct hook {                                       /* in the game's memory; wri
 struct hook_place { uint64_t flip, set, code, code_room, data, data_room; };    /* the rooms; hook_enter looks for a free stretch in each */
 enum { HOOK_IN, HOOK_BIG, HOOK_STOP, HOOK_READ, HOOK_FUNCTIONS, HOOK_CODE, HOOK_DATA, HOOK_WRITE, HOOK_SET, HOOK_FLIP, HOOK_BUSY, HOOK_WAIT };
 /* HOOK_FUNCTIONS: not linked yet, or another tool's; HOOK_BUSY: another tool holds the game right now; HOOK_WAIT: the room
- * cannot be read yet (a page of a big program is not there before it is used): try again, the game was not even stopped. HOOK_IN: *data is where struct hook is */
+ * cannot be read yet (a page of a big program is not there before it is used): try again. HOOK_IN: *data is where struct hook is */
 int hook_enter(pid_t game, const struct hook_place *at, uint64_t *data, int *detail);   /* else where it stopped, with the game as it was */
 int hook_look(pid_t game, uint64_t data, struct hook *out);     /* 1: it is ours and was read */
 int hook_alive(pid_t game);                         /* 0: gone, or on its way out: then nothing of it is touched */
