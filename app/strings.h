@@ -129,6 +129,53 @@ T(core3d, "This core needs OpenGL, which the PS5 does not have. Use one that dra
   "Este núcleo necesita OpenGL, que la PS5 no tiene. Usa uno que dibuje con Vulkan.", "Ce cœur a besoin d'OpenGL, que la PS5 n'a pas. Utilisez-en un qui dessine avec Vulkan.", "Den här kärnan kräver OpenGL, som PS5 inte har. Använd en som ritar med Vulkan.",
   "Denne kjernen krever OpenGL, som PS5 ikke har. Bruk en som tegner med Vulkan.", "Этому ядру нужен OpenGL, которого на PS5 нет. Возьмите ядро, рисующее через Vulkan.")
 T(gameEnded, "The game ended by itself", "Spillet sluttede af sig selv", "Das Spiel wurde von selbst beendet", "El juego terminó solo", "Le jeu s'est arrêté tout seul", "Spelet avslutades av sig självt", "Spillet avsluttet av seg selv", "Игра завершилась сама")
+// Jellyfin and Plex
+T(mediaAll, "All", "Alle", "Alle", "Todo", "Tout", "Alla", "Alle", "Все")
+T(mediaRecent, "Recently added", "Nyligt tilføjet", "Kürzlich hinzugefügt", "Añadido recientemente", "Ajouts récents", "Nyligen tillagt", "Nylig lagt til", "Недавно добавленные")
+T(mediaUnwatched, "Not watched yet", "Ikke set endnu", "Noch nicht gesehen", "Sin ver", "Pas encore vus", "Inte sedda än", "Ikke sett ennå", "Ещё не просмотренные")
+T(mediaGenres, "Genres", "Genrer", "Genres", "Géneros", "Genres", "Genrer", "Sjangre", "Жанры")
+T(mediaResume, "Continue watching", "Se videre", "Weiterschauen", "Seguir viendo", "Continuer à regarder", "Fortsätt titta", "Fortsett å se", "Продолжить просмотр")
+T(mediaAdd, "Add another server", "Tilføj en server til", "Weiteren Server hinzufügen", "Añadir otro servidor", "Ajouter un autre serveur", "Lägg till en server till", "Legg til en server til", "Добавить ещё сервер")
+T(mediaSignOut, "Sign out", "Log ud", "Abmelden", "Cerrar sesión", "Se déconnecter", "Logga ut", "Logg ut", "Выйти")
+T(mediaAgain, "The server no longer knows VeyAmux. Sign out, and sign in again.", "Serveren kender ikke VeyAmux længere. Log ud, og log ind igen.", "Der Server kennt VeyAmux nicht mehr. Melde dich ab und wieder an.", "El servidor ya no reconoce VeyAmux. Cierra sesión y vuelve a entrar.",
+  "Le serveur ne reconnaît plus VeyAmux. Déconnecte-toi, puis reconnecte-toi.", "Servern känner inte igen VeyAmux längre. Logga ut och in igen.", "Serveren kjenner ikke VeyAmux lenger. Logg ut og inn igjen.", "Сервер больше не узнаёт VeyAmux. Выйдите и войдите снова.")
+T(mediaUnreachable, "The server does not answer", "Serveren svarer ikke", "Der Server antwortet nicht", "El servidor no responde", "Le serveur ne répond pas", "Servern svarar inte", "Serveren svarer ikke", "Сервер не отвечает")
+T(mediaQuickOff, "Quick Connect is turned off on this server. Turn it on in Jellyfin's dashboard.", "Quick Connect er slået fra på serveren. Slå det til i Jellyfins kontrolpanel.", "Quick Connect ist auf diesem Server aus. Schalte es im Jellyfin-Dashboard ein.",
+  "Quick Connect está desactivado en este servidor. Actívalo en el panel de Jellyfin.", "Quick Connect est désactivé sur ce serveur. Active-le dans le tableau de bord de Jellyfin.", "Quick Connect är avstängt på servern. Slå på det i Jellyfins kontrollpanel.",
+  "Quick Connect er slått av på serveren. Slå det på i Jellyfins kontrollpanel.", "Quick Connect на этом сервере выключен. Включите его в панели Jellyfin.")
+T(mediaFailed, "Signing in did not work", "Det lykkedes ikke at logge ind", "Die Anmeldung hat nicht geklappt", "No se pudo iniciar sesión", "La connexion a échoué", "Det gick inte att logga in", "Innloggingen lyktes ikke", "Войти не удалось")
+T(mediaPlexAway, "plex.tv does not answer", "plex.tv svarer ikke", "plex.tv antwortet nicht", "plex.tv no responde", "plex.tv ne répond pas", "plex.tv svarar inte", "plex.tv svarer ikke", "plex.tv не отвечает")
+T(mediaNoServers, "There is no Plex server on this account", "Der er ingen Plex-server på kontoen", "Zu diesem Konto gehört kein Plex-Server", "Esta cuenta no tiene ningún servidor Plex", "Ce compte n'a aucun serveur Plex", "Kontot har ingen Plex-server", "Kontoen har ingen Plex-server", "У этой учётной записи нет серверов Plex")
+T(mediaCannot, "This cannot be played", "Dette kan ikke afspilles", "Das kann nicht abgespielt werden", "No se puede reproducir", "Lecture impossible", "Det här kan inte spelas", "Dette kan ikke spilles av", "Это нельзя воспроизвести")
+T(mediaFind, "Choose your Jellyfin server", "Vælg din Jellyfin-server", "Wähle deinen Jellyfin-Server", "Elige tu servidor Jellyfin", "Choisis ton serveur Jellyfin", "Välj din Jellyfin-server", "Velg Jellyfin-serveren din", "Выберите сервер Jellyfin")
+T(mediaSearching, "Looking for servers on your network …", "Leder efter servere på dit netværk …", "Server im Netzwerk werden gesucht …", "Buscando servidores en tu red…", "Recherche de serveurs sur ton réseau…", "Letar efter servrar i ditt nätverk …", "Leter etter servere på nettverket ditt …", "Поиск серверов в вашей сети…")
+T(mediaNone, "No server was found by itself", "Ingen server blev fundet automatisk", "Kein Server wurde automatisch gefunden", "No se encontró ningún servidor automáticamente", "Aucun serveur trouvé automatiquement", "Ingen server hittades automatiskt", "Ingen server ble funnet automatisk", "Автоматически сервер не найден")
+T(mediaType, "Type an address", "Skriv en adresse", "Adresse eingeben", "Escribir una dirección", "Saisir une adresse", "Skriv en adress", "Skriv en adresse", "Ввести адрес")
+T(mediaTypeHow, "The server's address, such as 192.168.1.20", "Serverens adresse, fx 192.168.1.20", "Die Adresse des Servers, z. B. 192.168.1.20", "La dirección del servidor, p. ej. 192.168.1.20", "L'adresse du serveur, par ex. 192.168.1.20", "Serverns adress, t.ex. 192.168.1.20", "Serverens adresse, f.eks. 192.168.1.20", "Адрес сервера, например 192.168.1.20")
+T(mediaQuickHow, "In Jellyfin on your phone or computer: open your profile, choose Quick Connect and type this code.", "I Jellyfin på din telefon eller computer: åbn din profil, vælg Quick Connect, og skriv koden.", "In Jellyfin auf Handy oder Computer: Profil öffnen, Quick Connect wählen und diesen Code eingeben.",
+  "En Jellyfin, en tu móvil u ordenador: abre tu perfil, elige Quick Connect y escribe este código.", "Dans Jellyfin, sur ton téléphone ou ordinateur : ouvre ton profil, choisis Quick Connect et saisis ce code.", "I Jellyfin på mobilen eller datorn: öppna din profil, välj Quick Connect och skriv koden.",
+  "I Jellyfin på telefonen eller datamaskinen: åpne profilen din, velg Quick Connect og skriv koden.", "В Jellyfin на телефоне или компьютере: откройте профиль, выберите Quick Connect и введите этот код.")
+T(mediaPlexHow, "Open this page on your phone or computer, sign in to Plex and type the code.", "Åbn denne side på din telefon eller computer, log ind på Plex, og skriv koden.", "Öffne diese Seite auf Handy oder Computer, melde dich bei Plex an und gib den Code ein.",
+  "Abre esta página en tu móvil u ordenador, entra en Plex y escribe el código.", "Ouvre cette page sur ton téléphone ou ordinateur, connecte-toi à Plex et saisis le code.", "Öppna sidan på mobilen eller datorn, logga in på Plex och skriv koden.",
+  "Åpne denne siden på telefonen eller datamaskinen, logg inn på Plex og skriv koden.", "Откройте эту страницу на телефоне или компьютере, войдите в Plex и введите код.")
+T(mediaEmpty, "There is nothing here", "Her er ikke noget", "Hier ist nichts", "Aquí no hay nada", "Il n'y a rien ici", "Här finns inget", "Her er det ingenting", "Здесь ничего нет")
+T(mediaPlay, "Play", "Afspil", "Abspielen", "Reproducir", "Lire", "Spela", "Spill av", "Смотреть")
+T(mediaGoOn, "Continue from", "Fortsæt fra", "Fortsetzen ab", "Continuar desde", "Reprendre à", "Fortsätt från", "Fortsett fra", "Продолжить с")
+T(mediaStart, "From the beginning", "Fra begyndelsen", "Von Anfang an", "Desde el principio", "Depuis le début", "Från början", "Fra begynnelsen", "С начала")
+T(filmWaiting, "Fetching the film …", "Henter filmen …", "Film wird geladen …", "Cargando la película…", "Chargement du film…", "Hämtar filmen …", "Henter filmen …", "Загрузка фильма…")
+T(filmFailed, "This film could not be played", "Filmen kunne ikke afspilles", "Der Film konnte nicht abgespielt werden", "No se pudo reproducir la película", "Le film n'a pas pu être lu", "Filmen kunde inte spelas", "Filmen kunne ikke spilles av", "Не удалось воспроизвести фильм")
+T(filmSound, "Sound", "Lyd", "Ton", "Audio", "Audio", "Ljud", "Lyd", "Звук")
+T(filmText, "Subtitles", "Undertekster", "Untertitel", "Subtítulos", "Sous-titres", "Undertexter", "Undertekster", "Субтитры")
+T(filmSkip, "Skip the intro", "Spring introen over", "Intro überspringen", "Saltar la intro", "Passer l'intro", "Hoppa över introt", "Hopp over introen", "Пропустить вступление")
+T(filmNext, "Next episode", "Næste afsnit", "Nächste Folge", "Siguiente episodio", "Épisode suivant", "Nästa avsnitt", "Neste episode", "Следующая серия")
+T(filmPause, "Pause", "Pause", "Pause", "Pausa", "Pause", "Paus", "Pause", "Пауза")
+T(filmStop, "Stop", "Stop", "Beenden", "Detener", "Arrêter", "Stopp", "Stopp", "Остановить")
+T(typeDelete, "Delete", "Slet", "Löschen", "Borrar", "Effacer", "Radera", "Slett", "Удалить")
+T(typeDone, "Done", "Færdig", "Fertig", "Listo", "Terminé", "Klar", "Ferdig", "Готово")
+T(mediaWait, "One moment …", "Et øjeblik …", "Einen Moment …", "Un momento…", "Un instant…", "Ett ögonblick …", "Et øyeblikk …", "Секунду…")
+T(mediaHint, "These answered on your network", "Disse svarede på dit netværk", "Diese haben in deinem Netzwerk geantwortet", "Estos respondieron en tu red", "Ceux-ci ont répondu sur ton réseau", "De här svarade i ditt nätverk", "Disse svarte på nettverket ditt", "Эти серверы ответили в вашей сети")
+T(framesHintOn, "Frame generation: on", "Frame generation: til", "Frame Generation: ein", "Generación de fotogramas: sí", "Génération d'images : oui", "Bildgenerering: på", "Bildegenerering: på", "Генерация кадров: вкл.")
+T(framesHintOff, "Frame generation: off", "Frame generation: fra", "Frame Generation: aus", "Generación de fotogramas: no", "Génération d'images : non", "Bildgenerering: av", "Bildegenerering: av", "Генерация кадров: выкл.")
 }  // namespace tr
 #undef T
 

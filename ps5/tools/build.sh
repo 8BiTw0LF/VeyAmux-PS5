@@ -25,6 +25,9 @@ sdk=$(bash "$ps5/tools/setup-sdk.sh")
 build="$root/build/ps5"
 ninja=$(command -v ninja || echo "$HOME/.local/bin/ninja")
 export PS5_CLANG=${PS5_CLANG:-$(command -v clang || true)}
+# what plays films, and what fetches them (built once, kept in .deps)
+PS5_PAYLOAD_SDK="$sdk" "$root/media/build.sh" ps5
+PS5_PAYLOAD_SDK="$sdk" "$root/installer/net.sh" ps5
 
 if [[ ! -f $build/build.ninja ]]; then
     mkdir -p "$build"

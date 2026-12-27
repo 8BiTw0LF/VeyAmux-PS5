@@ -277,6 +277,19 @@
       "licence": "All rights reserved, shipped with VeyAmux by its author",
       "url": "https://github.com/8BiTw0LF/VeyAmux",
       "changes": "arranged by VeyAmux tools/music"
+    },
+    {
+      "path": "cacert.pem",
+      "from": "file",
+      "source": "title/assets/cacert.pem",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "The certificates Mozilla trusts",
+      "author": "Mozilla, curl.se/docs/caextract.html",
+      "licence": "MPL-2.0",
+      "url": "https://curl.se/docs/caextract.html",
+      "changes": "none"
     }
   ]
 }

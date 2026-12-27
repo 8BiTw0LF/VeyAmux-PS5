@@ -1,0 +1,29 @@
+#version 450
+// A film's picture (brightness and two planes of colour) to the RGB the rest of VeyAmux works with. HDR is brought down to what the screen gets now.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform Numbers { vec4 size, luma, chroma, red, green, blue; ivec4 kind; } n;   // size: of the result, of the brightness; luma, chroma: offset, gain; kind: transfer (0 SDR, 1 PQ, 2 HLG), more than 8 bits, colour half as wide, as high
+layout(binding = 1) uniform sampler2D Y;
+layout(binding = 2) uniform sampler2D U;
+layout(binding = 3) uniform sampler2D V;
+layout(binding = 16, rgba8) uniform writeonly image2D result;
+
+vec3 pq(vec3 e) { e = pow(max(e, 0.), vec3(1. / 78.84375)); return pow(max(e - .8359375, 0.) / (18.8515625 - 18.6875 * e), vec3(1. / .1593017578125)) * 10000.; }
+vec3 hlg(vec3 e) { e = max(e, 0.); vec3 l = mix(e * e / 3., (exp((e - .55991073) / .17883277) + .28466892) / 12., greaterThan(e, vec3(.5))); return l * pow(max(dot(l, vec3(.2627, .678, .0593)), 1e-6), .2) * 1000.; }
+
+void main() {
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy); if (any(greaterThanEqual(at, ivec2(n.size.xy)))) return;
+    vec2 p = (vec2(at) + .5) / n.size.xy;
+    // where colour is half as wide, its samples lie on every other column of the brightness, not between two
+    vec2 q = p; if (n.kind.z != 0) q.x += .5 / n.size.z;
+    float y = (textureLod(Y, p, 0.).r - n.luma.x) * n.luma.y; vec2 c = (vec2(textureLod(U, q, 0.).r, textureLod(V, q, 0.).r) - n.chroma.x) * n.chroma.y;
+    vec3 rgb = vec3(y + dot(c, n.red.xy), y + dot(c, n.green.xy), y + dot(c, n.blue.xy));
+    if (n.kind.x != 0) {
+        vec3 l = n.kind.x == 1 ? pq(rgb) : hlg(rgb);
+        l = max(vec3(dot(l, vec3(1.6605, -.5876, -.0728)), dot(l, vec3(-.1246, 1.1329, -.0083)), dot(l, vec3(-.0182, -.1006, 1.1187))), 0.) / 203.;
+        // up to three quarters of white as it is; what is brighter is bent below white, all three alike, so that the colour stays
+        float m = max(l.r, max(l.g, l.b)); if (m > .75) l *= (.75 + .25 * (1. - exp((.75 - m) * 1.2))) / m;
+        rgb = pow(l, vec3(1. / 2.2));
+    }
+    if (n.kind.y != 0) rgb += (fract(52.9829189 * fract(dot(vec2(at), vec2(.06711056, .00583715)))) - .5) / 255.;     // (no bands from ten bits in eight)
+    imageStore(result, at, vec4(clamp(rgb, 0., 1.), 1.));
+}

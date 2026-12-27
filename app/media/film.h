@@ -1,0 +1,33 @@
+// A film on the graphics chip: its pictures as they come from the player, and the ones VeyAmux's own frame generation puts between them, so that
+// a film of 24 pictures a second fills every refresh of the screen.
+#pragma once
+#include "../between.h"
+#include "../gpu.h"
+#include "player.h"
+
+namespace vey {
+
+class Film {
+public:
+    void open(vks::VulkanDevice *device, const std::string &shaders, uint32_t slots) { device_ = device; shaders_ = shaders; slots_ = slots; }      // shaders: "<folder>/"
+    void close();
+    void begin();                                      // another film: nothing before belongs to it
+    // the picture for this refresh (null: none yet). smooth: with pictures in between
+    Picture *draw(VkCommandBuffer cmd, uint32_t slot, const Player::Moment &m, bool smooth, double refresh);
+    float cost() const { return ms_; }                 // the graphics chip's time for a new pair of pictures, in ms
+    bool generating() const { return generating_; }
+
+private:
+    struct Numbers { float size[4], luma[4], chroma[4], red[4], green[4], blue[4]; int32_t kind[4]; };
+    static constexpr uint32_t kSets = 2, kNumbers = 256;                             // two pictures at most are new at one refresh
+    bool prepare(const AVFrame *f);
+    bool convert(VkCommandBuffer cmd, uint32_t slot, uint32_t set, const AVFrame *f, Picture &to);
+    void free();
+    vks::VulkanDevice *device_ = nullptr; Gpu gpu_; std::string shaders_; uint32_t slots_ = 0;
+    Picture plane_[3], real_[3], made_; int64_t number_[3] = { -1, -1, -1 }, count_ = 0, pair_ = -1; Between between_;
+    int format_ = -1, width_ = 0, height_ = 0; bool failed_ = false, tried_ = false, generating_ = false; uint32_t turn_ = 0;
+    VkDescriptorSetLayout layout_ = VK_NULL_HANDLE; VkPipelineLayout pipeLayout_ = VK_NULL_HANDLE; VkPipeline pipe_ = VK_NULL_HANDLE; VkDescriptorPool pool_ = VK_NULL_HANDLE; VkSampler sampler_ = VK_NULL_HANDLE; VkQueryPool timer_ = VK_NULL_HANDLE;
+    std::vector<VkDescriptorSet> sets_; std::vector<vks::Buffer> staging_; std::vector<uint8_t> timed_; vks::Buffer numbers_; float ms_ = 0;
+};
+
+}  // namespace vey

@@ -32,7 +32,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang-18 lld-18 llvm-18 llvm-18-dev libclang-18-dev libclang-cpp18-dev libclang-rt-18-dev libclc-18-dev \
-            libllvmspirvlib-18-dev spirv-tools spirv-headers glslang-tools cmake ninja-build pkg-config rsync zstd zip unzip flex bison python3-mako python3-yaml python3-numpy python3-pil python3-packaging libdrm-dev libelf-dev zlib1g-dev
+            libllvmspirvlib-18-dev spirv-tools spirv-headers glslang-tools cmake ninja-build pkg-config rsync zstd zip unzip flex bison python3-mako python3-yaml python3-numpy python3-pil python3-packaging libdrm-dev libelf-dev zlib1g-dev nasm ffmpeg
           sudo pip install --break-system-packages 'meson>=1.4,<2'
           for t in clang clang++ ld.lld lld llvm-ar llvm-nm llvm-ranlib llvm-strip llvm-objcopy llvm-config; do sudo ln -sf /usr/bin/$t-18 /usr/local/bin/$t; done
           clang --version | head -1; meson --version
@@ -47,7 +47,7 @@ jobs:
             PS5_Mesa
             sdk-inst
             veyamux-ps5/.deps
-          key: tools-${{ hashFiles('veyamux-ps5/ci/tools.sh', 'veyamux-ps5/ps5/tools/setup-sdk.sh', 'veyamux-ps5/installer/net.sh') }}
+          key: tools-${{ hashFiles('veyamux-ps5/ci/tools.sh', 'veyamux-ps5/ps5/tools/setup-sdk.sh', 'veyamux-ps5/installer/net.sh', 'veyamux-ps5/media/build.sh') }}
 
       - name: Build them
         if: steps.tools.outputs.cache-hit != 'true'
@@ -55,6 +55,7 @@ jobs:
           veyamux-ps5/ci/tools.sh
           veyamux-ps5/ps5/tools/setup-sdk.sh
           PS5_PAYLOAD_SDK=$PWD/sdk-inst veyamux-ps5/installer/net.sh ps5; veyamux-ps5/installer/net.sh pc
+          PS5_PAYLOAD_SDK=$PWD/sdk-inst veyamux-ps5/media/build.sh ps5; veyamux-ps5/media/build.sh pc
 
       - name: Keep them
         if: steps.tools.outputs.cache-hit != 'true'

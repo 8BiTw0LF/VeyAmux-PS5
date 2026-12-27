@@ -55,6 +55,7 @@ class VulkanExample : public VulkanExampleBase {
     Picture small_, large_[3], between_;
     std::array<vks::Buffer, maxConcurrentFrames> gameStaging_;
     Between gameGen_;
+    Film film_;
     bool gameGenTried_ = false;
     int64_t gameCount_ = 0;
     Cut cut_;
@@ -83,7 +84,7 @@ public:
         leaving_ = true; if (builder_.joinable()) builder_.join();
         if (!device) return;
         scene_.reset();
-        app_.retro.close();
+        app_.retro.close(); app_.player.close(); film_.close();
         gameGen_.close();
         for (Picture *p : { &small_, &large_[0], &large_[1], &large_[2], &between_ }) gpu_.destroy(*p);
         for (vks::Buffer &b : gameStaging_) b.destroy();
@@ -145,8 +146,9 @@ public:
         app_.updater.installer = PS5_APP_ROOT "/VeyAmux-Installer.elf";
         app_.test = ps5.frameBudget > 0;
         app_.load();
-        app_.library.titleRoot = PS5_APP_ROOT;
+        app_.library.titleRoot = PS5_APP_ROOT; net::start(PS5_APP_ROOT "/assets/cacert.pem"); film_.open(vulkanDevice, getShadersPath() + "veyamux/", maxConcurrentFrames);
 #if defined(PS5_HOST_REFERENCE)
+        app_.dataFolder = PS5_APP_ROOT "/data/veyamux";
         app_.library.roots = { PS5_APP_ROOT "/data/veyamux", PS5_APP_ROOT "/usb0/veyamux" };
 #endif
         app_.retro.vulkan = [] { return reinterpret_cast<void *>(vkGetInstanceProcAddr); };
@@ -159,7 +161,7 @@ public:
             auto *self = static_cast<VulkanExample *>(u);
             self->music_.fill(f, n);
             static int16_t game[2 * 1024]; if (n > 1024) return;
-            self->app_.retro.audio(game, n);
+            self->app_.retro.audio(game, n); self->app_.player.audio(f, n);
             for (int i = 0; i < 2 * n; ++i) f[i] = int16_t(std::clamp(int(f[i]) + int(game[i]), -32768, 32767));
             static float loud = 0; const float want = self->sceneLoud_;
             if (loud > .001f || want > 0) { self->synth_.render(game, n); for (int i = 0; i < n; ++i) { loud += (want - loud) * .0002f; for (int k = 0; k < 2; ++k) f[2 * i + k] = int16_t(std::clamp(int(f[2 * i + k]) + int(float(game[2 * i + k]) * loud), -32768, 32767)); } } }, this); }
@@ -187,7 +189,7 @@ public:
 
 private:
     void applySettings() {
-        music_.setStyle(app_.set.theme); music_.setPlaying(app_.set.music && app_.page != Page::Demo && app_.page != Page::Play); music_.setVolume(0.04f + 0.056f * float(app_.set.volume));
+        music_.setStyle(app_.set.theme); music_.setPlaying(app_.set.music && app_.page != Page::Demo && app_.page != Page::Play && app_.page != Page::Film); music_.setVolume(0.04f + 0.056f * float(app_.set.volume));
         const Theme &t = kThemes[app_.set.theme];
         pad_light_bar(t.light[0], t.light[1], t.light[2]);
     }
@@ -501,6 +503,16 @@ private:
         write(uiSet_[currentBuffer], 6, *shown, smooth_);
     }
 
+    // ---- a film: the clock goes in whole refreshes, so that the pictures come evenly
+    void film(VkCommandBuffer cmd) {
+        if (app_.filmStarted) { app_.filmStarted = false; app_.filmPicture = false; film_.begin(); }
+        const double refresh = demoRate_, dt = app_.test ? 1 / refresh : std::max(1., std::round(std::min(double(frameTimer), .25) * refresh)) / refresh; Player::Moment m;
+        if (!app_.player.moment(dt, m)) return;
+        if (app_.player.paused()) m.to = nullptr;
+        Picture *p = film_.draw(cmd, currentBuffer, m, app_.set.smooth, refresh); app_.filmPicture = p != nullptr; app_.filmGenerating = film_.generating(); if (!p) return;
+        app_.filmAspect = float(std::clamp(app_.player.info().aspect, .3, 5.)); write(uiSet_[currentBuffer], 6, *p, smooth_);
+    }
+
     void record() {
         VkCommandBuffer cmd = drawCmdBuffers[currentBuffer];
         const VkCommandBufferBeginInfo begin = vks::initializers::commandBufferBeginInfo();
@@ -509,6 +521,7 @@ private:
         if (app_.page != Page::Demo) swimming_ = false;
         sceneLoud_ = app_.page == Page::Demo && app_.demo.built == 100 && app_.set.music ? 1.f : 0.f;
         if (app_.page == Page::Demo) demo(cmd);
+        else if (app_.page == Page::Film) film(cmd);
         else if (app_.page == Page::Play && app_.retro.state() != RetroPlayer::State::Failed) gamePicture(cmd);
         else if (app_.set.moving || app_.backdropStale) { scene(cmd, uint32_t(app_.set.theme), back_, app_.time); app_.backdropStale = false; }
         app_.draw();

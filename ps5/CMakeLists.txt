@@ -76,9 +76,13 @@ else()
 	set(surface_platform _DIRECT2DISPLAY)
 endif()
 # VeyAmux's own parts
-file(GLOB veyamux_sources CONFIGURE_DEPENDS ${ROOT}/app/*.cpp ${ROOT}/app/core/*.cpp ${ROOT}/app/abyssal/*.cpp ${ROOT}/framegen/veyamux/*.c)
+file(GLOB veyamux_sources CONFIGURE_DEPENDS ${ROOT}/app/*.cpp ${ROOT}/app/core/*.cpp ${ROOT}/app/media/*.cpp ${ROOT}/app/abyssal/*.cpp ${ROOT}/framegen/veyamux/*.c)
 if(PS5_HOST_REFERENCE)
 	list(FILTER veyamux_sources EXCLUDE REGEX "/app/core/")   # (the PC loads its own cores)
+	set(deps_for pc)
+else()
+	list(APPEND veyamux_sources ${ROOT}/installer/dns_packet.c)
+	set(deps_for ps5)
 endif()
 set_source_files_properties(${ROOT}/external/stb_vorbis.c PROPERTIES COMPILE_OPTIONS "-w")
 add_library(samples OBJECT
@@ -92,7 +96,14 @@ add_library(samples OBJECT
 	src/samples.cpp
 	src/example_ps5.cpp
 	${platform_source})
-target_compile_definitions(samples PRIVATE
+# FFmpeg, dav1d, curl and mbedTLS (media/build.sh, installer/net.sh)
+set(media_libraries)
+foreach(library media/${deps_for}/lib/libavformat.a media/${deps_for}/lib/libavcodec.a media/${deps_for}/lib/libswresample.a media/${deps_for}/lib/libavutil.a media/${deps_for}/lib/libdav1d.a
+		net/${deps_for}/lib/libcurl.a net/${deps_for}/lib/libmbedtls.a net/${deps_for}/lib/libmbedx509.a net/${deps_for}/lib/libmbedcrypto.a)
+	list(APPEND media_libraries ${ROOT}/.deps/${library})
+endforeach()
+target_include_directories(samples SYSTEM PRIVATE ${ROOT}/.deps/media/${deps_for}/include ${ROOT}/.deps/net/${deps_for}/include)
+target_compile_definitions(samples PRIVATE CURL_STATICLIB
 	VK_EXAMPLE_PS5
 	"PS5_TITLE_NAME=\"${PS5_TITLE_NAME}\""
 	${surface_platform}
@@ -128,14 +139,14 @@ endif()
 
 if(PS5_HOST_REFERENCE)
 	add_executable(ps5-samples-host $<TARGET_OBJECTS:samples>)
-	target_link_libraries(ps5-samples-host PRIVATE dl pthread)
+	target_link_libraries(ps5-samples-host PRIVATE ${media_libraries} dl pthread)
 	return()
 endif()
 
 # Link, sign and package: the title folder in dist/<TITLE_ID>/
 add_custom_command(
 	OUTPUT ${CMAKE_BINARY_DIR}/eboot.elf
-	COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tools/link-title.sh ${CMAKE_BINARY_DIR} ${PS5_VULKAN_DIR} ${PS5_PAYLOAD_SDK} "$<TARGET_OBJECTS:samples>"
+	COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tools/link-title.sh ${CMAKE_BINARY_DIR} ${PS5_VULKAN_DIR} ${PS5_PAYLOAD_SDK} "$<TARGET_OBJECTS:samples>" ${media_libraries}
 	DEPENDS samples "$<TARGET_OBJECTS:samples>" ${CMAKE_CURRENT_SOURCE_DIR}/tools/link-title.sh
 	COMMAND_EXPAND_LISTS
 	VERBATIM)

@@ -9,6 +9,8 @@
 #include "games.h"
 #include "update.h"
 #include "library.h"
+#include "media/library.h"
+#include "media/player.h"
 #include "retro.h"
 #include "services.h"
 #include "strings.h"
@@ -19,9 +21,9 @@
 
 namespace vey {
 
-enum class Page { Start, GameList, RetroList, Remote, Stream, Play, Demo, Settings, Update };
+enum class Page { Start, GameList, RetroList, Remote, Stream, Play, Demo, Settings, Update, Media, Film };
 
-struct Settings { int theme = Vice, language = 0, volume = 5; bool music = true, moving = true, tv = false, smooth = true, tests = false; std::map<std::string, std::string> core; std::set<std::string> frames; };   // core: the one picked for a system; frames: the PS5 games with frame generation
+struct Settings { int theme = Vice, language = 0, volume = 5; bool music = true, moving = true, tv = false, smooth = true, tests = false; std::map<std::string, std::string> core; std::set<std::string> frames; std::string server; };   // server: the address typed last; core: the one picked for a system; frames: the PS5 games with frame generation
 
 struct Demo {
     int preset = 0, rate = 30, wanted = 120, shown = 60;     // the game's fps, the fps wanted, and what the screen can show of it
@@ -45,6 +47,9 @@ public:
     Library library;
     RetroPlayer retro;                                       // the game that runs on Page::Play
     float playAspect = 4.f / 3; int playLines = 224; bool playPicture = false;     // the picture the program has ready for it
+    MediaLibrary media; Player player;                       // Jellyfin and Plex, and the film that plays
+    std::string dataFolder = "/data/veyamux";
+    float filmAspect = 16.f / 9; bool filmPicture = false, filmGenerating = false, filmStarted = false;     // filled by the program; filmStarted: another film begins
     std::map<std::string, int> coverLayer;             // where a game's picture is; filled by the program
     std::vector<std::string> coversWanted;             // the ones the page would show
     std::string settingsPath;
@@ -80,6 +85,13 @@ private:
     void tiles(float y);
     float tilesHeight() const;
     void startDemo(int preset);
+    // Jellyfin and Plex (media/pages.cpp)
+    void openMedia(MediaLibrary::Kind kind); void mediaPress(uint32_t b, int dx, int dy); void filmPress(uint32_t b, int dx, int dy); void mediaUpdate(float dt);
+    void startFilm(const MediaItem &item, bool fromStart); void leaveFilm(); bool poster(const MediaItem &m, float x, float y, float w, float h, float radius, float a);
+    void drawMedia(); void drawSignIn(); void drawKeys(); void drawFilmChoice(); void drawFilm();
+    MediaLibrary::Kind mediaKind_ = MediaLibrary::Kind::Jellyfin; MediaLibrary::View mediaView_; MediaItem chosenItem_, film_; std::vector<int> places_;      // places_: what was picked on each level above
+    int mediaPicked_ = 0, mediaNumber_ = -1, signRow_ = 0, keyX_ = 0, keyY_ = 0; float mediaScroll_ = 0, osd_ = 0, seekSoon_ = 0; double seekWanted_ = -1, skipTo_ = 0;
+    bool typing_ = false, mediaChosen_ = false, mediaStart_ = false, mediaPlaceKept_ = false, nextOffered_ = false, filmTold_ = false; std::string typed_;
 
     int row_ = 0, col_ = 0, picked_ = 0, option_ = 0, setting_ = 0;
     float scroll_ = 0, fade_ = 0, leaving_ = -1, closing_ = 0, repeat_ = 0, glowTime_ = 0;

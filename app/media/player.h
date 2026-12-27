@@ -1,0 +1,75 @@
+// Plays a film: reads it from a server or a file, decodes it with FFmpeg, and has the two pictures ready that a moment lies between. The sound is
+// the clock. No Vulkan and nothing of the console in here.
+#pragma once
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "net.h"
+
+struct AVFrame; struct AVPacket; struct AVCodecContext; struct AVFormatContext; struct SwrContext;
+
+namespace vey {
+
+class Player {
+public:
+    enum class State { Closed, Opening, Playing, Ended, Failed };
+    struct Moment { const AVFrame *from = nullptr, *to = nullptr; int64_t number = 0; double part = 0, step = 0; };     // from is picture `number`, to the one after it (or null); part: how far between them, 0..1; step: the time between them
+    struct Info { int width = 0, height = 0; double rate = 0, aspect = 0; std::string video, sound; bool hdr = false; };
+    ~Player() { close(); }
+    void open(const std::string &url, const std::vector<std::string> &headers, double start);
+    void close();
+    State state() const { return state_; }
+    std::string error();
+    bool waiting() const { return waiting_; }          // for the network
+    void pause(bool on) { paused_ = on; }
+    bool paused() const { return paused_; }
+    void seek(double to);
+    double position() const { return seekTo_ >= 0 ? seekTo_.load() : clock_.load(); }
+    double duration() const { return duration_; }
+    Info info();
+
+    // sound and subtitles to choose from (-1: no subtitles)
+    std::vector<std::string> sounds(), subtitles();
+    int sound() const { return sound_; }
+    int subtitle() const { return subtitle_; }
+    void setSound(int i); void setSubtitle(int i) { subtitle_ = i; }
+    void addSubtitle(const std::string &name, const std::string &file);              // a subtitle file's text
+    std::string line();                                // what is said now
+
+    // for the thread that draws: goes `dt` seconds on. The pictures are its until it calls again
+    bool moment(double dt, Moment &out);
+    void audio(int16_t *to, int count);                // for the sound thread: 48 kHz stereo, added to what is there
+
+private:
+    struct Line { double from, to; std::string text; };
+    struct Words { std::string name; int stream; std::vector<Line> lines; };
+    struct Shown { AVFrame *frame; double at; int64_t number; int serial; };
+    struct Piece { AVPacket *packet; int serial; };    // packet null: the end
+    void read(std::string url, std::vector<std::string> headers, double start);
+    void decode();
+    bool sounding(AVFormatContext *f, int stream);     // (reading thread) opens this one's decoder
+    void hear(AVFrame *frame, double base);
+    void clear();                                      // everything on its way (m_ held)
+    void fail(const std::string &why);
+
+    net::File file_; std::thread reader_, decoder_;
+    std::mutex m_; std::condition_variable cv_;
+    std::atomic<State> state_{ State::Closed }; std::atomic<bool> stop_{ false }, paused_{ false }, waiting_{ true };
+    std::atomic<double> seekTo_{ -1 }, clock_{ 0 }, duration_{ 0 };
+    std::string error_; Info info_;
+    std::deque<Piece> pieces_; size_t bytes_ = 0; double read_ = 0;                  // read_: the last piece's time
+    std::deque<Shown> shown_; int64_t numbered_ = 0; int serial_ = 0; double from_ = 0; bool videoEnd_ = false, allRead_ = false;     // from_: what lies before it is not shown (after a seek)
+    AVCodecContext *video_ = nullptr, *speaker_ = nullptr; SwrContext *mixer_ = nullptr; double videoBase_ = 0, begin_ = 0; int mixLayout_ = 0, mixRate_ = 0, mixFormat_ = -1;
+    std::vector<int16_t> heard_; size_t heardAt_ = 0; double heardTime_ = 0; bool rolling_ = false, silent_ = true;      // heard_[heardAt_..]: what comes, heardTime_: when its first lies
+    std::vector<int> soundStreams_; std::vector<std::string> soundNames_; std::atomic<int> sound_{ 0 }, wantedSound_{ -1 }, subtitle_{ -1 };
+    std::vector<Words> words_;
+    int counted_ = 0; bool heardOn_ = false;           // counted_: the serial of the last picture that got a number
+};
+
+}  // namespace vey

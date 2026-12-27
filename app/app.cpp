@@ -34,6 +34,7 @@ void App::load() {
     for (std::string key; f >> key;) {
         int v = 0;
         if (key == "core") { std::string a, b; f >> a >> b; set.core[a] = b; continue; }
+        if (key == "server") { f >> set.server; continue; }
         if (key == "frames") { std::string id; f >> id; if (id.size() == 9) set.frames.insert(id); continue; }
         if (!(f >> v)) break;
         if (key == "theme") set.theme = std::clamp(v, 0, ThemeCount - 1);
@@ -52,6 +53,7 @@ void App::save() const {
     { std::ofstream f(part);
       f << "theme " << set.theme << "\nlanguage " << set.language << "\nvolume " << set.volume << "\nmusic " << int(set.music) << "\nmoving " << int(set.moving) << "\ntv " << int(set.tv) << "\nsmooth " << int(set.smooth) << "\ntests " << int(set.tests) << "\n";
       for (const auto &c : set.core) f << "core " << c.first << " " << c.second << "\n";
+      if (!set.server.empty()) f << "server " << set.server << "\n";
       for (const std::string &id : set.frames) f << "frames " << id << "\n";
       if (!f.flush()) return; }
     chmod(part.c_str(), 0666);                         // (the console's FTP server is another process)
@@ -83,8 +85,8 @@ void App::input(uint32_t held, uint32_t pressed) {
 void App::press(uint32_t b) {
     if (b != PAD_CROSS) glowTime_ = 0;
     if (page == Page::Play) return;                    // (play() has the controllers)
-    if (b == PAD_TRIANGLE && page != Page::Demo) { set.music = !set.music; changed = true; save(); return; }
-    if ((b == PAD_L1 || b == PAD_R1) && page != Page::Demo) { theme(b == PAD_L1 ? -1 : 1); return; }
+    if (b == PAD_TRIANGLE && page != Page::Demo && page != Page::Film) { set.music = !set.music; changed = true; save(); return; }
+    if ((b == PAD_L1 || b == PAD_R1) && page != Page::Demo && page != Page::Film) { theme(b == PAD_L1 ? -1 : 1); return; }
     const int dx = b == PAD_LEFT ? -1 : b == PAD_RIGHT ? 1 : 0, dy = b == PAD_UP ? -1 : b == PAD_DOWN ? 1 : 0;
     switch (page) {
     case Page::Start: {
@@ -123,9 +125,11 @@ void App::press(uint32_t b) {
         if (dx) picked_ = std::clamp(picked_ + dx, 0, n - 1);
         if (dy > 0 && picked_ / kCards < (n - 1) / kCards) picked_ = std::min(picked_ + kCards, n - 1);
         if (dy < 0 && picked_ >= kCards) picked_ -= kCards;
-        if (b == PAD_CROSS) { const ServiceEntry &s = services_[size_t(picked_)]; if (s.id.empty()) about_ = true; else { games.start(s.id, false); leaving_ = 0; } }
+        if (b == PAD_CROSS) { const ServiceEntry &s = services_[size_t(picked_)]; if (s.own()) openMedia(s.name == "Plex" ? MediaLibrary::Kind::Plex : MediaLibrary::Kind::Jellyfin); else if (s.id.empty()) about_ = true; else { games.start(s.id, false); leaving_ = 0; } }
         break; }
     case Page::Play: break;
+    case Page::Media: mediaPress(b, dx, dy); break;
+    case Page::Film: filmPress(b, dx, dy); break;
     case Page::RetroList: {
         if (b == PAD_CIRCLE) { if (side_ == 1) side_ = 0; else go(Page::Start); break; }
         if (systems_.empty()) break;
@@ -208,9 +212,10 @@ void App::update(float dt) {
         if ((closing_ += dt) > 3) { save(); quit = true; }
         return;
     }
+    if (page == Page::Media || page == Page::Film) { mediaUpdate(dt); return; }
     if (page != Page::GameList && !servicePage()) return;
     state_ = games.state(); const std::vector<Game> installed = games.list();
-    if (servicePage()) { if (state_ == Games::State::Ready) services_ = findServices(installed, page == Page::Stream); else services_.clear(); }
+    if (servicePage()) { if (state_ == Games::State::Ready || page == Page::Stream) services_ = findServices(installed, page == Page::Stream); else services_.clear(); }
     else { list_.clear(); std::copy_if(installed.begin(), installed.end(), std::back_inserter(list_), [](const Game &g) { return !isService(g); }); }
     const int count = servicePage() ? int(services_.size()) : int(list_.size()), columns = servicePage() ? kCards : kColumns;
     picked_ = std::clamp(picked_, 0, std::max(0, count - 1));
@@ -397,7 +402,7 @@ void App::drawServices() {
     for (int i = 0; i < n; ++i) {
         const ServiceEntry &s = services_[size_t(i)]; const float x = left + float(i % kCards) * (w + gap), y = first + (float(i / kCards) - scroll_) * rowH;
         if (y < 0 || y > 860) continue;
-        const float a = std::clamp(std::min((y - 60) / 100, (900 - y) / 100), 0.f, 1.f); const bool on = i == picked_, here = !s.id.empty();
+        const float a = std::clamp(std::min((y - 60) / 100, (900 - y) / 100), 0.f, 1.f); const bool on = i == picked_, here = !s.id.empty() || s.own();
         if (on) ui.glow(x, y, w, h, c.accent.alpha((.6f + .1f * std::sin(glowTime_ * 3.f)) * a), r, 22, 5);
         ui.fill(x, y, w, h, c.surfaceDeep.alpha((here ? .95f : .78f) * a), r); if (here) ui.fill(x, y, w, h, c.accent.alpha((on ? .16f : .06f) * a), r);
         ui.line(x, y, w, h, on ? c.accent.alpha(a) : c.border.alpha(a), r, on ? 4 : 1.5f);
@@ -423,7 +428,7 @@ void App::drawServices() {
         primary(W / 2 - 150, y + ph - 86, 300, 56, t(tr::back), true); hints({ { "×", t(tr::back) } }, H - 58);
         return;
     }
-    hints({ { "×", t(s.id.empty() ? tr::choose : tr::open) }, { "□", t(tr::again) }, { "○", t(tr::back) } }, H - 58);
+    hints({ { "×", t(s.id.empty() && !s.own() ? tr::choose : tr::open) }, { "□", t(tr::again) }, { "○", t(tr::back) } }, H - 58);
 }
 
 void App::drawGames() {
@@ -763,7 +768,7 @@ void App::drawSettings() {
 
 void App::draw() {
     ui.begin();
-    switch (page) { case Page::Update: drawUpdate(); break; case Page::Start: drawStart(); break; case Page::GameList: drawGames(); break; case Page::Remote: case Page::Stream: drawServices(); break; case Page::RetroList: drawRetro(); break; case Page::Play: drawPlay(); break; case Page::Demo: drawDemo(); break; case Page::Settings: drawSettings(); break; }
+    switch (page) { case Page::Update: drawUpdate(); break; case Page::Media: drawMedia(); break; case Page::Film: drawFilm(); break; case Page::Start: drawStart(); break; case Page::GameList: drawGames(); break; case Page::Remote: case Page::Stream: drawServices(); break; case Page::RetroList: drawRetro(); break; case Page::Play: drawPlay(); break; case Page::Demo: drawDemo(); break; case Page::Settings: drawSettings(); break; }
     if (leaving_ > 0) ui.fill(0, 0, W, H, rgb(0, std::clamp(leaving_ * .8f, 0.f, .6f)));
 }
 

@@ -1,0 +1,269 @@
+#include "player.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <functional>
+#include <memory>
+
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+#include <libavutil/opt.h>
+#include <libavutil/pixdesc.h>
+#include <libswresample/swresample.h>
+}
+#include "../retro.h"
+
+namespace vey {
+
+namespace {
+constexpr int kRate = 48000; constexpr size_t kPictures = 5, kBytes = size_t(192) << 20;
+constexpr double kAhead = 4, kSoundAhead = 3;          // seconds that are read ahead
+std::string why(int e) { char t[AV_ERROR_MAX_STRING_SIZE]; av_strerror(e, t, sizeof(t)); return t; }
+std::string tag(const AVStream *s, const char *key) { const AVDictionaryEntry *e = av_dict_get(s->metadata, key, nullptr, 0); return e ? e->value : ""; }
+std::string nameOf(const AVStream *s, bool sound) {
+    std::string n = tag(s, "language"); if (n == "und") n.clear();
+    for (char &c : n) c = char(std::toupper(uint8_t(c)));
+    const std::string title = tag(s, "title"); if (!title.empty()) n += (n.empty() ? "" : " · ") + title;
+    if (sound) { char layout[64] = ""; av_channel_layout_describe(&s->codecpar->ch_layout, layout, sizeof(layout)); std::string codec = avcodec_get_name(s->codecpar->codec_id); for (char &c : codec) c = char(std::toupper(uint8_t(c))); n += (n.empty() ? "" : " · ") + codec + " " + layout; }
+    return n.empty() ? "#" + std::to_string(s->index) : n;
+}
+// FFmpeg gives every kind of text subtitle as a line of ASS: eight fields, then the words with their marks
+std::string plain(const char *ass) {
+    const char *p = ass; for (int i = 0; i < 8 && p; ++i) { p = std::strchr(p, ','); if (p) ++p; }
+    std::string out; bool drawing = false;
+    for (p = p ? p : ass; *p; ++p) {
+        if (*p == '{') { const char *end = std::strchr(p, '}'); if (end) { for (const char *q = p; q < end; ++q) if (q[0] == '\\' && q[1] == 'p' && q[2] >= '0' && q[2] <= '9') drawing = q[2] != '0'; p = end; continue; } }
+        if (*p == '\\' && (p[1] == 'N' || p[1] == 'n')) { out += '\n'; ++p; continue; }
+        if (*p == '\\' && p[1] == 'h') { out += ' '; ++p; continue; }
+        if (!drawing && *p != '\r') out += *p;
+    }
+    while (!out.empty() && (out.back() == '\n' || out.back() == ' ')) out.pop_back();
+    return out;
+}
+struct Subtitles {                                     // one stream of text
+    AVCodecContext *c = nullptr;
+    explicit Subtitles(const AVStream *s) { const AVCodec *k = avcodec_find_decoder(s->codecpar->codec_id); if (!k) return; c = avcodec_alloc_context3(k); if (avcodec_parameters_to_context(c, s->codecpar) < 0 || (c->pkt_timebase = s->time_base, avcodec_open2(c, k, nullptr)) < 0) avcodec_free_context(&c); }
+    ~Subtitles() { avcodec_free_context(&c); }
+    Subtitles(const Subtitles &) = delete; Subtitles &operator=(const Subtitles &) = delete;
+    bool line(AVPacket *p, const AVStream *s, double begin, double &from, double &to, std::string &text) {
+        if (!c || p->pts == AV_NOPTS_VALUE) return false;
+        AVSubtitle sub{}; int got = 0; if (avcodec_decode_subtitle2(c, &sub, &got, p) < 0 || !got) return false;
+        const double base = av_q2d(s->time_base); from = double(p->pts) * base - begin + sub.start_display_time / 1000.;
+        to = p->duration > 0 ? double(p->pts + p->duration) * base - begin : sub.end_display_time && sub.end_display_time != UINT32_MAX ? double(p->pts) * base - begin + sub.end_display_time / 1000. : from + 5;
+        for (unsigned i = 0; i < sub.num_rects; ++i) if (const char *a = sub.rects[i]->ass) { const std::string t = plain(a); if (!t.empty()) text += (text.empty() ? "" : "\n") + t; }
+        avsubtitle_free(&sub); return !text.empty();
+    }
+};
+struct Bytes { const uint8_t *data; int64_t size, at; };
+int64_t move(int64_t &at, int64_t size, int64_t to, int how) { if (how & AVSEEK_SIZE) return size < 0 ? AVERROR(ENOSYS) : size; how &= ~AVSEEK_FORCE; to += how == SEEK_CUR ? at : how == SEEK_END ? size : 0; if (to < 0 || (size >= 0 && to > size)) return AVERROR(EINVAL); return at = to; }
+}  // namespace
+
+void Player::fail(const std::string &w) { { std::lock_guard l(m_); error_ = w; } if (!stop_) logLine("film: %s", w.c_str()); state_ = State::Failed; cv_.notify_all(); }
+std::string Player::error() { std::lock_guard l(m_); return error_; }
+Player::Info Player::info() { std::lock_guard l(m_); return info_; }
+std::vector<std::string> Player::sounds() { std::lock_guard l(m_); return soundNames_; }
+std::vector<std::string> Player::subtitles() { std::lock_guard l(m_); std::vector<std::string> n; for (const Words &w : words_) n.push_back(w.name); return n; }
+void Player::setSound(int i) { { std::lock_guard l(m_); if (i < 0 || i >= int(soundStreams_.size()) || i == sound_) return; wantedSound_ = i; if (seekTo_ < 0) seekTo_ = clock_.load(); } cv_.notify_all(); }
+void Player::seek(double to) { { std::lock_guard l(m_); const double end = duration_; seekTo_ = std::max(0., end > 0 ? std::min(to, std::max(0., end - 1)) : to); } cv_.notify_all(); }
+
+void Player::open(const std::string &url, const std::vector<std::string> &headers, double start) {
+    close(); av_log_set_level(AV_LOG_FATAL);
+    stop_ = false; paused_ = false; waiting_ = true; seekTo_ = -1; clock_ = start; duration_ = 0; error_.clear(); info_ = {}; bytes_ = 0; read_ = 0; numbered_ = 0; serial_ = counted_ = 0; heardOn_ = false; from_ = 0; videoEnd_ = allRead_ = false;
+    heardAt_ = 0; heard_.clear(); rolling_ = false; silent_ = true; soundStreams_.clear(); soundNames_.clear(); words_.clear(); sound_ = 0; wantedSound_ = -1; subtitle_ = -1; state_ = State::Opening;
+    reader_ = std::thread([this, url, headers, start] { read(url, headers, start); });
+}
+void Player::close() {
+    { std::lock_guard l(m_); stop_ = true; } file_.stop(); cv_.notify_all();
+    if (reader_.joinable()) reader_.join();
+    if (decoder_.joinable()) decoder_.join();
+    file_.close(); std::lock_guard l(m_); clear(); for (Shown &s : shown_) av_frame_free(&s.frame); shown_.clear();
+    avcodec_free_context(&video_); avcodec_free_context(&speaker_); swr_free(&mixer_); state_ = State::Closed;
+}
+void Player::clear() {
+    for (Piece &p : pieces_) av_packet_free(&p.packet);
+    pieces_.clear(); bytes_ = 0; heard_.clear(); heardAt_ = 0; rolling_ = false; videoEnd_ = allRead_ = false; ++serial_;
+}
+
+bool Player::sounding(AVFormatContext *f, int stream) {
+    avcodec_free_context(&speaker_); swr_free(&mixer_); mixFormat_ = -1; if (stream < 0) return false;
+    const AVStream *s = f->streams[stream]; const AVCodec *k = avcodec_find_decoder(s->codecpar->codec_id); if (!k) return false;
+    speaker_ = avcodec_alloc_context3(k); if (avcodec_parameters_to_context(speaker_, s->codecpar) < 0) return false;
+    speaker_->pkt_timebase = s->time_base; const int e = avcodec_open2(speaker_, k, nullptr); if (e < 0) logLine("film: no sound: %s", why(e).c_str());
+    return e >= 0;
+}
+void Player::hear(AVFrame *f, double base) {
+    if (mixFormat_ != f->format || mixRate_ != f->sample_rate || mixLayout_ != f->ch_layout.nb_channels) {
+        swr_free(&mixer_); const AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO; AVChannelLayout from{}; if (f->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC) av_channel_layout_default(&from, f->ch_layout.nb_channels); else av_channel_layout_copy(&from, &f->ch_layout);
+        const int e = swr_alloc_set_opts2(&mixer_, &stereo, AV_SAMPLE_FMT_S16, kRate, &from, AVSampleFormat(f->format), f->sample_rate, 0, nullptr); av_channel_layout_uninit(&from);
+        if (e < 0 || swr_init(mixer_) < 0) { swr_free(&mixer_); return; }
+        mixFormat_ = f->format; mixRate_ = f->sample_rate; mixLayout_ = f->ch_layout.nb_channels;
+    }
+    std::vector<int16_t> out(size_t(swr_get_out_samples(mixer_, f->nb_samples)) * 2); uint8_t *to = reinterpret_cast<uint8_t *>(out.data());
+    const int n = swr_convert(mixer_, &to, int(out.size() / 2), const_cast<const uint8_t **>(f->extended_data), f->nb_samples); if (n <= 0) return;
+    const double at = f->best_effort_timestamp == AV_NOPTS_VALUE ? -1 : double(f->best_effort_timestamp) * base - begin_;
+    std::lock_guard l(m_);
+    if (heardAt_ > size_t(kRate) * 2) { heard_.erase(heard_.begin(), heard_.begin() + std::ptrdiff_t(heardAt_)); heardAt_ = 0; }
+    double end = heardTime_ + double((heard_.size() - heardAt_) / 2) / kRate; size_t skip = 0;
+    if (heard_.size() == heardAt_) { if (at < 0) return; heardTime_ = end = at; }
+    else if (at >= 0 && at - end > .04 && at - end < 10) { heard_.resize(heard_.size() + size_t((at - end) * kRate) * 2, 0); end = at; }      // a hole in it
+    if (end < from_) { skip = std::min(size_t(n), size_t((from_ - end) * kRate)); if (heard_.size() == heardAt_) heardTime_ += double(skip) / kRate; else skip = 0; }
+    heard_.insert(heard_.end(), out.begin() + std::ptrdiff_t(skip * 2), out.begin() + std::ptrdiff_t(n) * 2);
+}
+
+void Player::read(std::string url, std::vector<std::string> headers, double start) {
+    const bool local = url.find("://") == std::string::npos; std::string trouble;
+    AVIOContext *io = nullptr; AVFormatContext *f = nullptr;
+    if (!local) {
+        if (!file_.open(url, headers, trouble)) { fail(trouble); return; }
+        const auto get = [](void *p, uint8_t *to, int n) { const int r = static_cast<net::File *>(p)->read(to, n); return r > 0 ? r : r == 0 ? AVERROR_EOF : AVERROR(EIO); };
+        const auto to = [](void *p, int64_t where, int how) -> int64_t { net::File &n = *static_cast<net::File *>(p); int64_t at = n.position(); const int64_t r = move(at, n.size(), where, how); return r < 0 || (how & AVSEEK_SIZE) ? r : n.seek(at) ? at : AVERROR(EIO); };
+        io = avio_alloc_context(static_cast<uint8_t *>(av_malloc(1 << 18)), 1 << 18, 0, &file_, get, nullptr, to); io->seekable = file_.canSeek() ? AVIO_SEEKABLE_NORMAL : 0;
+    }
+    f = avformat_alloc_context(); f->pb = io; f->interrupt_callback = { [](void *p) { return int(static_cast<std::atomic<bool> *>(p)->load()); }, &stop_ };
+    const std::unique_ptr<int, std::function<void(int *)>> tidy(new int, [&](int *p) { delete p; avformat_close_input(&f); if (io) { av_freep(&io->buffer); avio_context_free(&io); } });
+    int e = avformat_open_input(&f, local ? url.c_str() : nullptr, nullptr, nullptr); if (e >= 0) e = avformat_find_stream_info(f, nullptr);
+    if (e < 0) { fail(why(e)); return; }
+    const int v = av_find_best_stream(f, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0); int a = av_find_best_stream(f, AVMEDIA_TYPE_AUDIO, -1, v, nullptr, 0);
+    const AVCodec *k = v < 0 ? nullptr : avcodec_find_decoder(f->streams[v]->codecpar->codec_id);
+    if (!k) { fail(v < 0 ? "there is no picture in it" : std::string("no decoder for ") + avcodec_get_name(f->streams[v]->codecpar->codec_id)); return; }
+    AVStream *vs = f->streams[v]; begin_ = f->start_time == AV_NOPTS_VALUE ? 0 : std::max(0., double(f->start_time) / AV_TIME_BASE);      // (below 0: only the sound's run-up)
+    videoBase_ = av_q2d(vs->time_base); duration_ = f->duration == AV_NOPTS_VALUE ? 0 : double(f->duration) / AV_TIME_BASE;
+    video_ = avcodec_alloc_context3(k); avcodec_parameters_to_context(video_, vs->codecpar); video_->pkt_timebase = vs->time_base; video_->thread_count = std::thread::hardware_concurrency() < 4 ? 8 : std::min(int(std::thread::hardware_concurrency()) - 2, 10); video_->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
+    if ((e = avcodec_open2(video_, k, nullptr)) < 0) { fail(why(e)); return; }
+    std::vector<std::unique_ptr<Subtitles>> text(f->nb_streams); std::vector<int> textAt(f->nb_streams, -1);
+    { std::lock_guard l(m_);
+      const AVCodecParameters *p = vs->codecpar; const AVRational r = av_guess_frame_rate(f, vs, nullptr), sar = av_guess_sample_aspect_ratio(f, vs, nullptr);
+      info_ = { p->width, p->height, r.den ? av_q2d(r) : 0, double(p->width) / std::max(1, p->height) * (sar.num > 0 && sar.den > 0 ? av_q2d(sar) : 1), avcodec_get_name(p->codec_id), "", p->color_trc == AVCOL_TRC_SMPTE2084 || p->color_trc == AVCOL_TRC_ARIB_STD_B67 };
+      for (unsigned i = 0; i < f->nb_streams; ++i) {
+          AVStream *s = f->streams[i]; s->discard = int(i) == v || (s->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
+          if (s->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && avcodec_find_decoder(s->codecpar->codec_id)) { if (int(i) == a) sound_ = int(soundStreams_.size()); soundStreams_.push_back(int(i)); soundNames_.push_back(nameOf(s, true)); }
+          const AVCodecDescriptor *d = avcodec_descriptor_get(s->codecpar->codec_id);
+          if (s->codecpar->codec_type == AVMEDIA_TYPE_SUBTITLE && d && (d->props & AV_CODEC_PROP_TEXT_SUB)) { text[i] = std::make_unique<Subtitles>(s); if (text[i]->c) { f->streams[i]->discard = AVDISCARD_DEFAULT; textAt[i] = int(words_.size()); words_.push_back({ nameOf(s, false), int(i), {} }); if (s->disposition & AV_DISPOSITION_FORCED) subtitle_ = textAt[i]; } }
+      }
+      if (sound_ < int(soundNames_.size())) info_.sound = soundNames_[size_t(sound_)]; }
+    silent_ = !sounding(f, a); logLine("film: %s %dx%d%s, %.3f pictures a second, sound: %s", info_.video.c_str(), info_.width, info_.height, info_.hdr ? " HDR" : "", info_.rate, silent_ ? "none" : info_.sound.c_str());
+    if (start > 0) seekTo_ = start;
+    decoder_ = std::thread([this] { decode(); }); state_ = State::Playing;
+
+    AVPacket *p = av_packet_alloc(); AVFrame *heard = av_frame_alloc(); bool end = false;
+    while (!stop_) {
+        double to = -1;
+        { std::unique_lock l(m_);
+          // enough is read when there are seconds of both; a film whose sound lies far from its picture may take more
+          cv_.wait(l, [&] {
+              if (stop_ || seekTo_ >= 0) return true;
+              if (end) return false;
+              const double sound = double((heard_.size() - heardAt_) / 2) / kRate; const bool pictures = pieces_.size() > 8 && read_ - clock_ > kAhead; return bytes_ < kBytes && !(pictures && (silent_ || sound > kSoundAhead));
+          });
+          if (stop_) break;
+          if (seekTo_ >= 0) { to = seekTo_; clear(); from_ = to; end = false; } }
+        if (to >= 0) {
+            if (const int w = wantedSound_.exchange(-1); w >= 0) { a = soundStreams_[size_t(w)]; sound_ = w; silent_ = !sounding(f, a); }
+            e = av_seek_frame(f, -1, int64_t((to + begin_) * AV_TIME_BASE), AVSEEK_FLAG_BACKWARD); if (e < 0) logLine("film: no way to %.0f s: %s", to, why(e).c_str());
+            if (speaker_) avcodec_flush_buffers(speaker_);
+            { std::lock_guard l(m_); clock_ = to; read_ = to; if (e < 0) from_ = 0; if (seekTo_ == to) seekTo_ = -1; state_ = State::Playing; } cv_.notify_all(); continue;     // (another one may have come meanwhile)
+        }
+        e = av_read_frame(f, p);
+        if (e < 0) {
+            if (e != AVERROR_EOF && !stop_ && seekTo_ < 0) logLine("film: reading ended: %s", why(e).c_str());
+            end = true; std::lock_guard l(m_); if (seekTo_ < 0) { pieces_.push_back({ nullptr, serial_ }); allRead_ = true; } cv_.notify_all(); continue;
+        }
+        const int s = p->stream_index; const AVStream *stream = f->streams[s];
+        if (s == v) {
+            std::lock_guard l(m_); const int64_t t = p->dts != AV_NOPTS_VALUE ? p->dts : p->pts; if (t != AV_NOPTS_VALUE) read_ = double(t) * videoBase_ - begin_;
+            bytes_ += size_t(p->size); AVPacket *keep = av_packet_alloc(); av_packet_move_ref(keep, p); pieces_.push_back({ keep, serial_ }); cv_.notify_all(); continue;
+        }
+        if (s == a && speaker_) { if (avcodec_send_packet(speaker_, p) >= 0) while (avcodec_receive_frame(speaker_, heard) >= 0) hear(heard, av_q2d(stream->time_base)); }
+        else if (textAt[size_t(s)] >= 0) {
+            Line n{}; if (text[size_t(s)]->line(p, stream, begin_, n.from, n.to, n.text)) { std::lock_guard l(m_); auto &w = words_[size_t(textAt[size_t(s)])].lines; const auto i = std::lower_bound(w.begin(), w.end(), n.from, [](const Line &x, double t) { return x.from < t; }); if (i == w.end() || i->from != n.from || i->text != n.text) w.insert(i, n); }
+        }
+        av_packet_unref(p);
+    }
+    av_packet_free(&p); av_frame_free(&heard);
+}
+
+void Player::decode() {
+    AVFrame *f = av_frame_alloc(); int serial = 0; bool ended = false; int bad = 0;
+    while (!stop_) {
+        Piece piece{};
+        { std::unique_lock l(m_); cv_.wait(l, [&] { return stop_ || !pieces_.empty() || serial != serial_; }); if (stop_) break;
+          if (serial != serial_) { serial = serial_; l.unlock(); avcodec_flush_buffers(video_); ended = false; continue; }
+          piece = pieces_.front(); pieces_.pop_front(); if (piece.packet) bytes_ -= size_t(piece.packet->size); }
+        cv_.notify_all();
+        const int e = avcodec_send_packet(video_, piece.packet); ended = !piece.packet; av_packet_free(&piece.packet);
+        if (e < 0 && e != AVERROR_EOF && ++bad <= 5) logLine("film: a picture could not be read: %s", why(e).c_str());
+        while (avcodec_receive_frame(video_, f) >= 0) {
+            const double at = f->best_effort_timestamp == AV_NOPTS_VALUE ? -1 : double(f->best_effort_timestamp) * videoBase_ - begin_;
+            std::unique_lock l(m_); cv_.wait(l, [&] { return stop_ || serial != serial_ || shown_.size() < kPictures; });
+            if (stop_ || serial != serial_) { av_frame_unref(f); break; }
+            const double step = info_.rate > 0 ? 1 / info_.rate : .04, when = at >= 0 ? at : shown_.empty() ? from_ : shown_.back().at + step;
+            if (when + step * .5 < from_) { av_frame_unref(f); continue; }              // (on the way to where it was asked to go)
+            AVFrame *keep = av_frame_alloc(); av_frame_move_ref(keep, f); if (counted_ != serial) { counted_ = serial; ++numbered_; }     // (nothing lies between this one and the one before the seek)
+            shown_.push_back({ keep, when, ++numbered_, serial });
+        }
+        if (ended) { std::lock_guard l(m_); if (serial == serial_) videoEnd_ = true; }
+    }
+    av_frame_free(&f);
+}
+
+bool Player::moment(double dt, Moment &out) {
+    std::unique_lock l(m_); const State s = state_; if (s != State::Playing && s != State::Ended) return false;
+    // after a seek the old picture stays until the first new one is there
+    for (size_t i = shown_.size(); i-- > 1;) if (shown_[i].serial != serial_) { av_frame_free(&shown_[i].frame); shown_.erase(shown_.begin() + std::ptrdiff_t(i)); }
+    const bool stale = !shown_.empty() && shown_.front().serial != serial_; const size_t old = stale ? 1 : 0, ready = shown_.size() - old; const double sound = double((heard_.size() - heardAt_) / 2) / kRate;
+    if (seekTo_ >= 0 || !rolling_) {
+        const bool go = seekTo_ < 0 && ((ready >= std::min<size_t>(3, kPictures - 1 - old) && (silent_ || sound > .15 || allRead_)) || (videoEnd_ && allRead_));
+        waiting_ = !go; if (go && !rolling_) { rolling_ = true; if (ready) clock_ = std::max(shown_[old].at, from_); }
+        if (go && stale && ready) { av_frame_free(&shown_.front().frame); shown_.pop_front(); }
+        if (!go) { l.unlock(); cv_.notify_all(); l.lock(); if (shown_.empty()) return false; out = { shown_.front().frame, nullptr, shown_.front().number, 0, 0 }; return true; }
+    }
+    if (!paused_ && s == State::Playing) {
+        double t = clock_ + dt; const double heard = heardTime_ - 2 * 256. / kRate;
+        if (!silent_ && heard_.size() > heardAt_ && heardOn_) { const double off = heard - t; t += std::fabs(off) > .2 ? off : off * .03; }
+        const double last = shown_.empty() ? t : shown_.back().at;
+        if (shown_.size() < 2 && !videoEnd_ && t > last + .1) { t = last; rolling_ = false; waiting_ = true; }     // the network is too slow: wait for more
+        clock_ = t;
+        if (videoEnd_ && shown_.size() < 2 && t > last + .1 && (silent_ || heard_.size() == heardAt_)) state_ = State::Ended;
+    }
+    while (shown_.size() > 1 && shown_[1].at <= clock_) { av_frame_free(&shown_.front().frame); shown_.pop_front(); }
+    if (shown_.empty()) return false;
+    out = { shown_[0].frame, nullptr, shown_[0].number, 0, 0 };
+    if (shown_.size() > 1 && shown_[1].number == shown_[0].number + 1) { const double step = shown_[1].at - shown_[0].at; if (step > .004 && step < .11) { out.to = shown_[1].frame; out.step = step; out.part = std::clamp((clock_ - shown_[0].at) / step, 0., 1.); } }
+    l.unlock(); cv_.notify_all(); return true;
+}
+
+void Player::audio(int16_t *to, int count) {
+    std::unique_lock l(m_, std::try_to_lock); if (!l || state_ != State::Playing) return;
+    heardOn_ = rolling_ && !paused_ && !silent_; if (!heardOn_) return;
+    size_t have = (heard_.size() - heardAt_) / 2; const double off = heardTime_ - clock_;
+    if (off < -.2 && have) { const size_t skip = std::min(have, size_t(-off * kRate)); heardAt_ += skip * 2; heardTime_ += double(skip) / kRate; have -= skip; }    // it is behind (after a pause in the network)
+    else if (off > .2) return;                         // it is not its time yet
+    const size_t n = std::min(have, size_t(count));
+    for (size_t i = 0; i < n * 2; ++i) to[i] = int16_t(std::clamp(int(to[i]) + int(heard_[heardAt_ + i]), -32768, 32767));
+    heardAt_ += n * 2; heardTime_ += double(n) / kRate; l.unlock(); cv_.notify_all();
+}
+
+// ---- subtitles
+
+void Player::addSubtitle(const std::string &name, const std::string &file) {
+    Bytes b{ reinterpret_cast<const uint8_t *>(file.data()), int64_t(file.size()), 0 }; AVFormatContext *f = avformat_alloc_context();
+    AVIOContext *io = avio_alloc_context(static_cast<uint8_t *>(av_malloc(1 << 14)), 1 << 14, 0, &b, [](void *p, uint8_t *to, int n) { Bytes &x = *static_cast<Bytes *>(p); const int k = int(std::min<int64_t>(n, x.size - x.at)); if (k <= 0) return AVERROR_EOF; std::memcpy(to, x.data + x.at, size_t(k)); x.at += k; return k; }, nullptr, [](void *p, int64_t to, int how) { Bytes &x = *static_cast<Bytes *>(p); return move(x.at, x.size, to, how); });
+    f->pb = io; Words w{ name.empty() ? "SRT" : name, -1, {} };
+    if (avformat_open_input(&f, nullptr, nullptr, nullptr) >= 0) {
+        if (f->nb_streams) { Subtitles s(f->streams[0]); AVPacket *p = av_packet_alloc(); while (av_read_frame(f, p) >= 0) { Line n{}; if (p->stream_index == 0 && s.line(p, f->streams[0], 0, n.from, n.to, n.text)) w.lines.push_back(n); av_packet_unref(p); } av_packet_free(&p); }
+        avformat_close_input(&f);
+    }
+    av_freep(&io->buffer); avio_context_free(&io); if (w.lines.empty()) return;
+    std::stable_sort(w.lines.begin(), w.lines.end(), [](const Line &x, const Line &y) { return x.from < y.from; });
+    std::lock_guard l(m_); if (state_ != State::Closed) words_.push_back(std::move(w));
+}
+std::string Player::line() {
+    std::lock_guard l(m_); const int i = subtitle_; if (i < 0 || i >= int(words_.size())) return {};
+    std::string out; const double t = clock_; const auto &w = words_[size_t(i)].lines; auto at = std::upper_bound(w.begin(), w.end(), t, [](double x, const Line &y) { return x < y.from; });
+    for (int back = 0; at != w.begin() && back < 12; ++back) { --at; if (t < at->to) out = at->text + (out.empty() ? "" : "\n" + out); }
+    return out;
+}
+
+}  // namespace vey

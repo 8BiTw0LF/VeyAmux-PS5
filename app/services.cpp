@@ -18,7 +18,7 @@ const std::vector<Service> &remoteServices() {
 }
 const std::vector<Service> &streamServices() {
     static const std::vector<Service> all = {
-        { "Jellyfin", icon::folder, "", "jellyfin*", "jellyfin.org" }, { "Plex", icon::tv, "", "plex", "" }, { "YouTube", icon::play, "", "youtube", "" },
+        { "Jellyfin", icon::folder, "", "", "own" }, { "Plex", icon::tv, "", "", "own" }, { "YouTube", icon::play, "", "youtube", "" },
     };
     return all;
 }
@@ -51,7 +51,7 @@ std::vector<ServiceEntry> findServices(const std::vector<Game> &installed, bool 
     std::vector<ServiceEntry> out, missing;
     for (const Service &s : all) {
         const auto g = std::find_if(installed.begin(), installed.end(), [&](const Game &x) { return fits(s, x); });
-        if (g != installed.end()) out.push_back({ s.name, g->id, s.from, s.icon, g->icon }); else missing.push_back({ s.name, "", s.from, s.icon, 0 });
+        if (std::strcmp(s.from, "own") == 0) out.push_back({ s.name, "", s.from, s.icon, 0 }); else if (g != installed.end()) out.push_back({ s.name, g->id, s.from, s.icon, g->icon }); else missing.push_back({ s.name, "", s.from, s.icon, 0 });
     }
     out.insert(out.end(), missing.begin(), missing.end());
     return out;
