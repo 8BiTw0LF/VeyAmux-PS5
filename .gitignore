@@ -5,3 +5,4 @@ klog/
 imgui.ini
 cores/out/
 /FNT*.TMP
+__pycache__/
