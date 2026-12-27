@@ -12,7 +12,7 @@ int main() {
     const auto r = findServices(on, false), s = findServices(on, true);
     check(r.size() == remoteServices().size() && r[0].id == "PPSA99002" && r[0].name == "Moonlight" && r[0].picture == 7 && r[1].id == "PPSA12345", "Remote Play: the installed ones come first");
     check(named(r, "GeForce NOW") && named(r, "GeForce NOW")->id.empty() && !named(r, "GeForce NOW")->from.empty(), "one that is missing says where it comes from");
-    check(s.size() == streamServices().size() && named(s, "YouTube")->id == "PPSA00007" && named(s, "Jellyfin")->id == "PPSA85300", "Streaming: found by name, however it is written");
+    check(s.size() == streamServices().size() && named(s, "YouTube")->id == "PPSA00007" && named(s, "Jellyfin")->own() && named(s, "Plex")->own(), "Streaming: Jellyfin and Plex are VeyAmux's own, YouTube is found by name");
     check(!named(s, "DRTV") && !named(s, "Netflix") && named(s, "Plex")->id.empty(), "nothing that was not asked for");
     int games = 0; for (const Game &g : on) if (!isService(g)) ++games;
     check(games == 4 && !isService(on[0]) && !isService(on[3]) && !isService(on[7]) && !isService(on[9]), "games stay games");

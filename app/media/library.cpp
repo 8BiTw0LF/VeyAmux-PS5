@@ -7,6 +7,7 @@
 #include <fstream>
 #include <utility>
 
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -17,7 +18,7 @@ namespace vey {
 
 namespace {
 using J = nlohmann::json;
-constexpr const char *kVersion = "0.4";
+constexpr const char *kVersion = "0.3.1";
 J parse(const std::string &s) { return J::parse(s, nullptr, false); }
 const J &at(const J &j, const char *key) { static const J none; if (!j.is_object()) return none; const auto i = j.find(key); return i == j.end() ? none : *i; }
 bool has(const J &j, const char *key) { return j.is_object() && j.find(key) != j.end(); }
@@ -91,7 +92,8 @@ void MediaLibrary::load() {
 void MediaLibrary::save() {
     J list = J::array(); for (const Server &s : servers_) list.push_back({ { "id", s.id }, { "kind", s.kind }, { "name", s.name }, { "url", s.url }, { "user", s.user }, { "token", s.token }, { "uris", s.uris } });
     const std::string file = folder_ + "/servers.json", part = file + ".new"; const std::string all = J{ { "device", device_ }, { "servers", list } }.dump(1, ' ', false, J::error_handler_t::replace);
-    unlink(part.c_str()); const mode_t mask = umask(0077); bool ok = false; { std::ofstream f(part); f << all; ok = bool(f.flush()); } umask(mask);
+    unlink(part.c_str()); bool ok = false;      // (made for VeyAmux only before anything is written to it)
+    if (const int fd = ::open(part.c_str(), O_CREAT | O_EXCL | O_WRONLY, 0600); fd >= 0) { ::close(fd); std::ofstream f(part); f << all; ok = bool(f.flush()); }
     if (!ok || std::rename(part.c_str(), file.c_str()) != 0) logLine("media: the servers could not be kept");
 }
 std::vector<std::string> MediaLibrary::headers(const Server &s) const {

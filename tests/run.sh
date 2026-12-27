@@ -7,6 +7,13 @@ g++ -std=c++20 -O2 -Wall -I"$root/app" -I"$root/external" "$root/tests/music_tes
 g++ -std=c++20 -O1 -Wall -Wextra -Werror -I"$root/app" "$root/tests/pacing_test.cpp" -o "$work/pacing"; "$work/pacing"
 g++ -std=c++20 -O1 -Wall -Wextra -Werror -iquote "$root/app" "$root/tests/cut_test.cpp" -o "$work/cut"; "$work/cut"
 g++ -std=c++20 -O1 -Wall -Wextra -Werror -iquote "$root/app" "$root/tests/services_test.cpp" "$root/app/services.cpp" -o "$work/services"; "$work/services"
+# films: Jellyfin and Plex against a made-up server, and the player against films made here
+"$root/installer/net.sh" pc > /dev/null; "$root/media/build.sh" pc > /dev/null; n=$root/.deps/net/pc; m=$root/.deps/media/pc; export NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
+python3 "$root/tests/films.py" "$work/films" 2> /dev/null; python3 "$root/tests/media_server.py" "$work/films" 18600 "$work/media.log" & server=$!; trap 'kill ${pid:-} ${server:-} 2>/dev/null || true; rm -r "$work"' EXIT
+curls=("$n"/lib/libcurl.a "$n"/lib/libmbedtls.a "$n"/lib/libmbedx509.a "$n"/lib/libmbedcrypto.a); film=("$m"/lib/libavformat.a "$m"/lib/libavcodec.a "$m"/lib/libswresample.a "$m"/lib/libavutil.a "$m"/lib/libdav1d.a)
+build=(g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -Wno-missing-field-initializers -Wno-deprecated-declarations -fsanitize=address,undefined -DPS5_HOST_REFERENCE -isystem "$n/include" -isystem "$m/include")
+"${build[@]}" "$root/tests/library_test.cpp" "$root/app/media/library.cpp" "$root/app/media/net.cpp" "${curls[@]}" -lpthread -o "$work/library"; "$work/library" http://127.0.0.1:18600 "$work/lib/media" "$work/media.log"
+"${build[@]}" "$root/tests/player_test.cpp" "$root/app/media/player.cpp" "$root/app/media/net.cpp" "${film[@]}" "${curls[@]}" -lpthread -lm -o "$work/player"; "$work/player" "$work/films"
 gcc -Wall -Wextra -Werror -fsanitize=address,undefined -g -DVEYD_HOST "$root/helper/veyamuxd.c" -o "$work/veyamuxd"
 python3 "$root/tests/helper_test.py" "$work"
 gcc -Wall -Wextra -Werror -fsanitize=address,undefined -g -DIMPORTS_LOWEST=4096 -I"$root/tests/stubs" "$root/tests/imports_test.c" "$root/helper/imports.c" -o "$work/imports"; "$work/imports"

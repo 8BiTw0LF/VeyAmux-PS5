@@ -16,6 +16,14 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
      GeForce NOW (OpenNOW PS5, GPL-3.0), til sidst YouTube.
    - TizenTube er et script til `youtube.com/tv` og kræver en browsermotor (fx WebKit fra ProsperoWeb). PS5-browserne (ProsperoWeb, BrowserPS5) har ingen
      WebRTC, så Xbox Cloud og GeForce NOW skal have egne klienter.
+   - **Jellyfin og Plex er bygget (27. december 2026), ikke prøvet på konsollen.** `app/media/`: `net` (curl og Mbed TLS), `library` (samme kald som Linux'
+     `MediaLibrary.cpp`), `player` (FFmpeg 7.1.2 og dav1d; lyden er uret), `film` (farver, HDR til SDR, og `Between` mellem filmens billeder), `pages`.
+     - Kun direkte afspilning: serveren omregner ikke (HLS mangler). Billed-undertekster (PGS) og surround mangler. Søgning mangler.
+     - Afkodning sker på processoren. Hardware (`sceVideodec2`) er næste skridt, hvis 4K er for tungt.
+     - En titels stikforbindelser kan kun gøres ikke-blokerende med `SO_NBIO` (0x1200). `umask`, `pipe2` og `if_nametoindex` findes ikke i en titel.
+     - Nøglerne ligger i `/data/veyamux/media/servers.json` (kun læsbar for VeyAmux), aldrig i adresser eller log.
+     - Usikkert på konsollen: om søgningen på netværket (UDP 7359) er tilladt, om skærmen dæmpes under en film, og farten.
+     - Prøver: `tests/library_test.cpp` mod `tests/media_server.py`, `tests/player_test.cpp` med film fra `tests/films.py`.
    - **`app/between`** er den fælles vej: den kører listen af trin fra `framegen/veyamux/plan.c` i titlens Vulkan, på to billeder i enhver størrelse fra
      512 x 384. Testen og retro-spillene bruger den nu; video og streams skal også. MihawkGen er fjernet: på samme klip i 720p gav den 33,02 dB mod
      34,94 dB for vores egen. På tegnet pixelgrafik (256 x 224 forstørret 4 gange) giver vores 35,1 dB. Farten på konsollen er ikke målt.
