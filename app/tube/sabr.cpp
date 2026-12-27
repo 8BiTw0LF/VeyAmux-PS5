@@ -139,6 +139,8 @@ bool Pieces::fill() {
 }
 bool Pieces::begin(double at, std::string &error) {
     if (!google(track_.url)) { error = "YouTube: no server"; return false; }
+    if (begun_ && !done_ && !chunks_.empty() && at == from_) return true;             // (it was tried just now)
+    from_ = at;
     if (url_.empty()) url_ = track_.url;
     chunks_.clear(); chunk_ = 0; done_ = 0; first_ = last_ = {}; next_ = uint64_t(std::max(0., at) * 1000); begun_ = ended_ = false; error_.clear();
     if (!fill()) { error = error_.empty() ? "stopped" : error_; return false; }

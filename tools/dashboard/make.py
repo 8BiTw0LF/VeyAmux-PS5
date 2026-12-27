@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The pictures behind VeyAmux on the console's home screen: make.py [FOLDER]. Writes pic0.png (while it is picked) and pic1.png (while it starts), 3840 x
 2160. The console draws its own things on top: the row of games (to 29 % down), the title and the button (the left third below 60 %), and the time played
-(at the right below 77 %). The words stay clear of all of them. Needs numpy, Pillow and Chrome."""
+(at the right below 77 %). The words stay clear of all of them. The home screen takes a picture in only when a title
+is installed (PS5_ArtSwap found that out): VeyAmux installed before it had one must be taken off and added again once, in ShadowMount+. Needs numpy, Pillow and Chrome."""
 import pathlib, subprocess, sys, tempfile
 import numpy as np
 from PIL import Image

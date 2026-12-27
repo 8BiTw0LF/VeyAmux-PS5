@@ -86,7 +86,7 @@ def player(q, name, mine):
     if v == 'gone0000001': return {'playabilityStatus': {'status': 'ERROR', 'reason': 'Video unavailable'}}
     if v == 'later000001': return {'playabilityStatus': {'status': 'LIVE_STREAM_OFFLINE', 'reason': 'Premieres in 2 hours'}, 'videoDetails': video}
     if v == 'live0000001': return {**ok, 'videoDetails': {**video, 'isLive': True}, 'streamingData': {'hlsManifestUrl': f'{here}/live/master.m3u8'}}
-    if v.startswith(('pieces', 'proof')): return {**ok, **words, 'streamingData': {'serverAbrStreamingUrl': f'{here}/videoplayback?v={v}&rn=7', 'adaptiveFormats': [f(248, 'video/webm; codecs="vp9"', width=640, height=360, fps=30), f(251, 'audio/webm; codecs="opus"')]}, 'playerConfig': {'mediaCommonConfig': {'mediaUstreamerRequestConfig': {'videoPlaybackUstreamerConfig': base64.urlsafe_b64encode(b'config').decode().rstrip('=')}}}}
+    if v.startswith(('pieces', 'proof')) or (mine and v == 'member00001'): return {**ok, **words, 'streamingData': {'serverAbrStreamingUrl': f'{here}/videoplayback?v={v}&rn=7', 'adaptiveFormats': [f(248, 'video/webm; codecs="vp9"', width=640, height=360, fps=30), f(251, 'audio/webm; codecs="opus"')]}, 'playerConfig': {'mediaCommonConfig': {'mediaUstreamerRequestConfig': {'videoPlaybackUstreamerConfig': base64.urlsafe_b64encode(b'config').decode().rstrip('=')}}}}
     if name == 'TVHTML5': return {**ok, 'streamingData': {'adaptiveFormats': [f(248, 'video/webm; codecs="vp9"', width=640, height=360, fps=30, signatureCipher='s=1'), *[{**x, 'url': x['url']+'&n=abc'} for x in sound]]}}       # locked, and no other way: the next client
     return {**ok, **words, 'streamingData': {'adaptiveFormats': [f(248, 'video/webm; codecs="vp9"', width=640, height=360, fps=30, url=url('v.webm'), contentLength=size('v.webm')), f(134, 'video/mp4; codecs="avc1"', width=320, height=180, fps=30, url=url('small.mp4'), contentLength=size('small.mp4')), *sound]}}
 start = time.time()
@@ -121,6 +121,7 @@ class H(http.server.BaseHTTPRequestHandler):
         log.write(f'nothing at {self.path}\n'); self.send(404)
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get('Content-Length', 0))); u = urlparse(self.path); p = u.path
+        if p.startswith('/videoplayback') and b'member' in u.query.encode(): log.write('refused\n'); return self.send(403)      # (yes to the question, no to the video: so it was for the user, signed in)
         if p.startswith('/videoplayback'): return self.send(200, sabr(body, parse_qs(u.query)['v'][0]), 'application/vnd.yt-ump')
         q = json.loads(body); mine = self.headers.get('Authorization') == 'Bearer ACCESS2'
         if p == '/o/oauth2/device/code': assert q['client_id'].startswith('861-') and q['model_name'] == 'ytlr::'; return self.send(200, {'device_code': 'DEV', 'user_code': 'ABC-DEF-GHI', 'verification_url': 'https://www.youtube.com/activate', 'expires_in': 1800, 'interval': 1})

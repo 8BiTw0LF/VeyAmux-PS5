@@ -282,12 +282,15 @@ bool YouTube::subscribed() { std::lock_guard l(m_); return subscribed_; }
 
 void YouTube::look(TubeItem item, double from, int film) {
     bool signedIn; int last, height; { std::lock_guard l(m_); signedIn = !refresh_.empty(); last = lastVoice_; height = wish_.height; } net::Line lines[2]; lines[1].cookies = true; std::string reason; const Text *why = &tr::tubeCannot;
-    static const int guest[5] = { Tv, Vision, OldTv, Web, Phone }, member[5] = { Tv, OldTv, Vision, Web, Phone };
+    static const int guest[5] = { Tv, Vision, OldTv, Web, Phone }, member[5] = { Tv, Vision, OldTv, Web, Phone };
+    // Yes to a question is not yes to its video: a voice counts only when the first of it comes
+    const auto start = [&](const tube::Answer &a) { if (a.live) return 0.; std::lock_guard l(m_); if (from >= 0) return from; double t = 0; for (const Seen &s : seen_) if (s.item.id == item.id && s.length > 0 && s.at > 10 && s.at < s.length * .95) t = s.at; return t == 0 && item.seen > 2 && item.seen < 95 ? a.length * item.seen / 100 : t; };
+    const auto comes = [&](const std::string &url, const std::vector<std::string> &as) { net::Request r; r.url = url; r.headers = as; r.headers.push_back("Range: bytes=0-1"); r.stop = &quit_; r.seconds = 10; const int s = net::fetch(r).status; if (s != 206 && s != 200) logLine("tube: its file: %d", s); return s == 206 || s == 200; };
+    std::vector<int> failed; const auto shut = [&](int voice) { logLine("tube: %s's videos do not come; another way is tried", kVoices[voice].tag); why = &tr::tubeRefused; failed.push_back(voice); };
     const auto ready = [&](Reel r, const tube::Answer &a, int voice, const std::string &what) {
-        double start = from; std::lock_guard l(m_); if (film != film_) return true;
-        if (start < 0) { start = 0; for (const Seen &s : seen_) if (s.item.id == item.id && s.length > 0 && s.at > 10 && s.at < s.length * .95) start = s.at; if (start == 0 && item.seen > 2 && item.seen < 95) start = a.length * item.seen / 100; }
-        if (a.live) start = 0;
-        r.start = start; r.duration = a.live ? 0 : a.length; reel_ = r; state_ = State::Ready; lastVoice_ = voice; from_ = at_ = start; length_ = a.length; if (now_.title.empty()) now_.title = a.title; if (now_.channel.empty()) now_.channel = a.channel; now_.channelId = a.channelId; now_.live = a.live; logLine("tube: %s, as %s", what.c_str(), kVoices[voice].tag); return true;
+        const double begin = start(a); std::lock_guard l(m_); if (film != film_) return true;
+        for (const int f : failed) shut_[f] = clockNow() + 600;       // (only now is it known that it was not the video)
+        r.start = begin; r.duration = a.live ? 0 : a.length; reel_ = r; state_ = State::Ready; lastVoice_ = voice; from_ = at_ = begin; length_ = a.length; if (now_.title.empty()) now_.title = a.title; if (now_.channel.empty()) now_.channel = a.channel; now_.channelId = a.channelId; now_.live = a.live; logLine("tube: %s, as %s", what.c_str(), kVoices[voice].tag); return true;
     };
     for (int k = 0; k < 5 && !quit_ && film == film_; ++k) {
         const int voice = signedIn ? member[k] : guest[(k + int(std::find(guest, guest + 5, last) - guest)) % 5]; const bool mine = signedIn && (voice == Tv || voice == OldTv); about(lines[mine], mine); Known known; std::string cpn; { std::lock_guard l(m_); known = known_[mine]; cpn = nonce_; }
@@ -300,10 +303,11 @@ void YouTube::look(TubeItem item, double from, int film) {
         if (a.status != "OK") {
             logLine("tube: as %s: %s", kVoices[voice].tag, a.status.c_str()); if (!a.reason.empty()) reason = a.reason;
             if (a.soon) { why = &tr::tubeSoon; break; }
-            if (a.status == "LOGIN_REQUIRED" || a.status == "AGE_CHECK_REQUIRED" || a.status == "AGE_VERIFICATION_REQUIRED" || a.status == "CONTENT_CHECK_REQUIRED") { why = signedIn ? &tr::tubeCannot : &tr::tubeSignInVideo; break; }        // (YouTube wants to know who is watching: that is for the viewer to answer)
+            if (a.status == "LOGIN_REQUIRED" || a.status == "AGE_CHECK_REQUIRED" || a.status == "AGE_VERIFICATION_REQUIRED" || a.status == "CONTENT_CHECK_REQUIRED") { if (signedIn && !mine) continue; why = signedIn ? &tr::tubeCannot : &tr::tubeSignInVideo; break; }        // (YouTube wants to know who is watching: that is for the viewer to answer)
             continue;
         }
         if (a.id != item.id) continue;
+        if (!a.live) { std::lock_guard l(m_); if (k < 4 && shut_[voice] > clockNow()) { why = &tr::tubeRefused; continue; } }
         const std::vector<std::string> as = { std::string("User-Agent: ") + kVoices[voice].agent };
         if (a.live) {
             if (a.hls.empty()) continue;
@@ -311,10 +315,11 @@ void YouTube::look(TubeItem item, double from, int film) {
             Reel reel; reel.picture = std::make_shared<Hls>(all[0].url, as); if (!all[0].sound.empty()) reel.sound = std::make_shared<Hls>(all[0].sound, as); ready(reel, a, voice, "live, " + std::to_string(all[0].height) + " lines"); return;
         }
         tube::Format p, s;
-        if (tube::pick(a, height, false, p, s)) { Reel reel; reel.picture = std::make_shared<WebFile>(p.url, as, 10 << 20); reel.sound = std::make_shared<WebFile>(s.url, as, 4 << 20, size_t(12) << 20); ready(reel, a, voice, p.kind + " " + std::to_string(p.width) + "x" + std::to_string(p.height) + " at " + std::to_string(p.fps) + ", " + s.kind); }
+        if (tube::pick(a, height, false, p, s)) { if (!comes(p.url, as) || !comes(s.url, as)) { shut(voice); continue; } Reel reel; reel.picture = std::make_shared<WebFile>(p.url, as, 10 << 20); reel.sound = std::make_shared<WebFile>(s.url, as, 4 << 20, size_t(12) << 20); ready(reel, a, voice, p.kind + " " + std::to_string(p.width) + "x" + std::to_string(p.height) + " at " + std::to_string(p.fps) + ", " + s.kind); }
         else if (const std::string config = sabr::bytes(a.config); !config.empty() && sabr::google(a.sabr) && tube::pick(a, height, true, p, s)) {
             sabr::Track t; t.url = a.sabr; t.agent = kVoices[voice].agent; t.config = config; t.video = a.id; t.version = kVoices[voice].version; if (voice == Tv && !known.version.empty()) t.version = known.version; t.picture = sabr::format(unsigned(p.tag), p.modified, p.tags); t.sound = sabr::format(unsigned(s.tag), s.modified, s.tags); t.client = unsigned(std::atoi(kVoices[voice].number)); t.pictureTag = unsigned(p.tag); t.soundTag = unsigned(s.tag); t.bitrate = unsigned(std::max(1, p.bits)); t.soundBitrate = unsigned(std::max(1, s.bits)); t.height = unsigned(p.height);
-            Reel reel; reel.picture = std::make_shared<sabr::Pieces>(t, false); reel.sound = std::make_shared<sabr::Pieces>(t, true); ready(reel, a, voice, p.kind + " " + std::to_string(p.width) + "x" + std::to_string(p.height) + " at " + std::to_string(p.fps) + " in pieces, " + s.kind);
+            auto picture = std::make_shared<sabr::Pieces>(t, false); if (std::string no; !picture->begin(start(a), no)) { if (quit_ || film != film_) return; shut(voice); continue; }
+            Reel reel; reel.picture = picture; reel.sound = std::make_shared<sabr::Pieces>(t, true); ready(reel, a, voice, p.kind + " " + std::to_string(p.width) + "x" + std::to_string(p.height) + " at " + std::to_string(p.fps) + " in pieces, " + s.kind);
         } else { logLine("tube: as %s: nothing to play in %zu formats", kVoices[voice].tag, a.formats.size()); continue; }
         // what is said in it: in the viewer's language, in English, and as it is; and made into the viewer's language when nobody wrote that
         std::vector<tube::Answer::Words> want; const std::string own = kTongues[language_]; const auto is = [](const tube::Answer::Words &w, const std::string &l) { return w.language.compare(0, 2, l == "nb" ? "no" : l) == 0 || w.language.compare(0, 2, l) == 0; };
