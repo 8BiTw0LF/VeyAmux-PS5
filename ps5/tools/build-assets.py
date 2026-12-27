@@ -25,6 +25,7 @@ import json
 import os
 import shutil
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -65,8 +66,15 @@ def download(url, sha256):
         return target
     print(f"download {url}")
     request = urllib.request.Request(url, headers={"User-Agent": "ps5-vulkan-samples-asset-build"})
-    with urllib.request.urlopen(request, timeout=120) as response:
-        data = response.read()
+    for wait in (5, 20, 60, 0):                        # (a busy server is asked again)
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                data = response.read()
+            break
+        except OSError:
+            if not wait:
+                raise
+            time.sleep(wait)
     actual = hashlib.sha256(data).hexdigest()
     if actual != sha256:
         sys.exit(f"{url}: sha256 {actual}, expected {sha256}")
