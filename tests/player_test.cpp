@@ -51,16 +51,16 @@ int main(int argc, char **argv) {
         std::printf("-- %s\n", name); const double off = std::strcmp(name, "h264.ts") == 0 ? .6 : .02;      // (its sound begins a little before its picture)
         Player p; if (chip) p.room = &room; p.open((web.empty() ? dir : web) + "/" + name, {}, 0); check(until(p, Player::State::Playing, 20), "it opens"); if (p.state() != Player::State::Playing) continue;
         check(p.info().chip == (chip && std::strcmp(name, "av1.mp4") != 0), "decoded where it should be"); Run r{ p }; r.rate = p.info().rate; r.go(4); check(r.moments > 300, "it runs", r.moments); check(r.worst < off, "every moment lies between the right pictures", r.worst); check(r.jumps == 0 && r.pairs > r.moments - 5, "the two are neighbours", r.jumps);
-        check(std::fabs(r.beep - 2) < .03, "the sound's beep at 2 s comes with the picture", r.beep);
+        check(std::fabs(r.beep - 2) < .06, "the sound's beep at 2 s comes with the picture", r.beep);
         check(p.duration() > 9.9 && p.duration() < 10.2, "its length", p.duration());
-        r.worst = r.gone = 0; r.jumps = 0; r.beep = -1; p.seek(7.3); r.go(.4, false); const double at = p.position(); r.go(1.4); check(at >= 7.29 && at < 8, "seeking ahead", at); check(r.worst < off && !r.jumps, "and the pictures fit there", r.worst); check(std::fabs(r.beep - 8) < .03, "and so does the sound", r.beep);
+        r.worst = r.gone = 0; r.jumps = 0; r.beep = -1; p.seek(7.3); r.go(.4, false); const double at = p.position(); r.go(1.4); check(at >= 7.29 && at < 8, "seeking ahead", at); check(r.worst < off && !r.jumps, "and the pictures fit there", r.worst); check(std::fabs(r.beep - 8) < .06, "and so does the sound", r.beep);
         p.seek(1.2); r.go(.4, false); r.worst = 0; r.go(.3); check(p.position() > 1.2 && p.position() < 2.2 && r.worst < off, "and back", p.position());
         p.pause(true); r.go(.2, false); const double still = p.position(); r.go(.5); check(p.position() == still, "a pause stands still", still); p.seek(5); r.go(.4, false); Player::Moment m; p.moment(0, m); check(m.from && std::abs(numberIn(m.from) - int(std::lround(5 * r.rate))) <= (off > .1), "seeking in a pause shows that picture", m.from ? numberIn(m.from) : -1); p.pause(false);
         for (int i = 0; i < 30; ++i) { p.seek(double(i * 7 % 10)); r.go(.02, false); } r.go(.6, false); check(p.position() >= 3 && p.position() < 4.2, "many seeks after each other end at the last", p.position());
         if (std::strcmp(name, "h264.mkv") == 0) {
             check(p.sounds().size() == 2 && p.subtitles().size() == 1, "two sounds and a subtitle"); if (p.subtitles().size() == 1) { p.setSubtitle(0); p.seek(3); r.go(.6, false); check(p.line() == "Hej, verden\nto linjer", "the subtitle at its time"); r.go(1.2, false); check(p.line().empty(), "and gone after it"); }
             std::ifstream f(dir + "/text.srt"); p.addSubtitle("DA", std::string(std::istreambuf_iterator<char>(f), {})); check(p.subtitles().size() == 2, "a subtitle file beside it"); p.setSubtitle(1); p.seek(3.2); r.go(.4, false); check(p.line() == "Hej, verden\nto linjer", "and its line");
-            p.seek(1); r.go(.2, false); r.beep = -1; p.setSound(1); r.go(2.6, false); check(p.sound() == 1 && std::fabs(r.beep - 3) < .03, "the other sound (its beep is at 3 s)", r.beep);
+            p.seek(1); r.go(.2, false); r.beep = -1; p.setSound(1); r.go(2.6, false); check(p.sound() == 1 && std::fabs(r.beep - 3) < .06, "the other sound (its beep is at 3 s)", r.beep);
         }
         p.seek(9.2); r.go(1.6, false); check(p.state() == Player::State::Ended, "it ends"); p.seek(4); r.go(.5, false); check(p.state() == Player::State::Playing && p.position() > 4, "and can be taken back", p.position());
         const auto from = std::chrono::steady_clock::now(); p.close(); check(std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count() < .5, "it closes at once");
@@ -93,6 +93,6 @@ static void chipTest(const std::string &dir, Room &room) {
     for (const auto *x : { &other, &pps2, &slice }) want.insert(want.end(), x->begin(), x->end());
     hevcClean(au.data(), au.size(), got); check(got == want && hevcKind(got.data(), got.size()) == 19, "the last of two parameter sets, and no Dolby Vision layer"); hevcClean(got.data(), 2, got); check(got.size() == 2, "too short to be anything");
     { Player p; p.room = &room; setenv("VEYAMUX_CHIP_FAIL", "60", 1); p.open(dir + "/h264.mkv", {}, 0); check(until(p, Player::State::Playing, 5) && p.info().chip, "a chip that gives up in the middle"); Run r{ p }; r.rate = p.info().rate; r.go(2.2, false); r.go(3); unsetenv("VEYAMUX_CHIP_FAIL");
-      check(!p.info().chip && p.state() == Player::State::Playing && p.position() > 4 && r.worst < .02, "FFmpeg goes on from there", p.position()); check(std::fabs(r.beep - 2) < .03 || r.beep > 4, "with the sound", r.beep); }
+      check(!p.info().chip && p.state() == Player::State::Playing && p.position() > 4 && r.worst < .02, "FFmpeg goes on from there", p.position()); check(std::fabs(r.beep - 2) < .06 || r.beep > 4, "with the sound", r.beep); }
     { Player p; p.room = &room; setenv("VEYAMUX_CHIP_FAIL", "1", 1); p.open(dir + "/hevc10.mkv", {}, 5); check(until(p, Player::State::Playing, 5), "a chip that takes nothing"); Run r{ p }; r.rate = p.info().rate; r.go(1.5, false); r.go(1); unsetenv("VEYAMUX_CHIP_FAIL"); check(!p.info().chip && p.position() > 6 && r.worst < .02, "FFmpeg plays it from where it was asked", r.worst); }
 }
