@@ -120,7 +120,9 @@ Picture *Film::draw(VkCommandBuffer cmd, uint32_t slot, const Player::Moment &m,
     const double every = 1 / std::max(refresh, 24.); generating_ = smooth && fits && m.step > every * 1.4; double part = m.part;
     if (twice && generating_) { part = .5; if (m.part < .5 - every / m.step * .1) return &from; }                            // one picture between two, each for as long as the other
     if (!generating_ || part < every / m.step * .2) return &from;
-    if (!tried_) { tried_ = true; std::string error; if (!between_.open(device_, shaders_ + "fg-", from.width, from.height, slots_, error)) logLine("film: %s", error.c_str()); }
+    if (!tried_) { tried_ = true; std::string error; const bool made = between_.open(device_, shaders_ + "fg-", from.width, from.height, slots_, error, true, slow_ ? "" : network_); if (!error.empty()) logLine("film: %s", error.c_str()); if (made) logLine("film: frame generation at %u x %u%s", from.width, from.height, between_.network() ? ", with MihawkGen" : ""); }
+    // more than half of the time a picture has, again and again: the network is left out, then
+    if (between_.network() && ms_ > 550 * m.step) { if (++busy_ > 60) { logLine("film: %.1f ms for each added picture is too much: without MihawkGen", double(ms_)); slow_ = true; busy_ = 0; ms_ = 0; vkDeviceWaitIdle(device_->logicalDevice); between_.close(); tried_ = false; generating_ = false; return &from; } } else busy_ = 0;
     if (!between_.ready()) { generating_ = false; return &from; }
     Picture &to = real_[(m.number + 1) % 3]; const bool fresh = number_[(m.number + 1) % 3] != m.number + 1;
     if (fresh) { if (!convert(cmd, slot, 1, m.to, to)) return &from; number_[(m.number + 1) % 3] = m.number + 1; }

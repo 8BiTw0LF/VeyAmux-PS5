@@ -95,7 +95,8 @@ bool Pieces::answer(std::string_view body) {
         if (type != 20 && type != 35 && type != 42 && type != 43 && type != 58) continue;
         Fields f; if (p.size() > 65536 || !f.parse(p)) return no("a broken part", type);
         if (type == 43) { const std::string to(f.b(1)); if (!google(to)) return no("sent elsewhere"); url_ = to; moved_ = true; }
-        if (type == 58 && f.n(1) >= 2) return no("asks for proof that this is its own app", unsigned(f.n(1)));
+        if (type == 58 && f.n(1) == 2) unsure_ = true;
+        if (type == 58 && f.n(1) > 2) return no("asks for proof that this is its own app", unsigned(f.n(1)));
         if (type == 35) { if (f.b(7).size() > 8192) return no("a broken part", type); if (!f.b(7).empty()) cookie_ = std::string(f.b(7)); wait_ = std::min<uint64_t>(f.n(4), 30000); }
         if (type == 42) { Fields x; if (x.parse(f.b(2)) && x.n(1) == tag) if (const uint64_t end = f.n(4, UINT64_MAX); end <= INT32_MAX) lastNumber_ = end; }
         if (type == 20) {
@@ -134,7 +135,7 @@ bool Pieces::fill() {
         if (!chunks_.empty()) return true;
         if (!ended_ && !moved_) for (uint64_t w = std::clamp<uint64_t>(wait_, 100, 5000); w && !stop_;) { const uint64_t n = std::min<uint64_t>(w, 50); std::this_thread::sleep_for(std::chrono::milliseconds(n)); w -= n; }
     }
-    if (!stop_) error_ = "YouTube sends nothing";
+    if (!stop_) { error_ = "YouTube sends nothing"; refused_ = unsure_.load(); }
     return false;
 }
 bool Pieces::begin(double at, std::string &error) {

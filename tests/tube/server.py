@@ -22,7 +22,7 @@ if not (d/'apart').exists():                           # a broadcast that has be
 def clusters(p):                                       # the head of a webm, and its clusters with the time each begins at
     b = p.read_bytes(); at = [m.start() for m in re.finditer(b'\x1f\x43\xb6\x75', b)]; out = []
     for i, a in enumerate(at):
-        e = at[i+1] if i+1 < len(at) else len(b); t = b.index(b'\xe7', a+4, a+24); n = b[t+1] & 0x7f; when = int.from_bytes(b[t+2:t+2+n], 'big'); s = b.index(b'\xa3', t+2+n)+1; s += 1+next(k for k in range(8) if b[s] >> (7-k) & 1)+2
+        e = at[i+1] if i+1 < len(at) else len(b); t = b.index(b'\xe7', a+4, a+24); n = b[t+1] & 0x7f; when = int.from_bytes(b[t+2:t+2+n], 'big'); s = b.index(b'\xa3', t+2+n)+1; s += 1+next(k for k in range(8) if b[s] >> (7-k) & 1)+3
         if out and (not b[s] & 0x80 or when-out[-1][0] < 1900): out[-1] = (out[-1][0], out[-1][1]+b[a:e])       # a piece begins with a whole picture
         else: out.append((when, b[a:e]))
     return b[:at[0]], out
@@ -53,6 +53,9 @@ def sabr(body, vid):
     q = fields(body); st = fields(q[1][0]); tag = 251 if st[40][0] == 1 else 248; when = st[28][0]; head, all = pieces[tag]; end = SECONDS*1000; assert q[5][0] == b'config' and q[19]; o = b''; have = fields(q[3][0])[5][0] if 3 in q else -1
     if vid == 'pieces00002' and 'go' not in state['refused']: state['refused'].add('go'); return part(43, raw(1, f'{here}/videoplayback/other?v={vid}'.encode()))         # another server first
     if vid == 'proof000001': return part(58, num(1, 3)+num(2, 1))
+    if vid.startswith('soon'):                           # gives it for some seconds, and then wants proof
+        o = part(58, num(1, 2)+num(2, 1))
+        if when > 9000: return part(58, num(1, 3)+num(2, 1))
     i = next((k for k in range(len(all)-1, -1, -1) if all[k][0] <= when), 0) if have < 0 else have+1; form = raw(13, num(1, tag)+num(2, 5))
     o += part(42, raw(1, vid.encode())+raw(2, num(1, tag))+num(4, len(all)-1)+num(3, end)); h = 0
     if 2 not in q: o += part(20, num(1, h)+raw(2, vid.encode())+num(3, tag)+num(8, 1)+form+num(14, len(head)))+part(21, ump(h)+head)+part(22, ump(h)); h = 1
@@ -95,7 +98,7 @@ def player(q, name, mine):
     if v == 'later000001': return {'playabilityStatus': {'status': 'LIVE_STREAM_OFFLINE', 'reason': 'Premieres in 2 hours'}, 'videoDetails': video}
     if v in ('live0000002', 'live0000003'): return {**ok, 'videoDetails': {**video, 'isLive': True}, 'streamingData': {'hlsManifestUrl': f'{here}/live/apart{v[-1]}.m3u8'}}
     if v == 'live0000001': return {**ok, 'videoDetails': {**video, 'isLive': True}, 'streamingData': {'hlsManifestUrl': f'{here}/live/master.m3u8'}}
-    if v.startswith(('pieces', 'proof')) or (mine and v == 'member00001'): return {**ok, **words, 'streamingData': {'serverAbrStreamingUrl': f'{here}/videoplayback?v={v}&rn=7', 'adaptiveFormats': [f(248, 'video/webm; codecs="vp9"', width=640, height=360, fps=30), f(251, 'audio/webm; codecs="opus"')]}, 'playerConfig': {'mediaCommonConfig': {'mediaUstreamerRequestConfig': {'videoPlaybackUstreamerConfig': base64.urlsafe_b64encode(b'config').decode().rstrip('=')}}}}
+    if v.startswith(('pieces', 'proof', 'soon')) or (mine and v == 'member00001'): return {**ok, **words, 'streamingData': {**({'hlsManifestUrl': f'{here}/vod/master3.m3u8'} if v == 'soon0000001' and name != 'TVHTML5' else {}), 'serverAbrStreamingUrl': f'{here}/videoplayback?v={v}&rn=7', 'adaptiveFormats': [f(248, 'video/webm; codecs="vp9"', width=640, height=360, fps=30), f(251, 'audio/webm; codecs="opus"')]}, 'playerConfig': {'mediaCommonConfig': {'mediaUstreamerRequestConfig': {'videoPlaybackUstreamerConfig': base64.urlsafe_b64encode(b'config').decode().rstrip('=')}}}}
     if v.startswith('parts') and name != 'TVHTML5': return {**ok, 'streamingData': {'hlsManifestUrl': f'{here}/vod/master{v[-1]}.m3u8', 'adaptiveFormats': [f(248, 'video/webm; codecs="vp9"', width=640, height=360, fps=30, url=url('v.webm'), contentLength=size('v.webm')), *sound]}}
     if name == 'TVHTML5': return {**ok, 'streamingData': {'adaptiveFormats': [f(248, 'video/webm; codecs="vp9"', width=640, height=360, fps=30, signatureCipher='s=1'), *[{**x, 'url': x['url']+'&n=abc'} for x in sound]]}}       # locked, and no other way: the next client
     return {**ok, **words, 'streamingData': {'adaptiveFormats': [f(248, 'video/webm; codecs="vp9"', width=640, height=360, fps=30, url=url('v.webm'), contentLength=size('v.webm')), f(134, 'video/mp4; codecs="avc1"', width=320, height=180, fps=30, url=url('small.mp4'), contentLength=size('small.mp4')), *sound]}}
@@ -122,6 +125,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if p.startswith('/live/apart'): return self.send(200, f'#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="s",DEFAULT=YES,URI="{"c" if p[11] == "2" else "n"}.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=900000,CODECS="avc1.4d401f,mp4a.40.2",RESOLUTION=640x360,FRAME-RATE=30,AUDIO="a"\nb.m3u8\n')
         if p in ('/live/list.m3u8', '/live/b.m3u8', '/live/c.m3u8', '/live/n.m3u8'): k = 's' if p[6] == 'l' else p[6]; n = 4+min(int((time.time()-state['on air'])/2), 8); return self.send(200, f'#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:{max(0, n-4)}\n'+''.join(f'#EXTINF:2.0,\n/files/{k}{i:03}.{"ts" if k in "sb" else "aac"}\n' for i in range(max(0, n-4), n)))
         if p == '/vod/master1.m3u8': return self.send(200, '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,CODECS="avc1.4d401f,mp4a.40.2",RESOLUTION=640x360,FRAME-RATE=30\ns.m3u8\n')
+        if p == '/vod/master3.m3u8': return self.send(302, '', Location='/vod/lower.m3u8')
+        if p == '/vod/lower.m3u8': return self.send(200, '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=300000,CODECS="avc1.4d401f,mp4a.40.2",RESOLUTION=320x180,FRAME-RATE=30\ns.m3u8\n')
         if p == '/vod/master2.m3u8': return self.send(200, '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="s",DEFAULT=YES,URI="c.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=900000,CODECS="avc1.4d401f,mp4a.40.2",RESOLUTION=640x360,FRAME-RATE=30,AUDIO="a"\nb.m3u8\n')
         if p.startswith('/vod/'): k = p[5]; return self.send(200, '#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-PLAYLIST-TYPE:VOD\n'+''.join(f'#EXTINF:2.0,\n/files/{k}{i:03}.{"ts" if k in "sb" else "aac"}\n' for i in range(12))+'#EXT-X-ENDLIST\n')
         if p.startswith('/files/'):

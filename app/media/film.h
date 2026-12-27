@@ -10,7 +10,7 @@ namespace vey {
 
 class Film : public ChipRoom {
 public:
-    void open(vks::VulkanDevice *device, const std::string &shaders, uint32_t slots) { device_ = device; shaders_ = shaders; slots_ = slots; }      // shaders: "<folder>/"
+    void open(vks::VulkanDevice *device, const std::string &shaders, uint32_t slots, const std::string &network) { device_ = device; shaders_ = shaders; slots_ = slots; network_ = network; }      // shaders: "<folder>/"; network: MihawkGen's file
     void close();
     void begin();                                      // another film: nothing before belongs to it
     bool make(size_t bytes, int count, uint8_t **at) override;                       // memory for the console's decoder (from its own thread)
@@ -30,9 +30,9 @@ private:
     bool prepare(const AVFrame *f);
     bool convert(VkCommandBuffer cmd, uint32_t slot, uint32_t set, const AVFrame *f, Picture &to);
     void free();
-    vks::VulkanDevice *device_ = nullptr; Gpu gpu_; std::string shaders_; uint32_t slots_ = 0;
+    vks::VulkanDevice *device_ = nullptr; Gpu gpu_; std::string shaders_, network_; uint32_t slots_ = 0;
     Picture plane_[3], real_[3], made_; int64_t number_[3] = { -1, -1, -1 }, count_ = 0, pair_ = -1; Between between_;
-    int format_ = -1, planes_ = 3, width_ = 0, height_ = 0; bool failed_ = false, tried_ = false, generating_ = false; uint32_t turn_ = 0;
+    int format_ = -1, planes_ = 3, width_ = 0, height_ = 0; bool failed_ = false, tried_ = false, generating_ = false, slow_ = false; uint32_t turn_ = 0, busy_ = 0;
     VkDescriptorSetLayout layout_ = VK_NULL_HANDLE; VkPipelineLayout pipeLayout_ = VK_NULL_HANDLE; VkPipeline pipe_ = VK_NULL_HANDLE; VkDescriptorPool pool_ = VK_NULL_HANDLE; VkSampler sampler_ = VK_NULL_HANDLE; VkQueryPool timer_ = VK_NULL_HANDLE;
     std::vector<VkDescriptorSet> sets_; std::vector<vks::Buffer> staging_; std::vector<uint8_t> timed_; vks::Buffer numbers_; float ms_ = 0;
 };

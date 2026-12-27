@@ -14,6 +14,7 @@ VeyAmux now runs on a real console: a PS5 Pro with firmware 14.42, with Mr. Boom
 - **Plex, RetroAchievements and everything else on the internet works now:** the console refused the way VeyAmux opened its connections.
 - **Games that cannot have 120 Hz say so** before they start with frame generation: the PS5 only gives 120 Hz to games made for it.
 - **Remote Play and Streaming** on the front page. For Xbox Cloud Gaming and GeForce NOW VeyAmux opens the console's apps for now, and says where a missing one comes from. *Settings* is on the Options button now.
+- **Frame generation in films without ghosts:** the same two methods together as in VeyAmux for Linux (its own and Mihawk's MihawkGen). What moves too fast to follow stays as the film has it.
 - **VeyAmux's own frame generation everywhere**: the test and the retro games now use the method from the Linux version too, the same as in PS5 games.
 - **The frame rate test is Abyssal Garden**, the world under water from VeyAmux for Linux. It flies by itself, or swim with the sticks and L2/R2. Its world is built the first time you open it, which takes a while.
 - **The Code theme's music** is only its drums and a dark atmosphere now; the synthesizer that took over is gone.

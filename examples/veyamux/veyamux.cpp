@@ -146,7 +146,7 @@ public:
         app_.updater.installer = PS5_APP_ROOT "/VeyAmux-Installer.elf";
         app_.test = ps5.frameBudget > 0;
         app_.load();
-        app_.library.titleRoot = PS5_APP_ROOT; net::start(PS5_APP_ROOT "/assets/cacert.pem"); film_.open(vulkanDevice, getShadersPath() + "veyamux/", maxConcurrentFrames);
+        app_.library.titleRoot = PS5_APP_ROOT; net::start(PS5_APP_ROOT "/assets/cacert.pem"); film_.open(vulkanDevice, getShadersPath() + "veyamux/", maxConcurrentFrames, getAssetPath() + "network.fgw");
         app_.player.room = app_.live.room = &film_; app_.moon.rumble = pad_player_vibrate; app_.moon.triggers = [](int p, const uint8_t *c) { pad_player_triggers(p, c); };
 #if defined(PS5_HOST_REFERENCE)
         app_.dataFolder = PS5_APP_ROOT "/data/veyamux";

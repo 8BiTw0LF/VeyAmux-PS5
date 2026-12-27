@@ -74,7 +74,7 @@ linked to. Use only games you own and files from hardware you own.
 Downloading or sharing games, BIOS files, firmware or keys you do not own is
 piracy: do not do it, and do not ask for help with it.
 
-Licences: VeyAmux's own code is GPL-3.0-or-later; the foundation
+Licences: VeyAmux's own code and MihawkGen are GPL-3.0-or-later; the foundation
 (PS5 Vulkan Template, Sascha Willems' Vulkan examples) is MIT.
 It links the PS5 platform layer{kit}, which {are} GPL-3.0-or-later, so the
 title as distributed is under GPL-3.0-or-later as a whole, and its complete
@@ -113,7 +113,7 @@ def main():
         id="title", name=f"{name}: its program, the foundation (Sascha Willems' Vulkan examples and base class, the PS5 layer) "
                          "and the libraries in its tree (Dear ImGui, libktx, tinygltf with stb_image and nlohmann json, "
                          "volk, the Vulkan headers, glm)",
-        licence="GPL-3.0-or-later (VeyAmux); MIT (the foundation, the examples, stb_vorbis, Dear ImGui, tinygltf, volk, glm); Apache-2.0 (libktx); "
+        licence="GPL-3.0-or-later (VeyAmux, MihawkGen); MIT (the foundation, the examples, stb_vorbis, Dear ImGui, tinygltf, volk, glm); Apache-2.0 (libktx); "
                 "Apache-2.0 OR MIT (the Vulkan headers)",
         copyright=["Copyright (c) 2016-2026 Sascha Willems", "Copyright (C) 2026 Mihawk", "and each library's authors"],
         artifacts=["eboot.bin", "shaders/"], texts="licenses/title/",

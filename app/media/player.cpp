@@ -216,7 +216,7 @@ void Player::read(Reel reel, std::string path) {
         e = av_read_frame(listen ? g : f, p);
         if (e < 0) {
             if (e != AVERROR_EOF && !stop_ && seekTo_ < 0) logLine("film: reading ended: %s", why(e).c_str());
-            if (e == AVERROR(EIO) && reel.picture && !stop_ && seekTo_ < 0) { fail("it stopped coming"); break; }      // (not its end)
+            const AVIOContext *io = (listen ? g : f)->pb; if ((e == AVERROR(EIO) || (io && io->error == AVERROR(EIO))) && reel.picture && !stop_ && seekTo_ < 0) { fail("it stopped coming"); break; }      // (not its end)
             std::lock_guard l(m_); if (listen) soundEnd = true; else end = true;
             if (seekTo_ < 0) { if (!listen) pieces_.push_back({ nullptr, serial_ }); allRead_ = end && soundEnd; } cv_.notify_all(); continue;
         }
@@ -314,7 +314,9 @@ bool Player::moment(double dt, Moment &out) {
 }
 
 void Player::audio(int16_t *to, int count, int channels, bool head) {
-    std::unique_lock l(m_, std::try_to_lock); if (!l || state_ != State::Playing) return;
+    // (whoever has it is done in a moment; a round left out would be heard as a crack)
+    std::unique_lock l(m_, std::try_to_lock); for (int i = 0; i < 40 && !l; ++i) { std::this_thread::sleep_for(std::chrono::microseconds(50)); (void)l.try_lock(); }
+    if (!l || state_ != State::Playing) return;
     heardOn_ = rolling_ && !paused_ && !silent_; if (!heardOn_) return;
     const size_t of = size_t(heardOf_); size_t have = heardCount(); const double off = heardTime_ - clock_;
     if (off < -.2 && have) { const size_t skip = std::min(have, size_t(-off * kRate)); heardAt_ += skip * of; heardTime_ += double(skip) / kRate; have -= skip; }    // it is behind (after a pause in the network)

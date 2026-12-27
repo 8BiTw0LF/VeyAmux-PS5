@@ -83,7 +83,8 @@ struct Call {                                          // what every request has
         if (kept) { kept->curl = c; curl_easy_reset(c); if (kept->cookies) curl_easy_setopt(c, CURLOPT_COOKIEFILE, ""); }
         for (const std::string &h : headers) list = curl_slist_append(list, h.c_str());
         // (an access key is for this server only, and headers follow along: so no answer from elsewhere is asked for)
-        curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, headers.empty() ? 1L : 0L); curl_easy_setopt(c, CURLOPT_MAXREDIRS, 5L);
+        const bool plain = std::all_of(headers.begin(), headers.end(), [](const std::string &h) { return h.compare(0, 11, "User-Agent:") == 0 || h.compare(0, 6, "Range:") == 0; });
+        curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, plain ? 1L : 0L); curl_easy_setopt(c, CURLOPT_MAXREDIRS, 5L);
         curl_easy_setopt(c, CURLOPT_URL, url.c_str()); curl_easy_setopt(c, CURLOPT_HTTPHEADER, list); curl_easy_setopt(c, CURLOPT_USERAGENT, "VeyAmux");
         curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "http,https"); curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "http,https"); curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
         curl_easy_setopt(c, CURLOPT_CAINFO, trusted.c_str()); curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 1L); curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 2L); curl_easy_setopt(c, CURLOPT_ERRORBUFFER, error);

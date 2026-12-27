@@ -76,7 +76,7 @@ else()
 	set(surface_platform _DIRECT2DISPLAY)
 endif()
 # VeyAmux's own parts
-file(GLOB veyamux_sources CONFIGURE_DEPENDS ${ROOT}/app/*.cpp ${ROOT}/app/core/*.cpp ${ROOT}/app/media/*.cpp ${ROOT}/app/live/*.cpp ${ROOT}/app/tube/*.cpp ${ROOT}/app/abyssal/*.cpp ${ROOT}/framegen/veyamux/*.c)
+file(GLOB veyamux_sources CONFIGURE_DEPENDS ${ROOT}/app/*.cpp ${ROOT}/app/core/*.cpp ${ROOT}/app/media/*.cpp ${ROOT}/app/live/*.cpp ${ROOT}/app/tube/*.cpp ${ROOT}/app/abyssal/*.cpp ${ROOT}/framegen/veyamux/*.c ${ROOT}/framegen/src/*.cpp)
 if(PS5_HOST_REFERENCE)
 	list(FILTER veyamux_sources EXCLUDE REGEX "/app/core/")   # (the PC loads its own cores)
 	set(deps_for pc)
@@ -135,6 +135,7 @@ target_compile_definitions(samples PRIVATE CURL_STATICLIB RC_CLIENT_SUPPORTS_HAS
 	VK_EXAMPLE_ASSETS_DIR="${app_root}/assets/"
 	VK_EXAMPLE_SHADERS_DIR="${app_root}/shaders/")
 target_include_directories(samples PRIVATE
+	${ROOT}/framegen/include
 	${ROOT}/external
 	${ROOT}/external/glm
 	${ROOT}/external/imgui

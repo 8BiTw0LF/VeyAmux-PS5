@@ -290,6 +290,18 @@
       "licence": "MPL-2.0",
       "url": "https://curl.se/docs/caextract.html",
       "changes": "none"
+    },
+    {
+      "path": "network.fgw",
+      "from": "file",
+      "source": "title/assets/network.fgw",
+      "used_by": [
+        "veyamux"
+      ],
+      "title": "MihawkGen, the trained network d5",
+      "author": "Mihawk",
+      "licence": "GPL-3.0-or-later",
+      "url": "https://github.com/mihawk-99/PS5_MihawkGen"
     }
   ]
 }

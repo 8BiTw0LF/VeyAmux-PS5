@@ -28,3 +28,5 @@ submodule) stay out, and the samples that use them get the replacements here.
 | `nexus3-code.ogg` | [Nexus 3, cyberpunk](https://github.com/8BiTw0LF/VeyAmux) (arranged by VeyAmux tools/music) | 8BiTw0LF | All rights reserved, shipped with VeyAmux by its author | veyamux |
 | `nexus3-inferno.ogg` | [Nexus 3, orchestra, played with the FluidR3 GM soundfont by Frank Wen (MIT)](https://github.com/8BiTw0LF/VeyAmux) (arranged by VeyAmux tools/music) | 8BiTw0LF | All rights reserved, shipped with VeyAmux by its author | veyamux |
 | `nexus3-retro.ogg` | [Nexus 3, chiptune](https://github.com/8BiTw0LF/VeyAmux) (arranged by VeyAmux tools/music) | 8BiTw0LF | All rights reserved, shipped with VeyAmux by its author | veyamux |
+| `cacert.pem` | [The certificates Mozilla trusts](https://curl.se/docs/caextract.html) (none) | Mozilla, curl.se/docs/caextract.html | MPL-2.0 | veyamux |
+| `network.fgw` | [MihawkGen, the trained network d5](https://github.com/mihawk-99/PS5_MihawkGen) | Mihawk | GPL-3.0-or-later | veyamux |

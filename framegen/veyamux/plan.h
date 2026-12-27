@@ -9,7 +9,7 @@ extern "C" {
 #endif
 enum { FG_LUMA, FG_FLOW, FG_FILL, FG_SELECT, FG_STILL, FG_CUT, FG_BETWEEN, FG_SHADERS };
 enum { FG_COLOUR, FG_R8, FG_R16F, FG_RGBA16F };      /* colour: as the game's pictures, 4 bytes a pixel */
-enum { FG_LEVELS = 5, FG_IMAGES = 2 + 2 + 2 * FG_LEVELS + 2 * FG_LEVELS + 2, FG_PASSES = 40, FG_INPUTS = 6, FG_NUMBERS = 16 };
+enum { FG_LEVELS = 7, FG_IMAGES = 2 + 2 + 2 * FG_LEVELS + 2 * FG_LEVELS + 2, FG_PASSES = 40, FG_INPUTS = 6, FG_NUMBERS = 16 };
 /* image numbers: the game's two pictures, ours beside them, then what we work with */
 enum { FG_GAME = 0, FG_OURS = 2, FG_WORK = 4 };
 struct fg_image { uint32_t width, height; uint8_t format; };
@@ -24,6 +24,9 @@ struct fg_plan {
     struct fg_image image[FG_IMAGES];
     struct fg_pass pass[2][FG_PASSES];
 };
+/* finest: how the motion is looked for at its finest: 0 in the whole picture, 1 at half its size, 2 at a quarter (all that the games' own code
+ * can: fg_plan_make). As VeyAmux for Linux: as fine as leaves 950 pixels across */
+int fg_plan_make_at(struct fg_plan *plan, uint32_t width, uint32_t height, int finest);
 int fg_plan_make(struct fg_plan *plan, uint32_t width, uint32_t height);   /* 0, or -1: not a size this is made for */
 #ifdef __cplusplus
 }

@@ -288,7 +288,7 @@ void YouTube::look(TubeItem item, double from, int film) {
     net::Line file; const auto comes = [&](const std::string &url, const std::vector<std::string> &as, int64_t from, int64_t count) { net::Request r; r.url = url; r.headers = as; r.headers.push_back("Range: bytes=" + std::to_string(from) + "-" + std::to_string(from + count - 1)); r.stop = &quit_; r.line = &file; r.seconds = 10; const int s = net::fetch(r).status; if (s != 206 && s != 200) logLine("tube: its file, %lld bytes at %lld: %d", static_cast<long long>(count), static_cast<long long>(from), s); return s == 206 || s == 200; };
     const auto all = [&](const tube::Format &f, const std::vector<std::string> &as) { return comes(f.url, as, 0, std::min<int64_t>(f.size, 512 << 10)) && (f.size < 4 << 20 || comes(f.url, as, f.size / 2, 64 << 10)); };      // (a few bytes come even when the rest does not)
     std::vector<int> failed; const auto shut = [&](int voice) { logLine("tube: %s's videos do not come; another way is tried", kVoices[voice].tag); why = &tr::tubeRefused; failed.push_back(voice); };
-    Reel spare; tube::Answer spareOf; int spareVoice = 0; std::string spareWhat; bool parts; { std::lock_guard l(m_); parts = shutParts_ <= clockNow(); }      // in parts, as a broadcast: when nothing else comes
+    Reel spare, maybe; tube::Answer spareOf, maybeOf; int spareVoice = 0, spareLines = 0, maybeVoice = 0, maybeLines = 0; std::string spareWhat, maybeWhat; bool parts; { std::lock_guard l(m_); parts = shutParts_ <= clockNow(); }      // in parts, as a broadcast: when nothing else comes
     const auto ready = [&](Reel r, const tube::Answer &a, int voice, const std::string &what, bool inParts = false) {
         const double begin = start(a); std::lock_guard l(m_); if (film != film_) return true;
         for (const int f : failed) shut_[f] = clockNow() + 600;       // (only now is it known that it was not the video)
@@ -310,11 +310,13 @@ void YouTube::look(TubeItem item, double from, int film) {
         }
         if (a.id != item.id) continue;
         const std::vector<std::string> as = { std::string("User-Agent: ") + kVoices[voice].agent };
-        if (!a.live && !a.hls.empty() && !spare.picture && parts) {
+        tube::Format best, with; const int most = tube::pick(a, height, true, best, with) ? std::min(best.width, best.height) : 0;       // (as fine as it is there at all)
+        if (!a.live && !a.hls.empty() && parts && (!spare.picture || spareLines < most)) {
             net::Request r; r.url = a.hls; r.headers = as; r.stop = &quit_; r.seconds = 10; const net::Reply m = net::fetch(r); const auto c = Hls::choices(m.body, a.hls, std::min(height, 2160));
-            if (!c.empty()) { spare.picture = std::make_shared<Hls>(c[0].url, as, true); if (!c[0].sound.empty()) spare.sound = std::make_shared<Hls>(c[0].sound, as, true); spareOf = a; spareVoice = voice; spareWhat = "in parts, " + std::to_string(c[0].height) + " lines"; }
+            if (!c.empty()) logLine("tube: in parts, as %s: up to %d lines of %d", kVoices[voice].tag, c[0].height, most);
+            if (!c.empty() && (!spare.picture || c[0].height > spareLines)) { spare = {}; spareLines = c[0].height; spare.picture = std::make_shared<Hls>(c[0].url, as, true); if (!c[0].sound.empty()) spare.sound = std::make_shared<Hls>(c[0].sound, as, true); spareOf = a; spareVoice = voice; spareWhat = "in parts, " + std::to_string(c[0].height) + " lines"; }
         }
-        if (!a.live) { std::lock_guard l(m_); if ((k < 4 || spare.picture) && shut_[voice] > clockNow()) { why = &tr::tubeRefused; continue; } }
+        if (!a.live) { std::lock_guard l(m_); if ((k < 4 || spare.picture) && shut_[voice] > clockNow()) { why = &tr::tubeRefused; if (spare.picture && spareLines >= most) break; continue; } }
         if (a.live) {
             if (a.hls.empty()) continue;
             net::Request r; r.url = a.hls; r.headers = as; r.stop = &quit_; const net::Reply m = net::fetch(r); const auto all = Hls::choices(m.body, a.hls, std::min(height, 2160)); if (all.empty()) continue;
@@ -325,7 +327,9 @@ void YouTube::look(TubeItem item, double from, int film) {
         else if (const std::string config = sabr::bytes(a.config); !config.empty() && sabr::google(a.sabr) && tube::pick(a, height, true, p, s)) {
             sabr::Track t; t.url = a.sabr; t.agent = kVoices[voice].agent; t.config = config; t.video = a.id; t.version = kVoices[voice].version; if (voice == Tv && !known.version.empty()) t.version = known.version; t.picture = sabr::format(unsigned(p.tag), p.modified, p.tags); t.sound = sabr::format(unsigned(s.tag), s.modified, s.tags); t.client = unsigned(std::atoi(kVoices[voice].number)); t.pictureTag = unsigned(p.tag); t.soundTag = unsigned(s.tag); t.bitrate = unsigned(std::max(1, p.bits)); t.soundBitrate = unsigned(std::max(1, s.bits)); t.height = unsigned(p.height);
             auto picture = std::make_shared<sabr::Pieces>(t, false); if (std::string no; !picture->begin(start(a), no)) { if (quit_ || film != film_) return; shut(voice); continue; }
-            Reel reel; reel.picture = picture; reel.sound = std::make_shared<sabr::Pieces>(t, true); ready(reel, a, voice, p.kind + " " + std::to_string(p.width) + "x" + std::to_string(p.height) + " at " + std::to_string(p.fps) + " in pieces, " + s.kind);
+            Reel reel; reel.picture = picture; reel.sound = std::make_shared<sabr::Pieces>(t, true);
+            if (picture->unsure()) { if (std::min(p.width, p.height) > maybeLines) { maybe = reel; maybeOf = a; maybeVoice = voice; maybeLines = std::min(p.width, p.height); maybeWhat = p.kind + " " + std::to_string(p.width) + "x" + std::to_string(p.height) + " at " + std::to_string(p.fps) + " in pieces, for as long as it comes"; } if (spare.picture && spareLines >= most) break; continue; }
+            ready(reel, a, voice, p.kind + " " + std::to_string(p.width) + "x" + std::to_string(p.height) + " at " + std::to_string(p.fps) + " in pieces, " + s.kind);
         } else if (files) { if (quit_ || film != film_) return; shut(voice); continue; }
         else { logLine("tube: as %s: nothing to play in %zu formats", kVoices[voice].tag, a.formats.size()); continue; }
         // what is said in it: in the viewer's language, in English, and as it is; and made into the viewer's language when nobody wrote that
@@ -337,6 +341,7 @@ void YouTube::look(TubeItem item, double from, int film) {
         for (const auto &w : want) { net::Request r; r.url = w.url + "&fmt=vtt"; r.headers = as; r.stop = &quit_; r.seconds = 10; const net::Reply t = net::fetch(r); std::lock_guard l(m_); if (film != film_) return; if (t.ok() && t.body.compare(0, 6, "WEBVTT") == 0) words_.push_back({ w.name, t.body }); }
         return;
     }
+    if (maybe.picture && !quit_ && maybeLines > spareLines) { ready(maybe, maybeOf, maybeVoice, maybeWhat); return; }
     if (spare.picture && !quit_) { ready(spare, spareOf, spareVoice, spareWhat, true); return; }
     std::lock_guard l(m_); if (film == film_) { state_ = State::Failed; why_ = why; whyMore_ = reason; }
 }

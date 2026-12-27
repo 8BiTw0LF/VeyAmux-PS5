@@ -20,7 +20,8 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
        script til en browser; dets funktioner er lavet efter her: ingen reklamer, SponsorBlock, DeArrow, hastighed, kø, skjul Shorts og det sete.
      - Fem klienter prøves i rækkefølge (tabellen er SmartTubes). Hele filer foretrækkes; ellers stykvis (`sabr.cpp`). Live er HLS (`media/hls.cpp`).
      - **YouTube kan svare ja til få bytes og nej (403) til resten** (set på konsollen 27. december kl. 22:46). Derfor hentes 512 KB og et stykke midtvejs, før en
-       vej vælges, filer hentes i stykker fra 512 KB til 4 MB, en vej, der afvises, prøves ikke igen de næste 10 minutter, og til sidst bruges HLS som ved live.
+       vej vælges, filer hentes i stykker fra 512 KB til 4 MB, en vej, der afvises, prøves ikke igen de næste 10 minutter, og til sidst bruges HLS som ved live. Af alle klienters HLS-lister bruges den
+       fineste (loggen: `tube: in parts, as ... up to ... lines`). Siger SABR "bevis kommer snart" (58: 2), bruges den, så længe den kommer, hvis den er finere.
      - Billede og lyd er to strømme (`Player`, `Reel`); hastighed uden ændret tonehøjde er `media/stretch.h`.
      - Login med en kode som på et tv. Nøglen ligger i `/data/veyamux/youtube/account.json` (kun læsbar for VeyAmux).
      - Virker det ikke længere, er det oftest YouTube, der har ændret sig: loggen siger `tube: as <klient>: ...`. Se efter nye tabeller i SmartTube og PStube.
@@ -64,7 +65,10 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
      - Prøvet fra ende til anden mod en opdigtet pc, der virkelig streamer (`tests/live_test.cpp`, `tests/live/`), med tabte billeder og en chip, der fejler
        eller hænger. En rigtig Sunshine har ikke været prøvet. Loggen: `moonlight:` og `live:`.
    - **`app/between`** er den fælles vej: den kører listen af trin fra `framegen/veyamux/plan.c` i titlens Vulkan, på to billeder i enhver størrelse fra
-     512 x 384. Testen og retro-spillene bruger den nu; video og streams skal også. MihawkGen er fjernet: på samme klip i 720p gav den 33,02 dB mod
+     512 x 384. Testen og retro-spillene bruger den nu; video og streams skal også. **Film og streams** får fra 28. december MihawkGens netværk ved siden af, som Linux
+     har haft som standard siden 2.5.1, og en vagt (`doubt.hlsl`, `guard.hlsl`): hvor ingen bevægelse passer, bliver filmens eget billede stående, så der ikke
+     kommer ghosting. `tools/film-quality.sh` måler den. Er den for dyr på konsollen, slår den netværket fra selv (loggen: `film: ... ms for each added picture`).
+     Til retro-spil og testen er MihawkGen ikke med: på samme klip i 720p gav den 33,02 dB mod
      34,94 dB for vores egen. På tegnet pixelgrafik (256 x 224 forstørret 4 gange) giver vores 35,1 dB. Farten på konsollen er ikke målt.
 3b. **Frame generation vælges i spillisten**, før spillet starter (27. december 2026). Der er ingen menu i selve spillet: et vindue ovenpå kan
    ikke lave billeder, og menuen krævede kode i konsollens brugerflade. Den kode er fjernet. Valget huskes for hvert spil.

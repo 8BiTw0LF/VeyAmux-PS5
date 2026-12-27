@@ -11,6 +11,13 @@ TEX(float4, back, 3);                              // the field, in its own pixe
 TEX(float4, coarseF, 4);                           // a coarser level of it: times coarseScale
 TEX(float, stable, 5);                             // still.hlsl: count / 255
 TEX(float, cut, 6);
+#ifdef NETWORK                                         // MihawkGen's network beside it, as LxInterp with q0 5.4 (not in a game). p0, p1: its scale to pixels
+TEX(float4, mhFlow, 7);                            // xy: to the previous picture, zw: to the current one
+TEX(float4, mhMask, 8);                            // x: a logit, the previous one's weight
+#define SURE 0.0
+#else
+#define SURE 1.0
+#endif
 OUT(float4, outImg, 16);
 
 float2 Field(float2 uv) { return AT(back, uv).xy * fieldScale; }
@@ -51,11 +58,11 @@ float MatchCost(float2 y, float2 c, float2 inv) {
 void main(uint3 id : SV_DispatchThreadID) {
     if (id.x >= width || id.y >= height) return;
     const int2 pix = int2(id.xy);
-    if (cut[int2(0, 0)] > 0.5) { outImg[pix] = float4(cur[pix].rgb, 1.0); return; }     // another scene: shown at once
+    if (cut[int2(0, 0)] > 0.5) { outImg[pix] = float4(cur[pix].rgb, SURE); return; }     // another scene: shown at once
     const float2 lim = float2(width, height), inv = 1.0 / lim, y = float2(pix) + 0.5;
     float2 v = Field(y * inv);
     [loop] for (uint i = 0; i < iterations; ++i) v = Field((y - tc * v) * inv);
-    if (hudThreshold > 0.0 && dot(v, v) > 0.25 && HudStatic(pix)) { outImg[pix] = float4(cur[pix].rgb, 1.0); return; }
+    if (hudThreshold > 0.0 && dot(v, v) > 0.25 && HudStatic(pix)) { outImg[pix] = float4(cur[pix].rgb, SURE); return; }
     float2 best = v; float bestE = MatchCost(y, v, inv);
     if (bestE > early && InBoth(y, v)) {
         bestE *= sigma;
@@ -77,5 +84,23 @@ void main(uint3 id : SV_DispatchThreadID) {
     if (dis > 0.0) c = lerp(c, length(Field(qc * inv) - v) <= length(Field(qp * inv) - v) ? a : b, dis);
     const bool aIn = all(qc >= 0.0) && all(qc <= lim), bIn = all(qp >= 0.0) && all(qp <= lim);
     if (aIn != bIn) c = aIn ? a : b;
+#ifdef NETWORK
+    float doubt = 0.0;                                 // for doubt.hlsl
+    if (aIn == bIn) {                                             // its picture too, weighted by how well each one's motion explains the pixel: what only one of the two pictures has is guessed there, no ghost of both
+        const float4 f = AT(mhFlow, y * inv) * float4(p0, p1, p0, p1); const float m = 1.0 / (1.0 + exp(-AT(mhMask, y * inv).x));
+        const float4 other = lerp(Sharp(true, y + f.zw), Sharp(false, y + f.xy), m); float eV = 0.0, eM = 0.0;
+        [unroll] for (int k = 0; k < 5; ++k) {
+            const float2 o = k == 0 ? float2(0, 0) : float2((k & 1) ? 1.5 : -1.5, (k & 2) ? 1.5 : -1.5);
+            const float3 dv = abs(AT(cur, (qc + o) * inv).rgb - AT(prev, (qp + o) * inv).rgb), dm = abs(AT(cur, (y + f.zw + o) * inv).rgb - AT(prev, (y + f.xy + o) * inv).rgb);
+            eV += dv.r + dv.g + dv.b; eM += dm.r + dm.g + dm.b;
+        }
+        doubt = smoothstep(0.05, 0.14, min(eV, eM) / 15.0 / (0.35 + level));
+        c = lerp(c, other, 1.0 / (1.0 + exp(clamp((eM - eV) / (0.4 * (0.2 + 0.5 * (eV + eM))), -30.0, 30.0))));
+    }
+#endif
+#ifdef NETWORK
+    outImg[pix] = float4(c.rgb, doubt);
+#else
     outImg[pix] = float4(c.rgb, 1.0);
+#endif
 }

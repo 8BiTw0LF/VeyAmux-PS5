@@ -145,7 +145,8 @@ void Live::heard(const uint8_t *data, int size) {
     if (const size_t waits = (heard_.size() - heardAt_) / of; waits > size_t(kRate) * 9 / 100) heardAt_ += (waits - size_t(kRate) * 3 / 100) * of;
 }
 void Live::audio(int16_t *to, int count, int channels, bool head) {
-    std::unique_lock l(soundM_, std::try_to_lock); if (!l || !opus_) return;
+    std::unique_lock l(soundM_, std::try_to_lock); for (int i = 0; i < 40 && !l; ++i) { std::this_thread::sleep_for(std::chrono::microseconds(50)); (void)l.try_lock(); }      // (a round left out would be heard as a crack)
+    if (!l || !opus_) return;
     const size_t of = size_t(channels_), have = (heard_.size() - heardAt_) / of; if (!rolling_ && have < size_t(kRate) / 50) return;       // it begins with 20 ms in hand, and again when it ran dry
     const size_t n = std::min(have, size_t(count)); rolling_ = n == size_t(count); speakers(heard_.data() + heardAt_, int(n), int(of), to, channels, head ? &head_ : nullptr); heardAt_ += n * of;
 }

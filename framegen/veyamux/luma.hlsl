@@ -14,6 +14,9 @@ void main(uint3 id : SV_DispatchThreadID) {
         dst[id.xy] = sqrt(max(dot(v, float3(0.2126, 0.7152, 0.0722)), 0.0));
         return;
     }
+#ifdef FINE                                            // from half the size (2), or the whole (3): not in a game
+    if (mode >= 2) { const float3 v = AT(src, (mode == 2 ? float2(id.xy) * 2.0 + 1.0 : float2(id.xy) + 0.5) * inv).rgb; dst[id.xy] = sqrt(max(dot(v, float3(0.2126, 0.7152, 0.0722)), 0.0)); return; }
+#endif
     const int2 m = int2(srcW, srcH) - 1, s = int2(id.xy) * 2;
     dst[id.xy] = 0.25 * (src[min(s, m)].x + src[min(s + int2(1, 0), m)].x + src[min(s + int2(0, 1), m)].x + src[min(s + int2(1, 1), m)].x);
 }
