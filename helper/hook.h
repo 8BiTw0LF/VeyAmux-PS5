@@ -71,19 +71,28 @@ struct hook {                                       /* in the game's memory. Sma
     /* how the game hands its commands to the chip, only counted: by each of four calls (imports.h's FLIP_SENT), with what; how often the list with the change of picture
      * was found in one, and how many others were sent before it */
     uint64_t fn_sent[4]; volatile uint32_t sent[4]; volatile uint64_t with[4][4], turn_at; volatile uint32_t found, between;
+    /* a list of our own for a game whose list is too short: our work and every change of picture go into it, and it is sent right behind the list they were meant for (as
+     * Prism5 does, HSgod, GPL-3.0). own: allowed (director.c); row: so many of the game's lists were found one after the other; waiting: ours is ready, to be sent by the
+     * same call; mine: how many were sent; missed: the game's list never came, so ours was sent without it, and that is the end of it */
+    volatile uint32_t own, row, waiting, mine, missed, by; volatile uint64_t mine_at; volatile uint32_t mine_words, unused_too;
+    /* a game that takes all of the graphics memory is told of `cut` bytes less, so that ours still fits (the idea is Swordpdf's, in ps5-mvfg; Prism5's care: what does not
+     * fit below that line gets all of the memory after all). asked: how often it asked for the size, was held below the line, and was let above it */
+    uint64_t fn_memory[4], cut; volatile uint32_t asked[3], unused_three;
     struct frames_run program[FRAMES_PROGRAMS];
     struct door door;
 };
 enum { BLOCK_NOT_ASKED, BLOCK_KIND, BLOCK_COMPRESSED, BLOCK_FEW, BLOCK_REFUSED, BLOCK_PLACE, BLOCK_TAKEN };    /* block_why */
 _Static_assert(HOOK_BUFFERS == FRAMES_SETS && HOOK_BUFFERS <= FRAMES_PROGRAMS, "as many pictures as there are programs");
 enum { HOOK_COUNT, HOOK_FRAMES, HOOK_CRT, HOOK_OLD, HOOK_SCREEN };    /* only count the pictures; with what frame generation needs; what an old screen needs; the same in a PS4 game; only a screen of 120 Hz */
+#define HOOK_OWN_ROOM 0x4000u                       /* four of them, in the last quarter of the block's head */
+#define HOOK_OWN_ROW 120u
 #define HOOK_SLOTS 4                                /* so many modules of a game may call the same function */
 #define HOOK_ROOMS 8
 #define HOOK_OPEN 24
 struct hook_room { uint64_t at, size; };            /* size 0: the end of the list */
-/* slot: the pointers, by function (as struct hook's fn; then fn_sent, which may be left out), 0: the end; code, data: rooms, the first one with a free stretch that can be read is taken; open: rooms behind any part
+/* slot: the pointers, by function (as struct hook's fn; then fn_sent and fn_memory, which may be left out; the last only with a cut), 0: the end; code, data: rooms, the first one with a free stretch that can be read is taken; open: rooms behind any part
  * that is not code, for a game whose code is locked (every one from the store, from firmware 14.42 on): the first with a stretch is allowed what it lacks */
-struct hook_place { int kind; uint64_t slot[8][HOOK_SLOTS]; struct hook_room code[HOOK_ROOMS], data[HOOK_ROOMS], open[HOOK_OPEN]; };
+struct hook_place { int kind; uint64_t slot[12][HOOK_SLOTS], cut; struct hook_room code[HOOK_ROOMS], data[HOOK_ROOMS], open[HOOK_OPEN]; };
 enum { HOOK_IN, HOOK_BIG, HOOK_STOP, HOOK_READ, HOOK_FUNCTIONS, HOOK_CODE, HOOK_DATA, HOOK_WRITE, HOOK_SET, HOOK_FLIP, HOOK_BUSY, HOOK_WAIT };
 /* HOOK_FUNCTIONS: not linked yet, or another tool's; HOOK_BUSY: another tool holds the game right now; HOOK_WAIT: the room
  * cannot be read yet (a page of a big program is not there before it is used): try again. HOOK_IN: *data is where struct hook is */

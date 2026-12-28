@@ -74,20 +74,42 @@ THERE static int hook_work(struct hook *s, struct commands *to, uint32_t now) {
     return pair + both;
 }
 
+/* our own list on its way: by the call the game sends its own with */
+static inline __attribute__((always_inline)) void send_mine(struct hook *s, uint32_t k, uint64_t d, uint64_t e, uint64_t f) {
+    volatile uint64_t at[3]; volatile uint32_t words[2]; at[0] = s->mine_at; at[1] = s->mine_words; at[2] = 0; words[0] = s->mine_words; words[1] = 0; s->waiting = 0; ++s->mine;
+    if (k) ((flip_fn)s->fn_sent[1])((uint64_t)at, (uint64_t)words, 1, d, e, f); else ((flip_fn)s->fn_sent[0])((uint64_t)at, 0, 0, d, e, f);
+}
 THERE static uint64_t hook_flip(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f) {
-    struct hook *const s = ours();
+    struct hook *const s = ours(); struct commands *const theirs = (struct commands *)a; volatile uint64_t list[8]; uint64_t packet = 0;
     s->index = (uint32_t)c; s->mode = (uint32_t)d; ++s->flips;
     if (s->door.ask != s->door.answered) hook_door(&s->door);
+    if (s->waiting) { ++s->missed; s->own = 0; send_mine(s, s->by, 0, 0, 0); }         /* (never seen to happen; the picture has to come all the same) */
+    if (s->turn_at) { s->turn_at = 0; s->row = 0; }
     const uint32_t run = s->run, now = (uint32_t)c - s->start;
-    if (run && s->first && now < s->count) { const int more = hook_work(s, (struct commands *)a, now); if (more && run == 2) { if (s->crt) { if (s->tight) c = s->first + now; } else { ++s->shown; ((flip_fn)s->fn_flip)(a, b, s->first + now, d, e, f); if (more == 2) { ++s->shown; ((flip_fn)s->fn_flip)(a, b, s->first + s->count + now, d, e, f); } } } } else s->last = NONE;     /* (ours carries the same mark: the game's buffer before this one is free from then on, and many a game waits to be told that before it goes on) */
-    const uint64_t said = ((flip_fn)s->fn_flip)(a, b, c, d, e, f); if (s->fn_sent[0]) s->turn_at = (uint64_t)((struct commands *)a)->up - 4;
+    if (run && s->first && now < s->count) {
+        if (s->own && s->row >= HOOK_OWN_ROW && !s->grows && theirs->bottom <= theirs->up && theirs->up <= theirs->down && theirs->down - theirs->up >= 80 && theirs->down - theirs->up < s->program[now].words_more + 64 + 1 && (packet = (uint64_t)((room_fn)s->fn_room)(theirs, 8))) {
+            if ((uint64_t)theirs->up == packet + 36) theirs->up[-1] = 0xffff1000u;      /* (one more than was asked for) */
+            const uint64_t at = s->block + FRAMES_RING + (uint64_t)(s->mine & 3) * HOOK_OWN_ROOM; list[0] = list[2] = at; list[1] = list[3] = at + HOOK_OWN_ROOM; list[4] = list[5] = list[6] = list[7] = 0; a = (uint64_t)list;
+        }
+        const int more = hook_work(s, (struct commands *)a, now); if (more && run == 2) { if (s->crt) { if (s->tight) c = s->first + now; } else { ++s->shown; ((flip_fn)s->fn_flip)(a, b, s->first + now, d, e, f); if (more == 2) { ++s->shown; ((flip_fn)s->fn_flip)(a, b, s->first + s->count + now, d, e, f); } } }
+    } else s->last = NONE;     /* (ours carries the same mark: the game's buffer before this one is free from then on, and many a game waits to be told that before it goes on) */
+    const uint64_t said = ((flip_fn)s->fn_flip)(a, b, c, d, e, f);
+    if (packet) { fresh((const void *)list[0], (uint32_t)(list[2] - list[0])); s->mine_at = list[0]; s->mine_words = (uint32_t)(list[2] - list[0]) / 4; s->waiting = 1; s->turn_at = packet; return packet; }
+    if (s->fn_sent[0] || s->fn_sent[1]) s->turn_at = (uint64_t)theirs->up - 4;
     return said;
 }
-/* the game's commands on their way to the chip: only looked at */
+/* the game's commands on their way to the chip: is the list with the change of picture among them? Ours goes right behind it */
 static inline __attribute__((always_inline)) uint64_t sent(uint32_t k, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f) {
     struct hook *const s = ours(); ++s->sent[k]; s->with[k][0] = a; s->with[k][1] = b; s->with[k][2] = c; s->with[k][3] = d;
-    const uint64_t at = s->turn_at; if (!k && a && at) { const volatile uint64_t *const list = (const volatile uint64_t *)a; if (at - list[0] < (uint64_t)(uint32_t)list[1] * 4) { ++s->found; s->turn_at = 0; } else ++s->between; }
-    return ((flip_fn)s->fn_sent[k])(a, b, c, d, e, f);
+    const uint64_t at = s->turn_at; int here = 0;
+    if (at && k < 2 && a) {
+        const volatile uint64_t *const lists = (const volatile uint64_t *)a; const volatile uint32_t *const words = (const volatile uint32_t *)b;     /* one: { where, words }; several: where, words, how many */
+        if (!k) here = at - lists[0] < (uint64_t)(uint32_t)lists[1] * 4; else if (b > 0xffffffffull && c && c <= 64) for (uint32_t i = 0; i < (uint32_t)c; ++i) here |= at - lists[i] < (uint64_t)words[i] * 4;
+        if (here) { ++s->found; ++s->row; s->by = k; s->turn_at = 0; } else ++s->between;
+    }
+    const uint64_t said = ((flip_fn)s->fn_sent[k])(a, b, c, d, e, f);
+    if (here && s->waiting) send_mine(s, k, d, e, f);
+    return said;
 }
 THERE static uint64_t sent_list(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f) { return sent(0, a, b, c, d, e, f); }
 THERE static uint64_t sent_lists(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f) { return sent(1, a, b, c, d, e, f); }
@@ -175,6 +197,26 @@ THERE static uint64_t hook_status(uint64_t handle, uint64_t to, uint64_t c, uint
         if (s->run == 2 && !s->crt) { const int k = s->three ? 3 : 2, up = mine ? 0 : k - 1; t[0] = (t[0] + up) / k; t[1] = (t[1] + up) / k; }
     }
     return said;
+}
+
+/* graphics memory, as the game asks for it (hook.h: cut) */
+#define MORE __attribute__((section("vey_more"), noinline, used))        /* goes along only when it is wanted, behind the rest */
+extern const unsigned char __start_vey_more[], __stop_vey_more[];
+MORE static uint64_t memory_size_of(void) { struct hook *const s = ours(); const int64_t all = ((size_fn)s->fn_memory[0])(); ++s->asked[0]; return (uint64_t)(all > (int64_t)s->cut * 4 ? all - (int64_t)s->cut : all); }
+static inline __attribute__((always_inline)) uint64_t line_of(const struct hook *s) { const int64_t all = ((size_fn)s->fn_memory[0])(); return all > (int64_t)s->cut * 4 ? (uint64_t)all - s->cut : ~0ull >> 1; }
+MORE static uint64_t memory_left(uint64_t from, uint64_t to, uint64_t align, uint64_t at, uint64_t size, uint64_t f) {
+    struct hook *const s = ours(); const uint64_t line = line_of(s); if ((int64_t)from < (int64_t)line && (int64_t)to > (int64_t)line) { ++s->asked[1]; to = line; }
+    return ((flip_fn)s->fn_memory[1])(from, to, align, at, size, f);
+}
+MORE static uint64_t memory_get(uint64_t from, uint64_t to, uint64_t size, uint64_t align, uint64_t type, uint64_t at) {
+    struct hook *const s = ours(); const uint64_t line = line_of(s);
+    if ((int64_t)from < (int64_t)line && (int64_t)to > (int64_t)line && size <= line - from) { ++s->asked[1]; const uint64_t said = ((flip_fn)s->fn_memory[2])(from, line, size, align, type, at); if (!(uint32_t)said) return said; ++s->asked[2]; }
+    return ((flip_fn)s->fn_memory[2])(from, to, size, align, type, at);
+}
+MORE static uint64_t memory_main(uint64_t size, uint64_t align, uint64_t type, uint64_t at, uint64_t e, uint64_t f) {
+    struct hook *const s = ours(); const uint64_t line = line_of(s);
+    if (s->fn_take && size <= line && line != ~0ull >> 1) { ++s->asked[1]; const uint64_t said = ((flip_fn)s->fn_take)(0, line, size, align, type, at); if (!(uint32_t)said) return said; ++s->asked[2]; }
+    return ((flip_fn)s->fn_memory[3])(size, align, type, at, e, f);
 }
 
 /* ---- a PS4 game (hook.h) */
@@ -377,9 +419,10 @@ int hook_enter(pid_t game, const struct hook_place *at, uint64_t *data, int *det
     static const char *const kernel[] = { "libkernel.sprx", "libkernel_sys.sprx", "libkernel_web.sprx", NULL }, *const agc[] = { "libSceAgc.sprx", "libSceAgc.prx", NULL }, *const video[] = { "libSceVideoOut.sprx", NULL }, *const driver[] = { "libSceAgcDriver.sprx", NULL }, *const gnm[] = { "libSceGnmDriver.sprx", "libSceGnmDriverForNeoMode.sprx", NULL };
     const struct call new_calls[4] = { { "sceAgcDcbSetFlip", agc, (uint64_t)(uintptr_t)hook_flip }, { "sceVideoOutRegisterBuffers2", video, (uint64_t)(uintptr_t)hook_register }, { "sceVideoOutSetFlipRate", video, (uint64_t)(uintptr_t)hook_pace }, { "sceVideoOutGetFlipStatus", video, (uint64_t)(uintptr_t)hook_status } },
         sent_calls[4] = { { "sceAgcDriverSubmitDcb", driver, (uint64_t)(uintptr_t)sent_list }, { "sceAgcDriverSubmitMultiDcbs", driver, (uint64_t)(uintptr_t)sent_lists }, { "sceAgcDriverSubmitCommandBuffer", driver, (uint64_t)(uintptr_t)sent_buffer }, { "sceAgcDriverSubmitMultiCommandBuffers", driver, (uint64_t)(uintptr_t)sent_buffers } },
+        memory_calls[4] = { { "sceKernelGetDirectMemorySize", kernel, (uint64_t)(uintptr_t)memory_size_of }, { "sceKernelAvailableDirectMemorySize", kernel, (uint64_t)(uintptr_t)memory_left }, { "sceKernelAllocateDirectMemory", kernel, (uint64_t)(uintptr_t)memory_get }, { "sceKernelAllocateMainDirectMemory", kernel, (uint64_t)(uintptr_t)memory_main } },
         old_calls[4] = { { "sceGnmSubmitAndFlipCommandBuffers", gnm, (uint64_t)(uintptr_t)old_submit }, { "sceGnmSubmitAndFlipCommandBuffersForWorkload", gnm, (uint64_t)(uintptr_t)old_workload }, { "sceVideoOutSubmitFlip", video, (uint64_t)(uintptr_t)old_video }, { "sceVideoOutRegisterBuffers", video, (uint64_t)(uintptr_t)old_buffers } };
-    const int old = at->kind == HOOK_OLD; const struct call *const calls = old ? old_calls : new_calls; const unsigned char *const from = old ? __start_vey_old : __start_vey_hook; const size_t size = (size_t)((old ? __stop_vey_old : __stop_vey_hook) - from);
-    static unsigned char code[0x2000]; struct hook s; int marks = 0, step, k, i;
+    const int old = at->kind == HOOK_OLD; const struct call *const calls = old ? old_calls : new_calls; const unsigned char *const from = old ? __start_vey_old : __start_vey_hook; const size_t first = (size_t)((old ? __stop_vey_old : __stop_vey_hook) - from), more = (first + 15) & ~(size_t)15, size = !old && at->cut ? more + (size_t)(__stop_vey_more - __start_vey_more) : first;
+    static unsigned char code[0x2800]; struct hook s; int marks = 0, step, k, i;
     seen[0] = 0; *detail = (int)size; memset(&s, 0, sizeof(s)); s.magic = HOOK_MAGIC; s.last = NONE; s.old = (uint32_t)old; s.crt = at->kind == HOOK_CRT || old; s.each = 1; s.bytes = s.crt ? FRAMES_CRT_BYTES : 0;
     if (size > sizeof(code)) return HOOK_BIG;
     *detail = 0; if (!hook_alive(game)) return HOOK_STOP;
@@ -392,6 +435,7 @@ int hook_enter(pid_t game, const struct hook_place *at, uint64_t *data, int *det
         step = HOOK_FUNCTIONS; for (k = 0; k < 4; ++k) if (at->slot[k][0] && (!s.fn[k] || function(game, calls[k].libraries, calls[k].name) != s.fn[k])) *detail |= 1 << k;
         if (*detail) break;
         for (k = 0; k < 4; ++k) { s.fn_sent[k] = !old && at->slot[4 + k][0] ? function(game, driver, sent_calls[k].name) : 0; for (i = 0; i < HOOK_SLOTS && at->slot[4 + k][i] && s.fn_sent[k]; ++i) { uint64_t now = 0; if (get(game, at->slot[4 + k][i], &now, 8) != 0 || now != s.fn_sent[k]) s.fn_sent[k] = 0; } }     /* (these are left out if anything is odd) */
+        s.cut = old ? 0 : at->cut; for (k = 0; k < 4 && s.cut; ++k) { s.fn_memory[k] = function(game, kernel, memory_calls[k].name); for (i = 0; i < HOOK_SLOTS && at->slot[8 + k][i]; ++i) { uint64_t now = 0; if (!s.fn_memory[0] || !s.fn_memory[k] || get(game, at->slot[8 + k][i], &now, 8) != 0 || now != s.fn_memory[k]) s.cut = 0; } }     /* (all of them or none: they have to agree) */
         s.fn_size = function(game, kernel, "sceKernelGetDirectMemorySize"); s.fn_free = function(game, kernel, "sceKernelAvailableDirectMemorySize");     /* (only to know; it goes without) */
         if (at->kind && at->kind != HOOK_SCREEN && s.fn_size && s.fn_free) {
             s.fn_take = function(game, kernel, "sceKernelAllocateDirectMemory"); s.fn_map = function(game, kernel, "sceKernelMapDirectMemory");
@@ -408,9 +452,9 @@ int hook_enter(pid_t game, const struct hook_place *at, uint64_t *data, int *det
         notes = among(game, at->data, PROT_WRITE, sizeof(s), 0, &step, detail);
         if (!notes) { const int why = step, what = *detail; notes = among(game, at->open, PROT_READ, sizeof(s), 0, &step, detail); if (!notes) { if (!at->open[0].size) *detail = what; step = why; break; }
             if (unlock(game, notes, sizeof(s), PROT_READ | PROT_WRITE, &wrote) != 0) { step = wrote < 0 ? HOOK_WAIT : HOOK_DATA; *detail = 0x100 | wrote; wrote = -1; break; } }
-        memcpy(code, from, size);
+        memset(code, 0xcc, size); memcpy(code, from, first); if (size > first) memcpy(code + more, __start_vey_more, size - more);
         for (size_t b = 0; b + 8 <= size; ++b) { uint64_t v; memcpy(&v, code + b, 8); if (v == PLACEHOLDER) { memcpy(code + b, &notes, 8); ++marks; } }
-        step = HOOK_BIG; *detail = marks; if (marks != (old ? 4 : 8)) break;
+        step = HOOK_BIG; *detail = marks; if (marks != (old ? 4 : size > first ? 12 : 8)) break;
         step = HOOK_WRITE; *detail = 0; if (put(game, notes, &s, sizeof(s)) != 0 || put(game, there, code, size) != 0) break;
         /* the pictures' function last: before it, nothing is ours; if one cannot be written, all of them are the console's again */
         static const int order[4] = { 3, 1, 2, 0 }; int in = 0; uint64_t done[4 * HOOK_SLOTS][2]; ok = 1;
@@ -419,6 +463,7 @@ int hook_enter(pid_t game, const struct hook_place *at, uint64_t *data, int *det
         }
         step = HOOK_SET; if (!ok) { while (in--) *detail |= put(game, done[in][0], &done[in][1], 8); break; }
         for (k = 0; k < 4 && !old; ++k) for (i = 0; s.fn_sent[k] && i < HOOK_SLOTS && at->slot[4 + k][i]; ++i) { const uint64_t to = there + (sent_calls[k].ours - (uint64_t)(uintptr_t)from); put(game, at->slot[4 + k][i], &to, 8); }     /* (one that cannot be written stays the console's) */
+        for (k = 0; k < 4 && s.cut; ++k) for (i = 0; i < HOOK_SLOTS && at->slot[8 + k][i]; ++i) { const uint64_t to = there + more + (memory_calls[k].ours - (uint64_t)(uintptr_t)__start_vey_more); put(game, at->slot[8 + k][i], &to, 8); }
         if (opened) *detail = 0x7f0000;
         step = HOOK_IN; *data = notes; for (i = 0; i < HOOK_ROOMS && at->code[i].size; ++i) if (there >= at->code[i].at && there < at->code[i].at + at->code[i].size) *detail = i << 16 | (int)(there - at->code[i].at);
     } while (0);

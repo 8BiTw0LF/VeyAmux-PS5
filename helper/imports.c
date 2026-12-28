@@ -8,8 +8,9 @@
 
 const char *const import_names[FLIP_KINDS] = { "sceAgcDcbSetFlip", "sceVideoOutSubmitFlip", "sceVideoOutSubmitEopFlip", "sceGnmSubmitAndFlipCommandBuffers",
     "sceGnmSubmitAndFlipCommandBuffersForWorkload", "sceVideoOutRegisterBuffers", "sceVideoOutRegisterBuffers2", "scePadReadState", "sceVideoOutSetFlipRate", "sceVideoOutGetFlipStatus",
-    "sceAgcDriverSubmitDcb", "sceAgcDriverSubmitMultiDcbs", "sceAgcDriverSubmitCommandBuffer", "sceAgcDriverSubmitMultiCommandBuffers" };
-static const char *const codes[FLIP_KINDS] = { "YUeqkyT7mEQ", "U46NwOiJpys", "j8xl+92A0q4", "xbxNatawohc", "Ga6r7H6Y0RI", "w3BY+tAEiQY", "rKBUtgRrtbk", "YndgXqQVV7c", "CBiu4mCE1DA", "SbU3dwp80lQ", "UglJIZjGssM", "6UzEidRZwkg", "b4fpgH5ZXxQ", "Fj7r9EHzF38" };
+    "sceAgcDriverSubmitDcb", "sceAgcDriverSubmitMultiDcbs", "sceAgcDriverSubmitCommandBuffer", "sceAgcDriverSubmitMultiCommandBuffers",
+    "sceKernelGetDirectMemorySize", "sceKernelAvailableDirectMemorySize", "sceKernelAllocateDirectMemory", "sceKernelAllocateMainDirectMemory" };
+static const char *const codes[FLIP_KINDS] = { "YUeqkyT7mEQ", "U46NwOiJpys", "j8xl+92A0q4", "xbxNatawohc", "Ga6r7H6Y0RI", "w3BY+tAEiQY", "rKBUtgRrtbk", "YndgXqQVV7c", "CBiu4mCE1DA", "SbU3dwp80lQ", "UglJIZjGssM", "6UzEidRZwkg", "b4fpgH5ZXxQ", "Fj7r9EHzF38", "pO96TwzOm5E", "C0f7TJcbfac", "rTXw65xmLIA", "B+vc2AO2Zrc" };
 
 struct tables { uint64_t next, prev, sysvec; uint32_t refs; uint64_t size, symbols, symbols_size, names, names_size, calls, calls_size, others, others_size; };
 struct module { uint64_t next, path, unused[2]; uint32_t refs; uint64_t handle, base, size, text_size; };

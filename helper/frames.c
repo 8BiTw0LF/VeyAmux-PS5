@@ -114,7 +114,7 @@ static int smaller(int look, uint32_t width, uint32_t height, uint64_t base, uin
             barrier(&m); if ((e = pass(&m, look, code[1], &small, &whole, NULL, 0, made, &used))) return e;
             ng_emit_stamp(&m.w, base + FRAMES_CLOCK + 8); finish(&m);
         }
-        run->words_all = (uint32_t)(m.w.at - words); run->marks_all = m.marked; run->raise = m.count;
+        run->words_all = (uint32_t)(m.w.at - words); run->marks_all = m.marked; run->words_more = run->words_all; run->marks_more = run->marks_all; run->raise = m.count;
         used = UP(used, 64); if (m.w.overflow || used + run->words_all * 4u + m.marked * 4u > FRAMES_HEAD - FRAMES_MADE) return FRAMES_ROOM;
         memcpy(made + used, words, run->words_all * 4u); run->words = here + used; used += run->words_all * 4u;
         memcpy(made + used, marks, m.marked * 4u); run->marks = here + used; used += m.marked * 4u;
@@ -188,7 +188,7 @@ int frames_crt_old(int look, const struct frames_old *as, uint64_t base, const u
         if ((e = old_pass(&m, 0, code[0], &whole, &small, made, &used, room))) return e;
         old_note(&m, base + FRAMES_CLOCK + 8, 3); old_wait(&m, base + FRAMES_DONE); old_fresh(&m); run->words_first = (uint32_t)(m.w.at - words); run->marks_first = m.marked;
         if ((e = old_pass(&m, look, code[1], &small, &whole, made, &used, room))) return e;
-        old_note(&m, base + FRAMES_CLOCK + 8, 3); old_wait(&m, base + FRAMES_DONE); old_fresh(&m); run->words_all = (uint32_t)(m.w.at - words); run->marks_all = m.marked; run->raise = m.count;
+        old_note(&m, base + FRAMES_CLOCK + 8, 3); old_wait(&m, base + FRAMES_DONE); old_fresh(&m); run->words_all = (uint32_t)(m.w.at - words); run->marks_all = m.marked; run->words_more = run->words_all; run->marks_more = run->marks_all; run->raise = m.count;
         used = UP(used, 64); if (m.w.overflow || used + run->words_all * 4u + m.marked * 4u > room) return FRAMES_ROOM;
         memcpy(made + used, words, run->words_all * 4u); run->words = here + used; used += run->words_all * 4u;
         memcpy(made + used, marks, m.marked * 4u); run->marks = here + used; used += m.marked * 4u;
