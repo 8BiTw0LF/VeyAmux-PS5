@@ -25,6 +25,7 @@
 #include "hook.h"
 #include "imports.h"
 #include "room.h"
+#include "shell.h"
 #endif
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -119,7 +120,7 @@ static int fg_quick(void) { return fg.state == FG_START || fg.state == FG_LINK |
 static void fg_told(const char *text) { record("%s", text); }
 /* the pointers among `all` that this kind of game needs. 2: all there and linked, 1: not linked yet, 0: they are not all there */
 static int fg_slots(const struct import *all, int n) {
-    static const int kinds[2][4] = { { FLIP_AGC, FLIP_BUFFERS2, -1, -1 }, { FLIP_GNM, FLIP_GNM_WORK, FLIP_VIDEO, FLIP_BUFFERS } }; const int old = fg.at.kind == HOOK_OLD; int linked = 1; memset(fg.at.slot, 0, sizeof(fg.at.slot));
+    static const int kinds[2][4] = { { FLIP_AGC, FLIP_BUFFERS2, FLIP_RATE, FLIP_STATUS }, { FLIP_GNM, FLIP_GNM_WORK, FLIP_VIDEO, FLIP_BUFFERS } }; const int old = fg.at.kind == HOOK_OLD; int linked = 1; memset(fg.at.slot, 0, sizeof(fg.at.slot));
     for (int i = 0; i < n; ++i) for (int k = 0; k < 4; ++k) if (all[i].kind == kinds[old][k] && all[i].slot && !all[i].system) { int to = 0; while (to < HOOK_SLOTS && fg.at.slot[k][to]) ++to; if (to < HOOK_SLOTS) { fg.at.slot[k][to] = all[i].slot; linked &= all[i].linked; } }
     if (old ? !fg.at.slot[3][0] || !(fg.at.slot[0][0] || fg.at.slot[1][0] || fg.at.slot[2][0]) : !fg.at.slot[0][0] || !fg.at.slot[1][0]) return 0;
     return linked ? 2 : 1;
@@ -131,7 +132,7 @@ static void fg_names(const struct import *all, int n) {      /* what the game us
 /* the program is there within moments; then the console fills its pointers in. A game whose engine is a module of its own calls the console from there; and one
  * whose own code cannot be read has such modules too, with room behind theirs */
 static void fg_link(void) {
-    static struct import all[64]; struct own own[24]; int modules, detail = 0, n = imports_find(fg.game, all, FLIP_KINDS, &modules, IMPORTS_PROGRAM), there; if (n < 0) return;
+    static struct import all[64]; struct own own[24]; int modules, detail = 0, n = imports_find(fg.game, all, 64, &modules, IMPORTS_PROGRAM), there; if (n < 0) return;
     if (fg.age < fg.next) return;
     there = fg_slots(all, n);
     if (there == 1) return;
@@ -162,9 +163,39 @@ static void fg_say(const char *when, const struct hook *h) {
         h->handle, h->set, h->count, h->start, (unsigned)(h->attribute[1] >> 32), (unsigned)h->attribute[2], (unsigned long long)h->attribute[4], (unsigned)(h->attribute[0] >> 32), (unsigned long long)h->attribute[6], (unsigned long long)(h->free >> 10), (unsigned)h->free_said);
 }
 static void fg_buffers(const struct hook *h) { for (unsigned i = 0; i < HOOK_BUFFERS && i < h->count; ++i) record("fg: buffer %u at %llx, its compression at %llx", h->start + i, (unsigned long long)h->data[i], (unsigned long long)h->meta[i]); }
+/* 120 Hz and a variable refresh rate for a game that does not ask for them (shell.h): the way is there before the game is started, and gone after it */
+static int attributes(const char *id, uint32_t out[3]);
+static int gate_told;
+static pid_t shell_process(void) {
+    int name[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0 }; size_t size = 0; pid_t found = -1; if (sysctl(name, 4, NULL, &size, NULL, 0) != 0) return -1;
+    size += 1 << 16; unsigned char *all = malloc(size); if (!all) return -1;
+    if (sysctl(name, 4, all, &size, NULL, 0) == 0) for (size_t at = 0; at + 464 <= size;) { int length, pid; memcpy(&length, all + at, 4); if (length < 464 || at + (size_t)length > size) break; memcpy(&pid, all + at + 72, 4); if (strncmp((const char *)all + at + 447, "SceShellCore", 12) == 0) found = pid; at += (size_t)length; }
+    free(all); return found;
+}
+static void gate_open(const char *id) {
+    static const char *const files[] = { "/system/vsh/SceShellCore.elf", "/system_ex/vsh/SceShellCore.elf" }, *const what[] = { "the way is open", "another tool gives the games 120 Hz already", "the shell's code cannot be read", "the call was not found", "the shell is busy", "no room", "it could not be written" };
+    uint32_t has[3]; if (id[0] != 'P') return;
+    if (!attributes(id, has)) { record("120 Hz: %s has no description to go by", id); return; }
+    if (shell_wanted(has[2]) == has[2]) { record("120 Hz: the game asks for it itself (attribute3 %x)", (unsigned)has[2]); return; }
+    struct shell_place at; struct own own; struct room code, data; unsigned char head[0x2000]; int e = -1, detail = 0; memset(&at, 0, sizeof(at)); at.pid = shell_process();
+    if (at.pid <= 0 || imports_own(at.pid, &own, 1) != 1) { record("120 Hz: the shell was not found (%d)", (int)at.pid); return; }
+    for (size_t i = 0; i < 2 && e < 0; ++i) { FILE *const f = fopen(files[i], "rb"); if (!f) continue; const size_t n = fread(head, 1, sizeof(head), f); fclose(f); e = room_find(head, n, &code, &data); if (e != 0) { record("120 Hz: %s: %d", files[i], e); return; } }
+    if (e != 0) { record("120 Hz: the shell's file cannot be read"); return; }
+    at.base = own.base; at.code = (struct hook_room){ own.base + code.at, code.size }; at.data = (struct hook_room){ own.base + data.at, data.size };
+    record("120 Hz: the shell is process %d at %llx; room behind the code %llx (%llu), behind the data %llx (%llu)", (int)at.pid, (unsigned long long)at.base, (unsigned long long)code.at, (unsigned long long)code.size, (unsigned long long)data.at, (unsigned long long)data.size);
+    e = shell_open(&at, id, has, &detail); gate_told = 0; record("120 Hz: %s (%d, %x); attributes %x %x %x%s%s", what[e], e, (unsigned)detail, (unsigned)has[0], (unsigned)has[1], (unsigned)has[2], e == SHELL_ROOM ? "; " : "", e == SHELL_ROOM ? hook_seen() : "");
+}
+static void gate_look(void) {                       /* once the game runs: what became of it */
+    struct shell_notes n; char text[600]; size_t m = 0; if (gate_told || !shell_is_open() || !shell_look(&n)) return;
+    gate_told = 1; record("120 Hz: %u descriptions read, %u of this game; attribute3 %x became %x, at word %u", n.calls, n.asked, n.before, n.after, n.at ? n.at - 1 : 0);
+    if (n.at) return;
+    for (uint32_t i = 0; i < n.words && i < SHELL_WORDS && m < sizeof(text); ++i) m += (size_t)snprintf(text + m, sizeof(text) - m, " %x", n.seen[i]);
+    if (n.asked) record("120 Hz: not found among%s", text);
+}
+static void gate_shut(void) { if (shell_is_open()) { gate_look(); record("120 Hz: %s", shell_close() ? "the shell is as it was" : "the shell is busy, once more"); } }
 static void fg_step(unsigned ms) {
     struct hook h;
-    if (fg.state == FG_OFF) return;
+    if (fg.state == FG_OFF) { static unsigned rest; if ((rest += ms) >= 1000) { rest = 0; gate_shut(); } return; }
     fg.ms += ms; fg.age += ms;
     if (fg.state == FG_START) {
         if ((fg.game = process(fg.id)) > 0) { fg.state = FG_LINK; fg.age = 0; } else if (fg.age > 40000) fg_end("the game did not start", 0);
@@ -180,7 +211,7 @@ static void fg_step(unsigned ms) {
     if (!hook_alive(fg.game)) { record("fg: %s has ended after %u s", fg.id, fg.age / 1000); fg.state = FG_OFF; return; }
     if (!hook_look(fg.game, fg.data, &h)) return;
     if (fg.state == FG_SET) {
-        if (h.registers && h.flips) { fg_say("the first pictures", &h); fg_buffers(&h); fg.state = FG_RUNS; fg.age = 0; fg.flips = h.flips; }
+        if (h.registers && h.flips) { gate_look(); fg_say("the first pictures", &h); fg_buffers(&h); fg.state = FG_RUNS; fg.age = 0; fg.flips = h.flips; }
         else if (fg.age > 30000 && !fg.said) { fg.said = 1; fg_say("nothing shown in 30 s", &h); }
         return;
     }
@@ -190,6 +221,8 @@ static void fg_step(unsigned ms) {
 #else
 static void fg_begin(const char *id, int how) { note("%s in %s", how > 1 ? "an old screen" : "frame generation", id); }
 static int fg_quick(void) { return 0; }
+static void gate_open(const char *id) { note("120 Hz for %s", id); }
+static void gate_shut(void) { }
 static void fg_step(unsigned ms) { (void)ms; }
 #endif
 
@@ -285,7 +318,14 @@ static int title_of(const char *id, char *out, size_t size) {
     if (!ok) snprintf(out, size, "%.9s", id);
     return app;
 }
-/* attribute3 of a PS5 game: with bits 0x80040 the console lets it have a screen of 120 Hz, without them never (0x80290016). -1: it does not say */
+#ifndef VEYD_HOST
+static int attributes(const char *id, uint32_t out[3]) {        /* what the console's database has of a PS5 game too */
+    static const char *const names[] = { "attribute", "attribute2", "attribute3" }; char path[512]; size_t n; char *data; if (!meta_file(id, "param.json", path, sizeof(path)) || (data = slurp(path, 4u << 20, &n)) == NULL) return 0;
+    for (int i = 0; i < 3; ++i) { const char *const at = json_value(data, names[i]); out[i] = at && isdigit((unsigned char)*at) ? (uint32_t)strtoull(at, NULL, 10) : 0; }
+    free(data); return 1;
+}
+#endif
+/* attribute3 of a PS5 game: with bit 0x40 the console lets it have a screen of 120 Hz, without it never (0x80290016), unless shell.h adds it. -1: it does not say */
 static long long attribute3(const char *id) {
     char path[512]; size_t n; char *data; long long out = -1;
     if (meta_file(id, "param.json", path, sizeof(path)) && (data = slurp(path, 4u << 20, &n)) != NULL) { const char *const at = json_value(data, "attribute3"); if (at && isdigit((unsigned char)*at)) out = strtoll(at, NULL, 10); free(data); }
@@ -416,6 +456,7 @@ int main(int argc, char **argv) {
         if (pending[0]) {                           /* wait until nothing runs in front, at most 20 s */
             char id[32];
             if (!running(id, sizeof(id)) && ++pending_ticks >= 2) {
+                if (pending_fg == 1) gate_open(pending);
                 const int said = launch(pending); note("start %s: 0x%08x", pending, (unsigned)said);
                 if (pending_fg && said >= 0) fg_begin(pending, pending_fg);
                 pending[0] = 0;
@@ -423,5 +464,5 @@ int main(int argc, char **argv) {
             else if (id[0] && ++pending_ticks > 80) { note("%s still runs: %s is not started", id, pending); pending[0] = 0; }
         }
     }
-    close(s); return 0;
+    gate_shut(); close(s); return 0;
 }

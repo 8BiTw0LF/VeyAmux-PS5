@@ -136,7 +136,7 @@ private:
     int way(const Game &g) const { const auto w = set.ways.find(g.id); return w == set.ways.end() || !wayFits(g, w->second) ? 0 : w->second; }
     static bool wayFits(const Game &g, int way) { return way != 1 || framesFit(g); }
     void nextWay(const Game &g, int by) { int w = way(g); do w = (w + by + CrtLooks + 1) % (CrtLooks + 1); while (!wayFits(g, w)); if (w) set.ways[g.id] = w; else set.ways.erase(g.id); save(); }
-    static bool framesFit(const Game &g) { return g.id.compare(0, 4, "PPSA") == 0 && !g.only60(); }    // (PS4 games show their picture another way)
+    static bool framesFit(const Game &g) { return g.id.compare(0, 4, "PPSA") == 0; }    // (PS4 games show their picture another way)
     Games::State state_ = Games::State::Looking;
     // retro games
     std::vector<RetroSystem> systems_;

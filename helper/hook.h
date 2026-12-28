@@ -25,7 +25,7 @@
 #define HOOK_MAGIC 0x334b4f4f48594556ull
 #define HOOK_BUFFERS 6u
 #define HOOK_CHUNK 1024u
-#define HOOK_RESERVE 0x6000000ull                   /* graphics memory that must be left for the game: 96 MiB */
+#define HOOK_RESERVE 0x2000000ull                   /* graphics memory that must be left for the game: 32 MiB */
 #define HOOK_RESERVE_CRT 0x800000ull                /* an old screen takes so little that 8 are enough */
 enum { DOOR_PUT = 1, DOOR_GET, DOOR_CALL };
 struct door {                                       /* one request at a time, answered by the game's own thread at its next picture */
@@ -36,7 +36,7 @@ struct door {                                       /* one request at a time, an
 };
 struct hook {                                       /* in the game's memory. Small: other tools need the room too */
     uint64_t magic;
-    union { uint64_t fn[4]; struct { uint64_t fn_flip, fn_register; }; struct { uint64_t fn_submit, fn_workload, fn_video, fn_buffers; }; };     /* what the pointers led to: a PS5 game's, a PS4 game's */
+    union { uint64_t fn[4]; struct { uint64_t fn_flip, fn_register, fn_pace, fn_status; }; struct { uint64_t fn_submit, fn_workload, fn_video, fn_buffers; }; };     /* what the pointers led to: a PS5 game's, a PS4 game's */
     uint64_t fn_size, fn_free;
     volatile uint32_t entered, registers, register_said;        /* calls begun and finished; the console's last answer */
     volatile uint32_t flips, index, mode;                       /* pictures; the last one */
@@ -53,16 +53,18 @@ struct hook {                                       /* in the game's memory. Sma
     volatile uint32_t block_why, first;             /* first: the number of our first picture on the screen, 0: they are not there */
     volatile uint32_t run;                          /* 0 nothing, 1 the work without showing it, 2 shown */
     uint32_t old;                                   /* a PS4 game */
-    uint32_t crt, bytes;                            /* 1: an old screen, not frame generation; how much memory it takes */
+    uint32_t crt, bytes, room;                      /* 1: an old screen, not frame generation; how much memory it takes, and for how many of the game's pictures that is */
     volatile uint32_t value, last, made, shown, late, full;     /* the counter; the buffer before; pictures worked on, shown, left out as the chip was behind; no room for commands */
     /* a PS4 game: how it shows its pictures (by each of three calls), and how the last list of commands of one of them looked: how many lists, its words, where
      * the console's place in it begins (0: not found), the words there and at its end; odd: pictures left alone as that was not found */
     volatile uint32_t ways[3], lists, words, place, ends[8], odd;
-    struct frames_run program[HOOK_BUFFERS];
+    /* a PS5 game: the pace it asked for (at 60 Hz: 0 every refresh, 1 every second one); twice: 1 when the screen runs at 120 Hz now, so its wish counts double, 2 when the game saw that and asked anew; what it gave its last picture */
+    volatile int32_t wish; volatile uint32_t twice, half, unused; volatile uint64_t arg;
+    struct frames_run program[FRAMES_PROGRAMS];
     struct door door;
 };
 enum { BLOCK_NOT_ASKED, BLOCK_KIND, BLOCK_COMPRESSED, BLOCK_FEW, BLOCK_REFUSED, BLOCK_PLACE, BLOCK_TAKEN };    /* block_why */
-_Static_assert(HOOK_BUFFERS == FRAMES_SETS, "as many pictures as there are programs");
+_Static_assert(HOOK_BUFFERS == FRAMES_SETS && HOOK_BUFFERS <= FRAMES_PROGRAMS, "as many pictures as there are programs");
 enum { HOOK_COUNT, HOOK_FRAMES, HOOK_CRT, HOOK_OLD };                 /* only count the pictures; with what frame generation needs; what an old screen needs; the same in a PS4 game */
 #define HOOK_SLOTS 4                                /* so many modules of a game may call the same function */
 #define HOOK_ROOMS 8
@@ -77,5 +79,9 @@ int hook_look(pid_t game, uint64_t data, struct hook *out);     /* 1: it is ours
 int hook_send(pid_t game, uint64_t data, size_t at, const void *from, size_t size);    /* write a part of struct hook; 0: it is there */
 int hook_hold(pid_t game);                          /* 0: it stands still until hook_free; HOOK_BUSY, HOOK_STOP */
 void hook_free(pid_t game);
+/* the same careful ways for shell.h: read and write (0: done; a write is read back), and a free stretch in rooms that may be run (code) or written (0: none) */
+int hook_get(pid_t pid, uint64_t at, void *to, size_t size);
+int hook_put(pid_t pid, uint64_t at, const void *from, size_t size);
+uint64_t hook_space(pid_t pid, const struct hook_room *rooms, int right, size_t need, int code, int *detail);
 int hook_alive(pid_t game);                         /* 0: gone, or on its way out: then nothing of it is touched */
 const char *hook_seen(void);                        /* what the last look at the room for the code, and for the notes, found */

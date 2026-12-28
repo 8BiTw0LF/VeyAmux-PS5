@@ -124,6 +124,12 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
      holdt 57,8 billeder i sekundet. Så stoppede det: `sceVideoOutConfigureOutput(15)` svarede `0x80290016`. Mihawk har målt, at konsollen kun giver
      120 Hz til en titel, hvis `param.json` har `attribute3` med `0x80040`. Hjælperen (0.14) læser det for alle spil, og valget er lukket for
      spil, der siger nej. **Næste skridt:** 30 til 60 billeder på 60 Hz, som ikke kræver det, og et spil med 120 Hz og to ukomprimerede buffere.
+   - **120 Hz og VRR til alle PS5-spil** (`helper/shell.c`, 28. december 2026). SceShellCore læser spillets beskrivelse ved start; bit `0x40` (120 Hz) og `0x40000` (VRR) i `attribute3`
+     afgør det. Hjælperen leder det ene kald gennem 338 byte kode bag shellens egen, lægger de to bits til for netop det spil, der blev valgt, og sætter kaldet tilbage, når spillet er slut.
+     Mønstrene er ps-patch-systems (prøvet af andre til 13.60; 12.00-mønstret bruges til 14.42). Stedet for bitsene tages ikke for givet: spillets tre attributter fra `param.json` skal stå der i
+     rækkefølge. Kan koden ikke læses, får dens sider lov, så længe det varer (`kernel_mprotect`, som de andre værktøjer). Loggen: `120 Hz:`. **Ikke prøvet på en konsol.**
+   - **2, 3 og 4 buffere, og 30 til 60** (samme dag). Lige så mange af vores som af spillets; med tre er der seks lister. Skærmen bedes først om 120 Hz, når der er noget at vise. `sceVideoOutSetFlipRate` og
+     `sceVideoOutGetFlipStatus` går gennem krogen: spillets ønske om takt huskes, og det får aldrig vores billeder at se. Uden 120 Hz vises 30 som 60 på 60 Hz. Kan 40 billeder i sekundet vises jævnt? Ikke endnu.
    - Prøvet på pc: `tests/frames_test.c` og `tests/director_test.c` med et opdigtet spil, en model af chippen og af skærmen, og 14 slags fejl.
    - **Ukendt på konsollen:** farten på base-PS5, hviletilstand mens det kører, HDR, og om spillet tåler to visninger pr. billede.
    - Plads: noterne fylder nu 1,8 KB, så i GTA VI ved siden af Leonida er der ikke plads til begge.

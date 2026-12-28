@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <sys/types.h>
 
-enum { FLIP_AGC, FLIP_VIDEO, FLIP_EOP, FLIP_GNM, FLIP_GNM_WORK, FLIP_BUFFERS, FLIP_BUFFERS2, FLIP_PAD, FLIP_KINDS };
+enum { FLIP_AGC, FLIP_VIDEO, FLIP_EOP, FLIP_GNM, FLIP_GNM_WORK, FLIP_BUFFERS, FLIP_BUFFERS2, FLIP_PAD, FLIP_RATE, FLIP_STATUS, FLIP_KINDS };
 extern const char *const import_names[FLIP_KINDS];
 struct import {
     int kind, system;                               /* system: the module is the console's own, not the game's */

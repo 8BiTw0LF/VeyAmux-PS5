@@ -137,7 +137,7 @@ void Games::run() {
             std::lock_guard l(m_);
             state_ = ok ? State::Ready : State::NoHelper;
             int fast = 0, slow = 0; for (const Game &g : games) if (g.id[0] == 'P' && g.screen >= 0) ++(g.only60() ? slow : fast);
-            logLine("games: %s, %zu found; %d PS5 games say they can have 120 Hz, %d that they cannot", ok ? "listed" : head.empty() ? "no helper" : head.c_str(), games.size(), fast, slow);
+            logLine("games: %s, %zu found; %d PS5 games ask for 120 Hz themselves, %d do not (VeyAmux does it for them)", ok ? "listed" : head.empty() ? "no helper" : head.c_str(), games.size(), fast, slow);
             if (ok) games_ = std::move(games);
         } else if (job.kind == 1) {
             if (job.id.compare(0, 5, "file:") == 0) {  // (a picture people put beside their own game)

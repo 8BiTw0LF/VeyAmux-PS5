@@ -14,8 +14,10 @@
 #define FRAMES_NOTE 0x100u                          /* 256 bytes for the console's answers */
 #define FRAMES_MADE 0x1000u                         /* what frames_build makes is to be put here */
 #define FRAMES_HEAD 0x40000u
-#define FRAMES_PICTURE 0x1fe0000u                   /* a picture of 3840 x 2160 as the screen wants it */
-#define FRAMES_BYTES 0x5c00000u                     /* the whole block, for any size up to that */
+/* a picture as the screen wants it, 32 bits a pixel; and the whole block for frame generation in a game with `count` pictures: as many of ours, and what the work needs */
+static inline __attribute__((always_inline)) uint32_t frames_picture(uint32_t width, uint32_t height) { return ((width + 127) & ~127u) * ((height + 127) & ~127u) * 4; }
+static inline __attribute__((always_inline)) uint32_t frames_bytes(uint32_t width, uint32_t height, uint32_t count) { return (FRAMES_HEAD + count * frames_picture(width, height) + width * height / 10 * 29 + 0x12ffff) & ~0xffffu; }
+#define FRAMES_PROGRAMS 8u                          /* so many different runs: a game with three pictures needs six, as what is kept of the picture before has two places */
 #define FRAMES_CRT_BYTES 0x2c0000u                  /* the same for an old screen: the head, and the small picture */
 #define FRAMES_RING 0x30000u                        /* a PS4 game: the last quarter of the head is eight rooms for commands, used in turn */
 #define FRAMES_ROOM_BYTES 0x2000u
@@ -27,10 +29,11 @@ struct frames_run {                                 /* read by the code inside t
     uint32_t words_first, words_all, marks_first, marks_all;     /* first: only the brightness of this picture, when there is none before it; an old screen: only the small picture, which nobody sees */
     uint32_t raise, unused;                         /* the counters go up by this much */
 };
-struct frames { size_t size; uint64_t image[FG_IMAGES]; uint32_t width, height, pitch; struct frames_run run[FRAMES_SETS]; };     /* width, height, pitch: an old screen's small picture (image[0]) */
+struct frames { size_t size; uint64_t image[FG_IMAGES]; uint32_t width, height, pitch; struct frames_run run[FRAMES_PROGRAMS]; };     /* width, height, pitch: an old screen's small picture (image[0]) */
 enum { FRAMES_OK, FRAMES_SIZE, FRAMES_PLACE, FRAMES_SHADER, FRAMES_ROOM };
-/* base: where the block is; picture: the game's two; ten: they have 10 bits a colour. made: FRAMES_HEAD - FRAMES_MADE bytes */
-int frames_build(uint32_t width, uint32_t height, uint64_t base, const uint64_t picture[2], int ten, unsigned char *made, struct frames *out);
+/* base: where the block is; picture: the game's 2 to 4, shown in turn. run[c]: for the picture in buffer c % count, after the one in the buffer before it;
+ * with three of them c + 3 is the same with the other place for what is kept. ten: they have 10 bits a colour. made: FRAMES_HEAD - FRAMES_MADE bytes */
+int frames_build(uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, unsigned char *made, struct frames *out);
 /* an old screen instead: each of the game's `count` pictures is made small, and drawn again into itself as that screen shows it */
 int frames_crt(int look, uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, unsigned char *made, struct frames *out);
 /* the same in a PS4 game, with the older chip's commands and shaders. tiled, neo: how its pictures lie (neo: as on a PS4 Pro); pitch: pixels from a row to the next */

@@ -12,7 +12,7 @@
 
 namespace vey {
 
-struct Game { std::string id, name; uint32_t icon = 0; bool app = false; int64_t played = 0, screen = -1; bool only60() const { return screen >= 0 && (screen & 0x80040) != 0x80040; } };      // icon: the picture's size in bytes, 0 = none; app: a media app, not a game; played: when, seconds since 1970 (0: unknown); screen: its attribute3 (-1: unknown): the console gives 120 Hz only to a game that says it can
+struct Game { std::string id, name; uint32_t icon = 0; bool app = false; int64_t played = 0, screen = -1; bool only60() const { return screen >= 0 && !(screen & 0x40); } };      // icon: the picture's size in bytes, 0 = none; app: a media app, not a game; played: when, seconds since 1970 (0: unknown); screen: its attribute3 (-1: unknown): the console gives 120 Hz only to a game that says it can
 
 class Games {
 public:

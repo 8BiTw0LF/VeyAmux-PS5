@@ -17,21 +17,23 @@ static void finish(struct making *m) {              /* the results are in memory
     at = m->w.at; ng_emit_wait(&m->w, m->base + FRAMES_DONE, 0); if (!m->w.overflow) mark(m, at + 4);
 }
 
-int frames_build(uint32_t width, uint32_t height, uint64_t base, const uint64_t picture[2], int ten, unsigned char *made, struct frames *out) {
+int frames_build(uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, unsigned char *made, struct frames *out) {
     static struct fg_plan plan; static struct ng_image image[FG_IMAGES]; uint64_t code[FG_SHADERS];
     memset(out, 0, sizeof(*out)); memset(made, 0, FRAMES_HEAD - FRAMES_MADE); memset(image, 0, sizeof(image));
     if (fg_plan_make(&plan, width, height)) return FRAMES_SIZE;
-    if ((base & 0xffff) || (base + FRAMES_HEAD) >> 32 != base >> 32 || (picture[0] & 0xffff) || (picture[1] & 0xffff) || !picture[0] || !picture[1] || picture[0] == picture[1]) return FRAMES_PLACE;
-    uint64_t at = base + FRAMES_HEAD;
+    if ((base & 0xffff) || (base + FRAMES_HEAD) >> 32 != base >> 32) return FRAMES_PLACE;
+    if (count < 2 || count > 4) return FRAMES_SIZE;
+    for (uint32_t i = 0; i < count; ++i) if (!picture[i] || (picture[i] & 0xffff) || picture[i] == picture[(i + 1) % count]) return FRAMES_PLACE;
+    const uint32_t whole = frames_picture(width, height); const uint64_t ours = base + FRAMES_HEAD; uint64_t at = ours + (uint64_t)count * whole;
     for (int i = 0; i < plan.images; ++i) {
         static const uint8_t formats[] = { NG_FMT_RGBA8, NG_FMT_R8, NG_FMT_R16F, NG_FMT_RGBA16F }; const struct fg_image *const p = &plan.image[i]; const enum ng_format f = p->format == FG_COLOUR && ten ? NG_FMT_RGB10A2 : (enum ng_format)formats[p->format];
         if (i < FG_WORK ? ng_image_tiled(&image[i], f, p->width, p->height) : ng_image_linear(&image[i], f, p->width, p->height)) return FRAMES_SIZE;
         if (i < FG_OURS) image[i].address = picture[i];
-        else if (i < FG_WORK) { image[i].address = base + FRAMES_HEAD + (uint64_t)(i - FG_OURS) * FRAMES_PICTURE; if (image[i].bytes > FRAMES_PICTURE) return FRAMES_SIZE; at = image[i].address + FRAMES_PICTURE; }
+        else if (i < FG_WORK) { image[i].address = ours + (uint64_t)(i - FG_OURS) * whole; if (image[i].bytes > whole) return FRAMES_SIZE; }
         else { image[i].address = at; at += UP(image[i].bytes, 0x10000); }
         out->image[i] = image[i].address;
     }
-    if (at > base + FRAMES_BYTES) return FRAMES_ROOM;
+    if (at > base + frames_bytes(width, height, count)) return FRAMES_ROOM;
     /* the shaders, then for every pass its table and its numbers, then the commands */
     size_t used = 0; const size_t room = FRAMES_HEAD - FRAMES_MADE; const uint64_t here = base + FRAMES_MADE;
     for (int i = 0; i < FG_SHADERS; ++i) {
@@ -39,8 +41,9 @@ int frames_build(uint32_t width, uint32_t height, uint64_t base, const uint64_t 
         used = UP(used, 256); if (used + s->code_bytes + 256 > room) return FRAMES_ROOM;
         memcpy(made + used, frames_shader[i] + s->header_bytes, s->code_bytes); code[i] = here + used; used += s->code_bytes + 256;    /* (the chip reads a little ahead) */
     }
-    for (int c = 0; c < 2; ++c) {
-        static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base }; struct frames_run *const run = &out->run[c];
+    for (uint32_t r = 0; r < (count & 1 ? count * 2 : count); ++r) {
+        const uint32_t now = r % count, c = count & 1 ? r / count : r & 1; image[FG_GAME + c].address = picture[now]; image[FG_GAME + (c ^ 1)].address = picture[(now + count - 1) % count]; image[FG_OURS + c].address = ours + (uint64_t)now * whole;
+        static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base }; struct frames_run *const run = &out->run[r];
         barrier(&m);                                /* the game's own drawing is finished */
         for (int i = 0; i < plan.passes[c]; ++i) {
             const struct fg_pass *const p = &plan.pass[c][i]; const struct ngs_header *const s = shader(p->shader); uint32_t entry[12]; const struct ngs_binding *b; unsigned found = 0;
