@@ -29,6 +29,7 @@
 /* A game that has more than this left when it registers its screen has not taken its own yet. Some take nearly everything then (GTA VI: about 1 MiB stays,
  * as FGNG measured), so what an old screen needs comes from the other kind of memory there, which the game does not count */
 #define HOOK_VAST 0x40000000ull
+#define HOOK_ROOMY 0x4000000ull                     /* 64 MiB, if there are to be two of ours for one of the game's */
 #define HOOK_RESERVE_CRT 0x800000ull                /* an old screen takes so little that 8 are enough */
 enum { DOOR_PUT = 1, DOOR_GET, DOOR_CALL };
 struct door {                                       /* one request at a time, answered by the game's own thread at its next picture */
@@ -63,15 +64,15 @@ struct hook {                                       /* in the game's memory. Sma
     /* a PS4 game: how it shows its pictures (by each of three calls), and how the last list of commands of one of them looked: how many lists, its words, where
      * the console's place in it begins (0: not found), the words there and at its end; odd: pictures left alone as that was not found */
     volatile uint32_t ways[3], lists, words, place, ends[8], odd;
-    /* a PS5 game: the pace it asked for (at 60 Hz: 0 every refresh, 1 every second one); twice: 1 when the screen runs at 120 Hz now, so its wish counts double, 2 when the game saw that and asked anew; what it gave its last picture */
-    volatile int32_t wish; volatile uint32_t twice, half, unused; volatile uint64_t arg;
+    /* a PS5 game: the pace it asked for (at 60 Hz: 0 every refresh, 1 every second one); twice: 1 when the screen runs at 120 Hz now, so its wish counts double, 2 when the game saw that and asked anew */
+    volatile int32_t wish; volatile uint32_t twice, half, three; uint32_t each; volatile uint32_t few, left;        /* few: pictures left alone as the game's list of commands had no room for ours, left: how many words it had. Never asked for more: a game may end over that (Marvel's Wolverine). each: so many of ours for one of the game's are on the console's list, 1 or 2; three: both are shown, as the game makes 40 */
     volatile uint64_t keys, clear;                  /* clear: the attribute's eighth word: a colour some blocks may stand for */
     struct frames_run program[FRAMES_PROGRAMS];
     struct door door;
 };
 enum { BLOCK_NOT_ASKED, BLOCK_KIND, BLOCK_COMPRESSED, BLOCK_FEW, BLOCK_REFUSED, BLOCK_PLACE, BLOCK_TAKEN };    /* block_why */
 _Static_assert(HOOK_BUFFERS == FRAMES_SETS && HOOK_BUFFERS <= FRAMES_PROGRAMS, "as many pictures as there are programs");
-enum { HOOK_COUNT, HOOK_FRAMES, HOOK_CRT, HOOK_OLD };                 /* only count the pictures; with what frame generation needs; what an old screen needs; the same in a PS4 game */
+enum { HOOK_COUNT, HOOK_FRAMES, HOOK_CRT, HOOK_OLD, HOOK_SCREEN };    /* only count the pictures; with what frame generation needs; what an old screen needs; the same in a PS4 game; only a screen of 120 Hz */
 #define HOOK_SLOTS 4                                /* so many modules of a game may call the same function */
 #define HOOK_ROOMS 8
 #define HOOK_OPEN 24

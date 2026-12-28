@@ -4,7 +4,7 @@
  *                     media app; last played: when its save was written, seconds since 1970, 0: unknown; attribute3: from
  *                     param.json, -1: not there)
  *   ICON <id>      -> "OK <bytes>", then the PNG
- *   LAUNCH <id>    -> "OK 0": the game starts as soon as VeyAmux has closed itself; nothing in it is touched
+ *   LAUNCH <id>    -> "OK 0": the game starts as soon as VeyAmux has closed itself. A PS5 game gets a screen of 120 Hz with a variable refresh rate; nothing else in it is touched
  *   LAUNCH <id> FG -> the same, with frame generation (veyamuxd.c)
  *   LAUNCH <id> CRT<1 to 5> -> the same, with an old screen instead (the numbers are app/crt_looks.h's): one or the other, never both
  *   STOP           -> "OK 0", and the helper ends, so that a newer one can take its place
@@ -14,5 +14,5 @@
 #define VEYD_TITLE 9u
 #define VEYD_LOADER_PORT 9021   /* the console's ELF loader */
 #define VEYD_SELF "PPSA99271"
-#define VEYD_VERSION "0.23"                        /* raise it whenever the helper changes, so VeyAmux loads the new helper */
+#define VEYD_VERSION "0.24"                        /* raise it whenever the helper changes, so VeyAmux loads the new helper */
 #define VEYD_MAX_BODY (16u * 1024u * 1024u)

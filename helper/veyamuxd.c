@@ -98,7 +98,7 @@ static pid_t process(const char *id) {              /* the game with this title 
     free(all); return found;
 }
 enum { FG_OFF, FG_START, FG_LINK, FG_SET, FG_RUNS };
-static struct { char id[VEYD_TITLE + 1]; int vast, look_of, state, tries, waits, said; unsigned ms, age, next, look; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; int busy; } fg;
+static struct { char id[VEYD_TITLE + 1]; int vast, look_of, state, tries, waits, said, again; unsigned ms, age, next, look; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; int busy; } fg;
 static int room_of(const char *id, const char *file, uint64_t base, struct hook_place *at, int *codes, int *datas) {     /* from the head of the file */
     static const char *const places[] = { "/mnt/sandbox/%s_000/app0/%s", "/mnt/sandbox/%s_001/app0/%s", "/system_ex/app/%s/%s", "/user/app/%s/%s" };
     int said = -9;
@@ -121,7 +121,7 @@ static const char *const looks[] = { "frame generation", "CRT-Geom", "CRT-Lottes
 #define FULL "/data/veyamux/full_memory.txt"
 static int is_full(const char *id) { char line[32]; int found = 0; FILE *f = fopen(FULL, "r"); while (f && fgets(line, sizeof(line), f)) found |= strncmp(line, id, VEYD_TITLE) == 0; if (f) fclose(f); return found; }
 static void set_full(const char *id) { if (is_full(id)) return; FILE *f = fopen(FULL, "a"); if (!f) return; fprintf(f, "%s\n", id); fclose(f); chmod(FULL, 0666); }
-static void fg_begin(const char *id, int how) { char name[256]; memset(&fg, 0, sizeof(fg)); fg.look_of = how - 1; fg.at.kind = id[0] == 'C' ? HOOK_OLD : how > 1 ? HOOK_CRT : HOOK_FRAMES; snprintf(fg.id, sizeof(fg.id), "%s", id); fg.state = FG_START; game_name(id, name, sizeof(name)); record("---- %s (%s), firmware %08x: %s; attribute3 %llx", id, name, kernel_get_fw_version(), looks[fg.look_of], (unsigned long long)game_screen(id)); }
+static void fg_begin(const char *id, int how) { char name[256]; memset(&fg, 0, sizeof(fg)); fg.look_of = how - 1; fg.at.kind = id[0] == 'C' ? HOOK_OLD : !how ? HOOK_SCREEN : how > 1 ? HOOK_CRT : HOOK_FRAMES; snprintf(fg.id, sizeof(fg.id), "%s", id); fg.state = FG_START; game_name(id, name, sizeof(name)); record("---- %s (%s), firmware %08x: %s; attribute3 %llx", id, name, kernel_get_fw_version(), how ? looks[fg.look_of] : "120 Hz", (unsigned long long)game_screen(id)); }
 static int fg_full(const char *id) { if (!is_full(id)) return 0; record("---- %s: it needs all of the memory itself, so it starts without frame generation (%s)", id, FULL); return 1; }
 static int fg_quick(void) { return fg.state == FG_START || fg.state == FG_LINK || (fg.state != FG_OFF && fg.busy == 1); }
 static void fg_told(const char *text) { record("%s", text); }
@@ -208,7 +208,11 @@ static void fg_step(unsigned ms) {
         return;
     }
     if (fg.state == FG_LINK) {
-        if (!hook_alive(fg.game)) fg_end("the game ended while it started, before anything was changed", 0); else if (fg.age > 20000) { if (fg.waits) record("fg: %s", hook_seen()); fg_end("the game was not ready in time", fg.waits); } else fg_link();
+        if (!hook_alive(fg.game)) {                 /* (Grand Theft Auto IV: a small program first, which starts the game itself) */
+            if (fg.again >= 3) { fg_end("the game ended while it started, before anything was changed", fg.again); return; }
+            if (!fg.again++) record("fg: process %d ended while it started; is there another?", (int)fg.game);
+            const int kind = fg.at.kind; memset(&fg.at, 0, sizeof(fg.at)); fg.at.kind = kind; fg.tries = fg.waits = 0; fg.next = 0; fg.age = 0; fg.state = FG_START;
+        } else if (fg.age > 20000) { if (fg.waits) record("fg: %s", hook_seen()); fg_end("the game was not ready in time", fg.waits); } else fg_link();
         return;
     }
     if (fg.busy) { const unsigned gone = fg.ms; fg.ms = 0; fg.busy = director_step(gone); fg.look += gone; } else fg.look = fg.ms;
@@ -229,7 +233,7 @@ static void fg_step(unsigned ms) {
     if (fg.said < 5) { if (fg.said < 2) fg.said = 2; if (fg.age / 1000 >= when[fg.said - 2]) { char t[64]; snprintf(t, sizeof(t), "after %u s, %u a second", fg.age / 1000, (h.flips - fg.flips) / (fg.age / 1000)); fg_say(t, &h); ++fg.said; } }
 }
 #else
-static void fg_begin(const char *id, int how) { note("%s in %s", how > 1 ? "an old screen" : "frame generation", id); }
+static void fg_begin(const char *id, int how) { note("%s in %s", how > 1 ? "an old screen" : how ? "frame generation" : "a screen of 120 Hz", id); }
 static int fg_quick(void) { return 0; }
 static int fg_full(const char *id) { (void)id; return 0; }
 static void gate_open(const char *id) { note("120 Hz for %s", id); }
@@ -468,9 +472,9 @@ int main(int argc, char **argv) {
             char id[32];
             if (!running(id, sizeof(id)) && ++pending_ticks >= 2) {
                 if (pending_fg == 1 && fg_full(pending)) pending_fg = 0;
-                if (pending_fg == 1) gate_open(pending);
+                char name[256]; const int screen = pending[0] == 'P' && !title_of(pending, name, sizeof(name)); if (screen) gate_open(pending);      /* every PS5 game gets 120 Hz and a variable refresh rate; media apps are left alone */
                 const int said = launch(pending); note("start %s: 0x%08x", pending, (unsigned)said);
-                if (pending_fg && said >= 0) fg_begin(pending, pending_fg);
+                if ((pending_fg || screen) && said >= 0) fg_begin(pending, pending_fg);
                 pending[0] = 0;
             }
             else if (id[0] && ++pending_ticks > 80) { note("%s still runs: %s is not started", id, pending); pending[0] = 0; }

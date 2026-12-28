@@ -49,6 +49,7 @@ check(all(ask(b'LAUNCH '+w+b'\n')[:3] in (b'ERR', b'') for w in (b'PPSA00001 ', 
 time.sleep(1); check(open(work+'/log').read().count('would start') == 1, 'and nothing was started by those')
 check(ask(b'LAUNCH PPSA00001 FG\n') == b'OK 0\n', 'with frame generation'); time.sleep(1.2); check(ask(b'LAUNCH PPSA00003\n') == b'OK 0\n', 'and one without after it'); time.sleep(1.2); log = open(work+'/log').read()
 check(log.count('would start') == 3 and log.count('frame generation in') == 1 and 'frame generation in PPSA00001' in log, 'only the one that was started with it gets it')
+check(log.count('a screen of 120 Hz in PPSA00003') == 1 and '120 Hz for PPSA00001' in log, 'every PS5 game gets a screen of 120 Hz')
 check(ask(b'LAUNCH PPSA00001 CRT4\n') == b'OK 0\n', 'with an old screen'); time.sleep(1.2); log = open(work+'/log').read(); check(log.count('an old screen in PPSA00001') == 1 and log.count('frame generation in') == 1, 'an old screen, and then no frame generation')
 check(ask(b'STOP\n') == b'OK 0\n' and p.wait(3) == 0, 'it ends when a newer one is to take over')
 p.kill(); sys.exit(bad != 0)

@@ -22,16 +22,16 @@ static void finish(struct making *m) {              /* the results are in memory
     at = m->w.at; ng_emit_wait(&m->w, m->base + FRAMES_DONE, 0); if (!m->w.overflow) mark(m, at + 4);
 }
 
-int frames_build(uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out) {
+int frames_build(uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, uint32_t each, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out) {
     uint64_t keys[2];
     static struct fg_plan plan; static struct ng_image image[FG_IMAGES]; uint64_t code[FG_SHADERS];
     memset(out, 0, sizeof(*out)); memset(made, 0, FRAMES_HEAD - FRAMES_MADE); memset(image, 0, sizeof(image));
     if (fg_plan_make(&plan, width, height)) return FRAMES_SIZE;
     if ((base & 0xffff) || (base + FRAMES_HEAD) >> 32 != base >> 32) return FRAMES_PLACE;
-    if (count < 2 || count > 4) return FRAMES_SIZE;
+    if (count < 2 || count > 4 || each < 1 || each > 2) return FRAMES_SIZE;
     if (tight) for (uint32_t i = 0; i < count; ++i) if (!tight->keys[i] || tight->keys[i] & 255) return FRAMES_PLACE;
     for (uint32_t i = 0; i < count; ++i) if (!picture[i] || (picture[i] & 0xffff) || picture[i] == picture[(i + 1) % count]) return FRAMES_PLACE;
-    const uint32_t whole = frames_picture(width, height); const uint64_t ours = base + FRAMES_HEAD; uint64_t at = ours + (uint64_t)count * whole;
+    const uint32_t whole = frames_picture(width, height); const uint64_t ours = base + FRAMES_HEAD; uint64_t at = ours + (uint64_t)count * each * whole;
     for (int i = 0; i < plan.images; ++i) {
         static const uint8_t formats[] = { NG_FMT_RGBA8, NG_FMT_R8, NG_FMT_R16F, NG_FMT_RGBA16F }; const struct fg_image *const p = &plan.image[i]; const enum ng_format f = p->format == FG_COLOUR && ten ? NG_FMT_RGB10A2 : (enum ng_format)formats[p->format];
         if (i < FG_WORK ? ng_image_tiled(&image[i], f, p->width, p->height) : ng_image_linear(&image[i], f, p->width, p->height)) return FRAMES_SIZE;
@@ -40,7 +40,7 @@ int frames_build(uint32_t width, uint32_t height, uint64_t base, const uint64_t 
         else { image[i].address = at; at += UP(image[i].bytes, 0x10000); }
         out->image[i] = image[i].address;
     }
-    if (at > base + frames_bytes(width, height, count)) return FRAMES_ROOM;
+    if (at > base + frames_bytes(width, height, count * each)) return FRAMES_ROOM;
     /* the shaders, then for every pass its table and its numbers, then the commands */
     size_t used = 0; const size_t room = FRAMES_HEAD - FRAMES_MADE; const uint64_t here = base + FRAMES_MADE;
     for (int i = 0; i < FG_SHADERS; ++i) {
@@ -53,23 +53,25 @@ int frames_build(uint32_t width, uint32_t height, uint64_t base, const uint64_t 
         if (tight) { keys[c] = tight->keys[now]; keys[c ^ 1] = tight->keys[(now + count - 1) % count]; }
         static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, tight != NULL }; struct frames_run *const run = &out->run[r];
         keys_out(&m); barrier(&m);                  /* the game's own drawing is finished */
-        for (int i = 0; i < plan.passes[c]; ++i) {
-            const struct fg_pass *const p = &plan.pass[c][i]; const struct ngs_header *const s = shader(p->shader); uint32_t entry[12]; const struct ngs_binding *b; unsigned found = 0;
+        for (int i = 0; i < plan.passes[c] + (int)each - 1; ++i) {
+            const int more = i == plan.passes[c]; struct fg_pass one = plan.pass[c][more ? i - 1 : i]; const struct fg_pass *const p = &one; if (more) one.number[12].f = 2.f / 3.f; const struct ngs_header *const s = shader(p->shader); uint32_t entry[12]; const struct ngs_binding *b; unsigned found = 0;
             if (i == plan.first[c]) { finish(&m); run->words_first = (uint32_t)(m.w.at - words); run->marks_first = m.marked; ng_emit_stamp(&m.w, base + FRAMES_CLOCK); }
             used = UP(used, 64); const size_t table = used; used += UP(s->table_bytes, 64); const size_t numbers = used; used += sizeof(p->number); if (used > room) return FRAMES_ROOM;
-            memcpy(made + numbers, p->number, sizeof(p->number));
+            memcpy(made + numbers, p->number, sizeof(p->number)); if (i + 1 == plan.passes[c]) out->when[r] = here + numbers + 48;
             if ((b = ng_shader_binding(s, 0)) && b->type == NGS_UNIFORM_BUFFER) { ng_desc_uniform_buffer(entry, here + numbers, sizeof(p->number)); memcpy(made + table + b->offset, entry, 16); ++found; } else return FRAMES_SHADER;
             for (int k = 0; k < p->inputs; ++k) if ((b = ng_shader_binding(s, 1u + (unsigned)k))) { if (b->type != NGS_SAMPLED_IMAGE) return FRAMES_SHADER; ng_desc_sampled_image(entry, &image[p->input[k]], NG_BILINEAR); if (tight && p->input[k] < FG_OURS) tighten(entry, tight, keys[p->input[k]]); memcpy(made + table + b->offset, entry, 48); ++found; }
-            if ((b = ng_shader_binding(s, 16)) && b->type == NGS_STORAGE_IMAGE) { ng_desc_storage_image(entry, &image[p->output]); memcpy(made + table + b->offset, entry, 32); ++found; } else return FRAMES_SHADER;
+            if ((b = ng_shader_binding(s, 16)) && b->type == NGS_STORAGE_IMAGE) { struct ng_image to = image[p->output]; if (more) to.address += (uint64_t)count * whole; ng_desc_storage_image(entry, &to); memcpy(made + table + b->offset, entry, 32); ++found; } else return FRAMES_SHADER;
             if (found != s->binding_count || s->workgroup[0] != 8 || s->workgroup[1] != 8) { if (p->shader != FG_CUT || found != s->binding_count) return FRAMES_SHADER; }
             if (ng_emit_dispatch_ex(&m.w, s, code[p->shader], here + table, p->across, p->down, p->alone)) return FRAMES_ROOM;
-            if (p->alone && i + 1 != plan.passes[c] && i + 1 != plan.first[c]) barrier(&m);
+            if (p->alone && i + 1 < plan.passes[c] && i + 1 != plan.first[c]) barrier(&m);
             if (i + 1 == plan.first[c]) barrier(&m);
+            if (i + 1 < plan.passes[c]) continue;
+            ng_emit_stamp(&m.w, base + FRAMES_CLOCK + 8); finish(&m);
+            run->words_more = (uint32_t)(m.w.at - words); run->marks_more = m.marked; if (!more) { run->words_all = run->words_more; run->marks_all = run->marks_more; }
         }
-        ng_emit_stamp(&m.w, base + FRAMES_CLOCK + 8); finish(&m);
-        run->words_all = (uint32_t)(m.w.at - words); run->marks_all = m.marked; run->raise = m.count;
-        used = UP(used, 64); if (m.w.overflow || used + run->words_all * 4u + m.marked * 4u > room) return FRAMES_ROOM;
-        memcpy(made + used, words, run->words_all * 4u); run->words = here + used; used += run->words_all * 4u;
+        run->raise = m.count;
+        used = UP(used, 64); if (m.w.overflow || used + run->words_more * 4u + m.marked * 4u > room) return FRAMES_ROOM;
+        memcpy(made + used, words, run->words_more * 4u); run->words = here + used; used += run->words_more * 4u;
         memcpy(made + used, marks, m.marked * 4u); run->marks = here + used; used += m.marked * 4u;
     }
     out->size = used; return FRAMES_OK;

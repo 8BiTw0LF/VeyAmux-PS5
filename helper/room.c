@@ -21,6 +21,7 @@ static int parts_of(const unsigned char *head, size_t size, struct part *parts, 
     memcpy(parts, head + at + table, (size_t)count * sizeof(*parts)); *n = count; return 0;
 }
 /* what is left of the last page behind a part, if nothing else is there */
+static int locked_later(const struct part *parts, int count, const struct part *p) { for (int k = 0; k < count; ++k) if (parts[k].type == LOCKED_LATER && parts[k].size && p->at >= parts[k].at && p->at < parts[k].at + parts[k].size) return 1; return 0; }
 static struct room behind(const struct part *parts, int count, int i) {
     const struct part *const p = &parts[i]; const uint64_t end = p->at + p->size, first = ((end + MARGIN - 1) & ~(uint64_t)(MARGIN - 1)) + MARGIN, last = page_end(end);
     for (int k = 0; k < count; ++k) if (parts[k].type == LOAD && k != i && parts[k].flags && parts[k].size && parts[k].at < last && parts[k].at + parts[k].size > end) return (struct room){ 0, 0 };   /* (a part without flags stays in the file) */
@@ -29,7 +30,7 @@ static struct room behind(const struct part *parts, int count, int i) {
 int room_others(const unsigned char *head, size_t size, struct room *out, int most) {
     struct part parts[64]; int count = 0, n = 0; if (parts_of(head, size, parts, &count) != 0) return 0;
     for (int only = 0; only < 2; ++only) for (int i = 0; i < count && n < most; ++i) {
-        const struct part *const p = &parts[i]; if (p->type != LOAD || !p->size || p->at + p->size < p->at || !p->flags || (p->flags & RUN) || (p->flags & WRITE ? 0 : 1) != only) continue;
+        const struct part *const p = &parts[i]; if (p->type != LOAD || !p->size || p->at + p->size < p->at || !p->flags || (p->flags & RUN) || (p->flags & WRITE ? 0 : 1) != only || locked_later(parts, count, p)) continue;     /* (that one is made read-only while the program starts, whatever was allowed before: ours could not be run there any more) */
         const struct room r = behind(parts, count, i); if (r.size) out[n++] = r;
     }
     return n;
@@ -40,7 +41,7 @@ int room_find(const unsigned char *head, size_t size, struct room *code, struct 
     for (int i = 0; i < count; ++i) {
         const struct part *const p = &parts[i];
         if (p->type != LOAD || !p->size || p->at + p->size < p->at || !(p->flags & (RUN | WRITE)) || (p->flags & (RUN | WRITE)) == (RUN | WRITE)) continue;
-        int taken = 0; for (int k = 0; k < count; ++k) if (parts[k].type == LOCKED_LATER && parts[k].size && p->at >= parts[k].at && p->at < parts[k].at + parts[k].size) taken = 1;
+        const int taken = locked_later(parts, count, p);
         const struct room r = behind(parts, count, i); struct room *const to = p->flags & RUN ? code : data;
         if (!taken && r.size > to->size) *to = r;
     }

@@ -20,13 +20,13 @@
 
 enum { PAGE = 0x4000, TILES = 0x1fe0000 };
 /* what the console does this time. compressed: 1 in a way that is not known, 2 with the keys as the drawing half lays them, 3 plainly, 4 it is nothing but noise */
-struct how { int look, buffers, compressed, taken, few, no_memory, refuse_ours, no120, eight, dark, no_room, slow_gpu, cost, late, odd, elsewhere, again, thirty, own, later60, no_grant, knows, film, loose, already, nags, vast, no_flex; uint64_t format; };
+struct how { int look, buffers, compressed, taken, few, no_memory, refuse_ours, no120, eight, dark, no_room, slow_gpu, cost, late, odd, elsewhere, again, thirty, own, later60, no_grant, knows, film, loose, already, nags, grid, vast, no_flex; uint64_t format; };
 static struct shared {
-    volatile uint32_t turn, done, wrong, rate, hz, shown, order_bad, uneven, commands, flips_ours, drawn, smalls, made_small, stopped; volatile uint64_t vblank, us; volatile uint32_t registrations; char what[80]; struct how how;
+    volatile uint32_t turn, done, wrong, rate, hz, shown, order_bad, uneven, commands, flips_ours, drawn, smalls, made_small, stopped; volatile uint64_t vblank, us; volatile uint32_t registrations, pairs; char what[80]; struct how how;
 } *c;
 static unsigned char *code, *data; static uint64_t *slots; static uint32_t *screen[4], *dcb;
 struct commands { uint32_t *bottom, *top, *up, *down; };
-static struct commands list; static struct gpu chip; static uint64_t made_from; static int queued; static uint32_t queue[8]; static uint64_t marks[8], names[8]; static int listed;
+static struct commands list; static struct gpu chip; static uint64_t made_from; static int queued; static uint32_t queue[8]; static uint64_t marks[8], names[16]; static float times[2]; static int listed;
 static void wrong(const char *what) { if (!c->wrong) { c->wrong = 1; snprintf(c->what, sizeof(c->what), "%s", what); } }
 
 /* a compressed picture: what lies in memory is no picture, unless it is read with its keys the right way */
@@ -60,6 +60,10 @@ static int peek(struct gpu *g, const struct job *j) {     /* the small picture o
     for (uint32_t y = 10; y < h; y += 20) for (uint32_t x = 0; x < w; ++x) { const uint32_t v = shade(x * 3, y * 9 / 2); ((uint32_t *)small)[y * pitch + x] = right ? v : hidden(whole + (y * w + x) * 4, v); }
     ++c->smalls; return 1;
 }
+static void note_time(struct gpu *g, const struct job *j, const struct ngs_header *s, uint64_t to) {      /* which of ours, and when between the two */
+    const uint32_t *const n = (const void *)(j->table + ng_shader_binding(s, 0)->offset), own = (uint32_t)c->how.buffers, now = c->turn % own; const float t = ((const float *)(uintptr_t)(n[0] | (uint64_t)(n[1] & 0xffff) << 32))[12];
+    if (to == names[own + now]) times[0] = t; else if (listed == (int)own * 3 && to == names[own * 2 + now]) times[1] = t; else g->wrong = "not one of our pictures";
+}
 static void work(struct gpu *g, const struct job *j) {      /* only what matters is made: the picture between, as a copy of the game's */
     if (c->how.look) { if (!old_screen(g, j)) g->wrong = "an unknown shader"; return; }
     if (c->how.compressed && peek(g, j)) return;
@@ -72,27 +76,28 @@ static void work(struct gpu *g, const struct job *j) {      /* only what matters
         if (c->how.compressed) {
             if (!read_right(from, a) || to[6] || to[7]) { g->wrong = "a compressed picture read the wrong way"; return; }
             for (size_t p = 0; p < TILES; p += 4096) for (int k = 0; k < 1024; ++k) { const uint64_t at = a + p + (uint64_t)k * 4; ((uint32_t *)(b + p))[k] = hidden(at, *(const uint32_t *)at); }
-            made_from = a; ++c->flips_ours; return;
+            note_time(g, j, s, b); made_from = a; ++c->flips_ours; return;
         }
         for (size_t p = 0; p < TILES; p += 4096) { if (c->how.odd) memset((void *)(b + p), 0, 4096); else memcpy((void *)(b + p), (const void *)(a + p), 4096); }
-        made_from = a; ++c->flips_ours; return;
+        note_time(g, j, s, b); made_from = a; ++c->flips_ours; return;
     }
     g->wrong = "an unknown shader";
 }
 static uint64_t game_flip(uint64_t a, uint64_t h, uint64_t index, uint64_t mode, uint64_t arg, uint64_t f) { if (a != (uint64_t)&list || h != 5 || mode != 1 || f != 9) wrong("a flip that is not as the game's"); marks[queued & 7] = arg; if (queued < 8) queue[queued++] = (uint32_t)index; return 0x1234; }
 static int32_t game_register(int32_t h, int32_t s, int32_t st, const uint64_t *b, int32_t n, const uint64_t *a, int32_t x, void *y) {
     if (h != 5 || s != 1 || st || x != 77 || y != (void *)88 || !a) wrong("a registration that is not as the game's");
-    ++c->registrations; const int own = c->how.buffers, more = n == own * 2; if (n != own && !more) wrong("a strange number of buffers"); if (more && c->how.refuse_ours) return -9;
-    if (more) for (int i = own; i < n; ++i) if (b[i * 4 + 1] != (c->how.compressed ? b[own * 4] + (c->how.look ? (uint64_t)own * TILES : frames_bytes(3840, 2160, (uint32_t)own) - FRAMES_HEAD) + (uint64_t)(i - own) * frames_keys(3840, 2160) : 0) || (c->how.compressed && (((const uint64_t *)b[i * 4 + 1])[0] != ~0ull || ((const uint64_t *)(b[i * 4 + 1] + frames_keys(3840, 2160)))[-1] != ~0ull)) || b[i * 4 + 2] != 0x33 || b[i * 4 + 3] != 0x44 || b[i * 4] != b[own * 4] + (uint64_t)(i - own) * TILES || b[i * 4] & 0xffff) wrong("our buffers are described wrongly");
-    for (int i = 0; i < n && i < 8; ++i) names[i] = b[i * 4];
+    ++c->registrations; const int own = c->how.buffers, sets = !c->how.look && n == own * 3 ? 2 : 1, more = n == own * 2 || sets == 2; if (n != own && !more) wrong("a strange number of buffers"); if (more && c->how.refuse_ours) return -9;
+    if (more) for (int i = own; i < n; ++i) if (b[i * 4 + 1] != (c->how.compressed ? b[own * 4] + (c->how.look ? (uint64_t)own * TILES : frames_bytes(3840, 2160, (uint32_t)(own * sets)) - FRAMES_HEAD) + (uint64_t)(i - own) * frames_keys(3840, 2160) : 0) || (c->how.compressed && (((const uint64_t *)b[i * 4 + 1])[0] != ~0ull || ((const uint64_t *)(b[i * 4 + 1] + frames_keys(3840, 2160)))[-1] != ~0ull)) || b[i * 4 + 2] != 0x33 || b[i * 4 + 3] != 0x44 || b[i * 4] != b[own * 4] + (uint64_t)(i - own) * TILES || b[i * 4] & 0xffff) wrong("our buffers are described wrongly");
+    for (int i = 0; i < n && i < 16; ++i) names[i] = b[i * 4];
     listed = n; return 0;
 }
 static int64_t memory_size(void) { return 1ll << 34; }
-static int32_t memory_free(int64_t from, int64_t to, uint64_t align, int64_t *at, uint64_t *size) { (void)from; (void)to; (void)align; *at = 0; *size = c->how.vast ? 6388ull << 20 : c->how.few ? 100 << 20 : 260 << 20; return 0; }
+static int32_t memory_free(int64_t from, int64_t to, uint64_t align, int64_t *at, uint64_t *size) { (void)from; (void)to; (void)align; *at = 0; *size = c->how.vast ? 6388ull << 20 : c->how.few == 2 ? 180 << 20 : c->how.few ? 100 << 20 : 260 << 20; return 0; }
 static int32_t memory_flex(void **at, uint64_t size, int32_t prot, int32_t flags) { if (!c->how.vast || size != FRAMES_CRT_BYTES + 0x10000 || prot != 0x33 || flags || *at != (void *)0x200000000ull) wrong("strange other memory"); if (c->how.no_flex) return -3; void *const p = mmap((void *)0x244004000ull, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0); if (p == MAP_FAILED) return -4; *at = p; return 0; }
-static int32_t memory_take(int64_t from, int64_t to, uint64_t size, uint64_t align, int32_t type, int64_t *at) { if (c->how.vast) wrong("the memory the game counts on"); if (from || to != 1ll << 34 || size != (c->how.look ? FRAMES_CRT_BYTES + (c->how.compressed > 1 ? (uint32_t)c->how.buffers * (TILES + frames_keys(3840, 2160)) : 0) : frames_bytes(3840, 2160, (uint32_t)c->how.buffers) + (c->how.compressed > 1 ? (uint32_t)c->how.buffers * frames_keys(3840, 2160) : 0)) || align != 0x20000 || type != 12) wrong("strange memory"); if (c->how.no_memory) return -5; *at = 0x4000000; return 0; }
+static uint64_t all_of(uint32_t sets) { const uint32_t n = (uint32_t)c->how.buffers * sets; return frames_bytes(3840, 2160, n) + (c->how.compressed > 1 ? n * frames_keys(3840, 2160) : 0); }
+static int32_t memory_take(int64_t from, int64_t to, uint64_t size, uint64_t align, int32_t type, int64_t *at) { if (c->how.vast) wrong("the memory the game counts on"); if (from || to != 1ll << 34 || size != (c->how.look ? FRAMES_CRT_BYTES + (c->how.compressed > 1 ? (uint32_t)c->how.buffers * (TILES + frames_keys(3840, 2160)) : 0) : all_of(c->how.few != 2 && all_of(2) + (64 << 20) <= (260u << 20) ? 2 : 1)) || align != 0x20000 || type != 12) wrong("strange memory"); if (c->how.no_memory) return -5; *at = 0x4000000; return 0; }
 static int32_t memory_map(void **at, uint64_t size, int32_t lock, int32_t flags, int64_t from, uint64_t align) { if (*at || lock != 0x33 || flags || from != 0x4000000 || align != 0x20000) wrong("strange place"); void *const p = mmap((void *)(c->how.elsewhere ? 0x340000000ull : 0x240000000ull), size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_NORESERVE, -1, 0); if (p == MAP_FAILED) return -6; *at = p; return 0; }
-static uint32_t *room(struct commands *l, uint32_t n) { if (l != &list || !n || n > 8000) wrong("a strange wish for commands"); if (c->how.no_room) return NULL; uint32_t *const at = l->up; const uint32_t extra = c->flips_ours & 1; if (l->up + n + extra > l->down) { wrong("out of commands"); return NULL; } l->up += n + extra; at[0] = 0xc0001000u | (n - 2) << 16; return at; }
+static uint32_t *room(struct commands *l, uint32_t n) { if (l != &list || !n || n > 8000) wrong("a strange wish for commands"); if (c->how.no_room == 1) return NULL; if (l->down - l->up < n) wrong("asked for more than there is"); uint32_t *const at = l->up; const uint32_t extra = c->flips_ours & 1; if (l->up + n + extra > l->down) { wrong("out of commands"); return NULL; } l->up += n + extra; at[0] = 0xc0001000u | (n - 2) << 16; return at; }
 static int32_t offers(int32_t h, uint32_t what, const void *x, const void *y, const void *z) { if (h != 5 || what != 15 || x || y || z) wrong("a strange question"); return c->how.no120 ? 0 : 1; }
 static int32_t configure(int32_t h, uint32_t what, const void *x, const void *y, const void *z) { if (h != 5 || what != 15 || x || y || z) wrong("a strange wish"); if (c->how.no_grant) return (int32_t)0x80290016; c->hz = 120; return 0; }
 static int32_t status(int32_t h, int32_t *t) { if (h != 5) wrong("a strange question"); for (int i = 0; i < 16; ++i) t[i] = 0; t[12] = 1; t[13] = queued; t[14] = queued ? (int32_t)queue[0] : 0; return 0; }
@@ -136,15 +141,20 @@ static void game(void) {                            /* each turn is one picture 
         if (c->how.film && (at == (uint32_t)c->how.film || at == (uint32_t)c->how.film + 900)) ((int32_t (*)(int, int))((volatile uint64_t *)slots)[701])(5, at == (uint32_t)c->how.film);
         if (c->how.nags) ((int32_t (*)(int, int))((volatile uint64_t *)slots)[701])(5, c->how.nags - 1);
         const uint32_t n = (uint32_t)c->how.buffers;
-        const uint32_t now = at % (uint32_t)c->how.buffers; list.bottom = list.up = dcb; list.top = list.down = dcb + 16384; *list.up++ = 0xffff1000u; queued = 0;
+        const uint32_t now = at % (uint32_t)c->how.buffers; list.bottom = list.up = dcb; list.top = list.down = dcb + (c->how.no_room == 2 ? 1200 : 16384); *list.up++ = 0xffff1000u; queued = 0;
         if (((flip)((volatile uint64_t *)slots)[3])((uint64_t)&list, 5, now, 1, 1000 + at, 9) != 0x1234) wrong("the game's flip was answered wrongly");
         const uint32_t ours = c->flips_ours, drawn = c->drawn; if (!c->how.slow_gpu) { gpu_run(&chip, dcb, (uint32_t)(list.up - dcb)); if (chip.wrong) wrong(chip.wrong); }
         const uint32_t words = (uint32_t)(list.up - dcb); if (words > 1) ++c->commands;
         if (c->how.look && queued != 1) wrong("an old screen adds no pictures");
-        if (queued < 1 || queued > 2 || queue[queued - 1] != (c->how.look && c->how.compressed > 1 && c->drawn != drawn ? n + now : now)) wrong("the game's own picture does not come last");
-        if (queued == 2) { ++c->shown; if (listed != (int)n * 2 || queue[0] != n + now) wrong("a picture that is not ours"); if (marks[0] != 999 + at) wrong("ours carries another picture's mark"); if (ours == c->flips_ours || names[queue[0]] == 0 || made_from != (uint64_t)screen[now] || before != (now + n - 1) % n) c->order_bad = 1; }
+        if (queued < 1 || queued > 3 || queue[queued - 1] != (c->how.look && c->how.compressed > 1 && c->drawn != drawn ? n + now : now)) wrong("the game's own picture does not come last");
+        if (queued > 1) { c->shown += (uint32_t)queued - 1; if (queued == 3) ++c->pairs; if ((listed != (int)n * 2 && listed != (int)n * 3) || queue[0] != n + now || (queued == 3 && (queue[1] != n * 2 + now || marks[1] != 1000 + at || times[0] < .3f || times[1] < .6f)) || (queued == 2 && c->shown > 300 && times[0] < .3f)) wrong("a picture that is not ours"); if (marks[0] != 1000 + at) wrong("ours carries another picture's mark"); if (ours == c->flips_ours || names[queue[0]] == 0 || made_from != (uint64_t)screen[now] || before != (now + n - 1) % n) c->order_bad = 1; }
         if (marks[queued - 1] != 1000 + at) wrong("the game's mark is changed");
-        { int32_t t[16]; ((int32_t (*)(int, int32_t *))((volatile uint64_t *)slots)[702])(5, t); if (t[14] < 0 || t[14] >= (int32_t)n || (queued == 2 && t[14] != (int32_t)((now + n - 1) % n)) || t[13] != 1 || t[12] != 1) wrong("the game is told of pictures it does not know"); }
+        { int32_t t[16]; ((int32_t (*)(int, int32_t *))((volatile uint64_t *)slots)[702])(5, t); if (t[14] < 0 || t[14] >= (int32_t)n || (queued > 1 && t[14] != (int32_t)now) || t[13] != 1 || t[12] > 1) wrong("the game is told of pictures it does not know"); }
+        if (c->how.grid) {                          /* starts its next picture when it is told that the last one is there, and gives it away only at every second refresh of 60 Hz */
+            const uint64_t slot = 1000000 / 30, start = c->us, hold = (c->rate + 1) * 1000000ull / c->hz, told_at = start + (queued > 1 && marks[0] != 1000 + at ? hold : 0) + 20000, free_at = start + (uint64_t)queued * hold;
+            uint64_t next = (told_at + slot - 1) / slot * slot; while (next + 200 < free_at) next += slot;
+            c->us = next; c->vblank = next * c->hz / 1000000; before = now; c->done = at; continue;
+        }
         held = (uint32_t)queued * (c->rate + 1); { const uint32_t least = c->how.own && !(c->how.later60 && at > (uint32_t)c->how.later60) ? 1000000u / (uint32_t)c->how.own : 0, us = held * 1000000u / c->hz; c->vblank += held; c->us += us > least ? us : least; } if (c->how.cost && words > 100 && at > (uint32_t)c->how.late) c->us += (uint32_t)c->how.cost * 8333;     /* (120 a second; the game is no faster than the screen lets it) */
         before = now; c->done = at;
     }
@@ -156,7 +166,7 @@ static void play(const char *name, struct how how, int seconds) {
     if (how.buffers == 0) how.buffers = 2;
     if (!how.format) how.format = 0x8100000022000000ull;
     memset(c, 0, sizeof(*c)); c->how = how; c->hz = 60; told[0] = 0; ended = 0; torn = 0; p = fork(); if (p == 0) game();
-    const struct hook_place at = { how.look ? HOOK_CRT : HOOK_FRAMES, { { (uint64_t)&slots[3] }, { (uint64_t)&slots[700] }, { (uint64_t)&slots[701] }, { (uint64_t)&slots[702] } }, { { (uint64_t)code + 0x1000, 0x2000 } }, { { (uint64_t)data + 0x1000, 0x2c00 } }, { { 0, 0 } } }; int detail; uint64_t where = 0; result = hook_enter(p, &at, &where, &detail); if (result != HOOK_IN) { printf("     %s: step %d %x\n", name, result, (unsigned)detail); kill(p, SIGKILL); waitpid(p, NULL, 0); return; }
+    const struct hook_place at = { how.look < 0 ? HOOK_SCREEN : how.look ? HOOK_CRT : HOOK_FRAMES, { { (uint64_t)&slots[3] }, { (uint64_t)&slots[700] }, { (uint64_t)&slots[701] }, { (uint64_t)&slots[702] } }, { { (uint64_t)code + 0x1000, 0x2000 } }, { { (uint64_t)data + 0x1000, 0x2c00 } }, { { 0, 0 } } }; int detail; uint64_t where = 0; result = hook_enter(p, &at, &where, &detail); if (result != HOOK_IN) { printf("     %s: step %d %x\n", name, result, (unsigned)detail); kill(p, SIGKILL); waitpid(p, NULL, 0); return; }
     director_begin(p, where, how.look, say); uint64_t seen = 0; uint32_t shown = 0, first = 0; uint64_t v = 0;
     for (int i = 0; i < seconds * 60 && !c->wrong; ++i) {      /* a picture, then what the helper does meanwhile */
         ++c->turn; int k = 0; for (; k < 250000 && c->done != c->turn; ++k) usleep(20);
@@ -196,6 +206,12 @@ int main(int argc, char **argv) {
     play("vast", (struct how){ .look = 1, .vast = 1 }, 25); { const int ok = quiet() && !ended && c->drawn > 500 && strstr(told, "other kind"); check(ok, "a game that wants all of the memory (GTA VI): the other kind is taken, and the old screen is there"); if (!ok) printf("     %u drawn\n%s", c->drawn, told); }
     play("vast, refused", (struct how){ .look = 1, .vast = 1, .no_flex = 1 }, 4); check(quiet() && ended && !c->drawn, "and if that is refused: nothing is taken, the game goes on");
     for (int k = 1; k < 3; ++k) { play("nags", (struct how){ .nags = k }, 40); const int ok = quiet() && !ended && c->shown > 500 && c->rate == (uint32_t)k - 1 && fps_with > (k == 1 ? 59 : 29) && fps_with < (k == 1 ? 61 : 31); check(ok, k == 1 ? "a game that asks for its pace at every picture (Phantom Blade Zero): ours holds" : "the same with 30"); if (!ok) printf("     %u shown, %.1f, rate %u\n%s", c->shown, fps_with, c->rate, told); }
+    play("grid", (struct how){ .thirty = 1, .grid = 1 }, 40); { const int ok = quiet() && !ended && c->shown > 400 && fps_with > 29 && fps_with < 31; check(ok, "a game that waits until its picture is there, and keeps to every second refresh (Phantom Blade Zero): 30 stay 30"); if (!ok) printf("     %u shown, %.1f, rate %u\n%s", c->shown, fps_with, c->rate, told); }
+    for (int n = 2; n <= 3; ++n) { play("40", (struct how){ .own = 40, .buffers = n }, 60); const int three = n == 2, ok = quiet() && !ended && fps_with > 39 && fps_with < 41 && (three ? c->pairs > 700 && c->shown > 1500 && c->rate == 0 && strstr(told, "two of ours") : !c->pairs && c->shown > 700); check(ok, three ? "a game that makes 40: two of ours for each of its own, 120 in all" : "the same where that much memory is not left: one"); if (!ok) printf("     %u shown, %u twice, %.1f, rate %u\n%s", c->shown, c->pairs, fps_with, c->rate, told); }
+    play("40, few", (struct how){ .own = 40, .few = 2 }, 40); check(quiet() && !ended && !c->pairs && c->shown > 700, "a game that leaves less memory: one of ours for each");
+    play("40, then 60", (struct how){ .own = 40, .later60 = 1800 }, 110); { const int ok = quiet() && !ended && c->pairs > 300 && c->rate == 0 && strstr(told, "one of ours again"); check(ok, "40 that become 60: found out, and one of ours again"); if (!ok) printf("     %u shown, %u twice, %.1f\n%s", c->shown, c->pairs, fps_with, told); }
+    play("40, and it knows", (struct how){ .thirty = 1, .knows = 2 }, 40); { const int ok = quiet() && !ended && strstr(told, "knows of the 120") && c->pairs > 300 && c->rate == 0; check(ok, "a game that asks for every third refresh of 120: the same"); if (!ok) printf("     %u shown, %u twice, %.1f, rate %u\n%s", c->shown, c->pairs, fps_with, c->rate, told); }
+    for (int k = 0; k < 4; ++k) { play("screen", (struct how){ .look = -1, .thirty = k == 1, .again = k == 2 ? 900 : 0, .no120 = k == 3 }, 30); const int ok = quiet() && !ended && !c->shown && !c->commands && c->registrations == (k == 2 ? 2u : 1u) && c->hz == (k == 3 ? 60u : 120u) && c->rate == (k == 1 ? 3u : k == 3 ? 0u : 1u); static const char *const say_of[] = { "a game with nothing chosen: 120 Hz, its own 60 stay 60, nothing is drawn", "the same with 30", "and when it sets up its pictures anew", "a screen without 120 Hz: nothing is changed" }; check(ok, say_of[k]); if (!ok) printf("     %u shown, %u commands, %u Hz, rate %u\n%s", c->shown, c->commands, c->hz, c->rate, told); }
     play("already", (struct how){ .already = 1 }, 25); check(ended && !c->shown && strstr(told, "by itself"), "a game that makes 120 itself: left alone");
     play("noise", (struct how){ .compressed = 4 }, 160); check(plain("do not tell how they are compressed"), "compressed in a way that no reading makes a picture of: left alone");
     play("compressed", (struct how){ .compressed = 1 }, 4); check(plain("compressed"), "keys in a strange place: left alone");
@@ -205,6 +221,7 @@ int main(int argc, char **argv) {
     play("elsewhere", (struct how){ .elsewhere = 1 }, 12); check(plain("laid out"), "memory in a place the shaders cannot use");
     play("no 120", (struct how){ .no120 = 1 }, 25); check(plain("120 Hz"), "a screen without 120 Hz: nothing is shown, the pace is the game's");
     play("no room", (struct how){ .no_room = 1 }, 20); check(plain("no room for our commands"), "no room for the commands: it stops");
+    play("short", (struct how){ .no_room = 2 }, 30); check(plain("too little room for ours"), "a game whose list of commands is too short (Marvel's Wolverine): never asked for more than it has, and left alone");
     play("slow", (struct how){ .slow_gpu = 1 }, 60); check(plain("keep up"), "a chip that does not answer: no more work is given to it");
     if (c->commands > 8) { printf("     %u\n", c->commands); check(0, "too much work for a chip that stands still"); }
     play("odd", (struct how){ .odd = 1 }, 110); check(plain("not like the game's"), "a black picture is never shown");
@@ -214,8 +231,8 @@ int main(int argc, char **argv) {
     play("dear later", (struct how){ .cost = 2, .late = 900 }, 90); check(quiet() && ended && (c->hz == 120 ? c->rate == 1 : 1) && strstr(told, "too much") && c->shown, "or later, in a heavier place: the game gets its own speed back"); if (!ended) printf("%s", told);
     static const char *const names_of[] = { "", "CRT-Geom", "CRT-Lottes", "CRT-Easymode", "zfast-CRT", "LCD" };
     for (int look = 1; look <= 5; ++look) {
-        play(names_of[look], (struct how){ .look = look, .buffers = look == 4 ? 2 : 3, .eight = look & 1, .again = look == 3 ? 600 : 0 }, 20); char text[96]; snprintf(text, sizeof(text), "%s in a game with %d pictures at 60 Hz: every picture is drawn anew, none is added", names_of[look], c->how.buffers);
-        const int ok = quiet() && !ended && c->drawn > 500 && !c->shown && c->hz == 60 && c->registrations == (look == 3 ? 2u : 1u) && strstr(told, "costs"); check(ok, text); if (!ok) printf("     drawn %u, small %u, ended %d\n%s", c->drawn, c->smalls, ended, told);
+        play(names_of[look], (struct how){ .look = look, .buffers = look == 4 ? 2 : 3, .eight = look & 1, .again = look == 3 ? 600 : 0 }, 20); char text[96]; snprintf(text, sizeof(text), "%s in a game with %d pictures, on a screen of 120 Hz: every picture is drawn anew, none is added", names_of[look], c->how.buffers);
+        const int ok = quiet() && !ended && c->drawn > 500 && !c->shown && c->hz == 120 && c->rate == 1 && c->registrations == (look == 3 ? 2u : 1u) && strstr(told, "costs"); check(ok, text); if (!ok) printf("     drawn %u, small %u, ended %d\n%s", c->drawn, c->smalls, ended, told);
     }
     play("a small picture that is wrong", (struct how){ .look = 2, .odd = 1 }, 260); check(plain("not the game's") && !c->drawn, "an old screen whose small picture is not the game's is never drawn");
     play("old, compressed", (struct how){ .look = 1, .compressed = 1 }, 4); check(plain("compressed") && !c->drawn, "an old screen leaves compressed pictures alone");
