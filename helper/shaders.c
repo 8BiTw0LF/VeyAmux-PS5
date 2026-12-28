@@ -10,3 +10,8 @@ const unsigned char *const frames_shader_end[FG_SHADERS] = { vey_luma_end, vey_f
 LOOK(shrink); LOOK(geom); LOOK(lottes); LOOK(easymode); LOOK(zfast); LOOK(lcd);
 const unsigned char *const frames_look[FRAMES_LOOKS] = { vey_shrink, vey_geom, vey_lottes, vey_easymode, vey_zfast, vey_lcd };
 const unsigned char *const frames_look_end[FRAMES_LOOKS] = { vey_shrink_end, vey_geom_end, vey_lottes_end, vey_easymode_end, vey_zfast_end, vey_lcd_end };
+#define OLD(name) __asm__(".section .rodata\n.balign 16\nvey_old_" #name ":\n.incbin \"" CRT_SHADERS "/ps4/" #name ".ngs\"\nvey_old_" #name "_end:\n.previous\n"); \
+    extern const unsigned char vey_old_##name[]; extern const unsigned char vey_old_##name##_end[]
+OLD(shrink); OLD(geom); OLD(lottes); OLD(easymode); OLD(zfast); OLD(lcd);
+const unsigned char *const frames_old_look[FRAMES_LOOKS] = { vey_old_shrink, vey_old_geom, vey_old_lottes, vey_old_easymode, vey_old_zfast, vey_old_lcd };
+const unsigned char *const frames_old_look_end[FRAMES_LOOKS] = { vey_old_shrink_end, vey_old_geom_end, vey_old_lottes_end, vey_old_easymode_end, vey_old_zfast_end, vey_old_lcd_end };

@@ -17,6 +17,8 @@
 #define FRAMES_PICTURE 0x1fe0000u                   /* a picture of 3840 x 2160 as the screen wants it */
 #define FRAMES_BYTES 0x5c00000u                     /* the whole block, for any size up to that */
 #define FRAMES_CRT_BYTES 0x2c0000u                  /* the same for an old screen: the head, and the small picture */
+#define FRAMES_RING 0x30000u                        /* a PS4 game: the last quarter of the head is eight rooms for commands, used in turn */
+#define FRAMES_ROOM_BYTES 0x2000u
 #define FRAMES_SETS 6u                              /* so many pictures a game may have for that */
 enum { FRAMES_GEOM = 1, FRAMES_LOTTES, FRAMES_EASYMODE, FRAMES_ZFAST, FRAMES_LCD, FRAMES_LOOKS };      /* app/crt_looks.h's numbers */
 
@@ -31,6 +33,11 @@ enum { FRAMES_OK, FRAMES_SIZE, FRAMES_PLACE, FRAMES_SHADER, FRAMES_ROOM };
 int frames_build(uint32_t width, uint32_t height, uint64_t base, const uint64_t picture[2], int ten, unsigned char *made, struct frames *out);
 /* an old screen instead: each of the game's `count` pictures is made small, and drawn again into itself as that screen shows it */
 int frames_crt(int look, uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, unsigned char *made, struct frames *out);
+/* the same in a PS4 game, with the older chip's commands and shaders. tiled, neo: how its pictures lie (neo: as on a PS4 Pro); pitch: pixels from a row to the next */
+struct frames_old { uint32_t width, height, pitch; int tiled, neo, ten; };
+int frames_crt_old(int look, const struct frames_old *as, uint64_t base, const uint64_t *picture, uint32_t count, unsigned char *made, struct frames *out);
+uint64_t frames_old_at(const struct frames_old *as, uint32_t x, uint32_t y);       /* where the 8 x 8 pixels from (x, y) on are in such a picture, if tiled; else the pixel */
 int frames_bits(const uint32_t *pixels, size_t count);     /* 8 or 10 bits a colour; 0: these do not tell */
 extern const unsigned char *const frames_shader[FG_SHADERS], *const frames_shader_end[FG_SHADERS];      /* shaders.c */
 extern const unsigned char *const frames_look[FRAMES_LOOKS], *const frames_look_end[FRAMES_LOOKS];             /* 0: the small picture */
+extern const unsigned char *const frames_old_look[FRAMES_LOOKS], *const frames_old_look_end[FRAMES_LOOKS];     /* the same for the older chip */

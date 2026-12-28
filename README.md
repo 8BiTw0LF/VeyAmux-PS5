@@ -30,6 +30,8 @@ Frame generation and CRT looks in the console's own PS5 games are a test: one or
 
 The CRT looks are ports of shaders from [libretro/slang-shaders](https://github.com/libretro/slang-shaders): CRT-Geom by cgwg, Themaister and DOLLS (GPL-2.0-or-later), CRT-Easymode by EasyMode (GPL), zfast-CRT and
 zfast-LCD by Greg Hogan (GPL-2.0-or-later), and CRT-Lottes by Timothy Lottes (public domain).
+The way into PS4 games follows what [VCFG](https://github.com/vcfg-labs/vcfg) (MIT) and [OpenGNM](https://github.com/PS4-OpenGNM/opengnm) (MIT) found out, and the room behind a game's own modules was found by
+[ViceTuner](https://github.com/HSgod/ViceTuner) (GPL-3.0).
 
 <p align="center"><img src="docs/images/retro.jpg" width="860" alt="Retro games: the systems on the left, a system's games on the right"></p>
 

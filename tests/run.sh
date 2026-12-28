@@ -40,17 +40,19 @@ python3 "$root/tests/helper_test.py" "$work"
 gcc -Wall -Wextra -Werror -fsanitize=address,undefined -g -DIMPORTS_LOWEST=4096 -I"$root/tests/stubs" "$root/tests/imports_test.c" "$root/helper/imports.c" -o "$work/imports"; "$work/imports"
 gcc -D_GNU_SOURCE -Os -fno-builtin -fno-jump-tables -fno-stack-protector -fcf-protection=none -Wall -Wextra -I"$root/tests/stubs" -DHOOK_BY_TABLES=1 -c "$root/helper/hook.c" -o "$work/hook.o"
 if readelf -SW "$work/hook.o" | grep -q "rela[.]\?vey_hook"; then echo "FAIL the code for the game refers to something outside itself"; exit 1; fi
-if readelf -SW "$work/hook.o" | grep -q "rela[.]\?vey_sight"; then echo "FAIL the code for a PS4 game refers to something outside itself"; exit 1; fi
+if readelf -SW "$work/hook.o" | grep -q "rela[.]\?vey_old"; then echo "FAIL the code for a PS4 game refers to something outside itself"; exit 1; fi
 gcc -Wall -Wextra -Werror -fsanitize=address,undefined -g -DRAW_LOWEST=4096 -I"$root/tests/stubs" "$root/tests/raw_test.c" "$root/helper/raw.c" -o "$work/raw"; "$work/raw"
 gcc -Wall -Wextra -Werror -fsanitize=address,undefined -g "$root/tests/room_test.c" "$root/helper/room.c" -o "$work/room"; "$work/room" "$root/dist/PPSA99271/eboot.bin"
 gcc -D_GNU_SOURCE -O1 -Wall -Wextra -Werror -I"$root/tests/stubs" "$root/tests/hook_test.c" "$work/hook.o" -lpthread -o "$work/hook"; "$work/hook"
-gcc -D_GNU_SOURCE -O1 -Wall -Wextra -Werror -I"$root/tests/stubs" "$root/tests/sight_test.c" "$work/hook.o" -o "$work/sight"; "$work/sight"
 # as the console gets it: pages are never reached by the tables
 gcc -D_GNU_SOURCE -Os -fno-builtin -fno-jump-tables -fno-stack-protector -fcf-protection=none -Wall -Wextra -I"$root/tests/stubs" -c "$root/helper/hook.c" -o "$work/hook0.o"
 gcc -D_GNU_SOURCE -O1 -Wall -Wextra -Werror -I"$root/tests/stubs" "$root/tests/hook_test.c" "$work/hook0.o" -lpthread -o "$work/hook0"; "$work/hook0" plain
 shaders=(-DSHADERS="\"$root/framegen/veyamux/built\"" -DCRT_SHADERS="\"$root/framegen/crt/built\"" "$root/helper/frames.c" "$root/helper/shaders.c" "$root/helper/fgng/gpu/ng_gpu_words.c" "$root/framegen/veyamux/plan.c")
 gcc -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover -g "$root/tests/frames_test.c" "${shaders[@]}" -o "$work/frames"; "$work/frames"
 gcc -D_GNU_SOURCE -O1 -Wall -Wextra -Werror -I"$root/tests/stubs" "$root/tests/director_test.c" "$work/hook0.o" -DLOOKS=90 "$root/helper/director.c" "${shaders[@]}" -o "$work/director"; "$work/director"
+# PS4 games: the shaders for that chip run in a model of it, then a made-up game the whole way
+gcc -O2 -Wall -Wextra -Werror -Wno-misleading-indentation "$root/tests/old_test.c" "${shaders[@]}" -lm -o "$work/old"; "$work/old"
+gcc -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -Wno-misleading-indentation -I"$root/tests/stubs" "$root/tests/old_game_test.c" "$work/hook0.o" -DLOOKS=90 "$root/helper/director.c" "${shaders[@]}" -lm -o "$work/oldgame"; "$work/oldgame"
 gcc -D_GNU_SOURCE -Wall -Wextra "$root/tests/dns_test.c" "$root/installer/dns_ps5.c" "$root/installer/dns_packet.c" -lpthread -o "$work/dns"; "$work/dns"
 "$root/installer/build.sh" pc "$work/installer"
 python3 "$root/tests/installer_test.py" "$work"

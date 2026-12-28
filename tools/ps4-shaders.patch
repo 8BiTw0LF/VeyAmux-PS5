@@ -1,0 +1,47 @@
+--- a/tools/ngsc.c
++++ b/tools/ngsc.c
+@@ -173,7 +173,7 @@
+     const int count = reflect(in, spv, (size_t)bytes / 4, found, local);
+ 
+     static PsbcCompileOptions opts; /* zero: every option NG does not use is off */
+-    opts.target = PSBC_TARGET_PS5;
++    opts.target = getenv("PS4") ? PSBC_TARGET_PS4_BASE : PSBC_TARGET_PS5;
+     opts.stage = PSBC_STAGE_COMPUTE;
+     opts.entrypoint = "main";
+     opts.optimise = true;
+@@ -226,7 +226,7 @@
+     h.wave_size = m->compute_wave_size;
+     memcpy(h.workgroup, local, sizeof local);
+     if (!shader_register(m, 0x212, &h.rsrc1) || !shader_register(m, 0x213, &h.rsrc2) ||
+-        !shader_register(m, 0x228, &h.rsrc3))
++        (!shader_register(m, 0x228, &h.rsrc3) && !getenv("PS4")))
+         die(in, "the compiler gave no COMPUTE_PGM_RSRC1/2/3");
+     if (h.rsrc2 & 1u) /* COMPUTE_PGM_RSRC2.SCRATCH_EN */
+         die(in, "the compiled shader asks for scratch memory");
+--- a/libpsbc/psbc_compile.c
++++ b/libpsbc/psbc_compile.c
+@@ -1986,16 +1986,16 @@
+         ac_info->max_vgpr_alloc = 128;
+         ac_info->wave64_vgpr_alloc_granularity = 4;
+     } else {
+-        /* GFX7 */
++        /* GFX7, as Mesa's ac_fill_compiler_info */
+         ac_info->max_waves_per_simd = 10;
+-        ac_info->num_physical_sgprs_per_simd = 12 * 10;
+-        ac_info->num_physical_wave64_vgprs_per_simd = 64;
+-        ac_info->num_simd_per_compute_unit = 1;
+-        ac_info->min_sgpr_alloc = 1;
+-        ac_info->max_sgpr_alloc = 12;
+-        ac_info->sgpr_alloc_granularity = 1;
++        ac_info->num_physical_sgprs_per_simd = 512;
++        ac_info->num_physical_wave64_vgprs_per_simd = 256;
++        ac_info->num_simd_per_compute_unit = 4;
++        ac_info->min_sgpr_alloc = 8;
++        ac_info->max_sgpr_alloc = 104;
++        ac_info->sgpr_alloc_granularity = 8;
+         ac_info->min_wave64_vgpr_alloc = 4;
+-        ac_info->max_vgpr_alloc = 64;
++        ac_info->max_vgpr_alloc = 256;
+         ac_info->wave64_vgpr_alloc_granularity = 4;
+     }
+ }

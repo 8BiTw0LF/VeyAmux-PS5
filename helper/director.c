@@ -10,7 +10,7 @@
 #include "frames.h"
 #include "hook.h"
 
-enum { LOOK, BITS, SEND, CHECK, WORK, CLOCK, COMPARE, SHOW, WATCH, ASIDE, OVER };
+enum { LOOK, BITS, LAYOUT, SEND, CHECK, WORK, CLOCK, COMPARE, SHOW, WATCH, ASIDE, OVER };
 #ifndef LOOKS
 #define LOOKS 900                                   /* a second or so each: a game can be dark for long while it starts */
 #endif
@@ -18,7 +18,7 @@ enum { PLACES = 32 };                               /* where an old screen's sma
 enum { SAMPLES = 16, TRIES = 90, PICTURES = 120 };
 static struct {
     pid_t game; uint64_t data; director_say say; int look, state, asked, tries, free, ten, strikes, slow, fast; uint32_t ask, part, sets, flips, made, ending, own_flips; unsigned own_ms;
-    unsigned age, clock, seconds; float usual, sum[2][3], far, light; struct frames frames; struct hook h;
+    unsigned age, clock, seconds; float usual, sum[2][3], far, light, rough[2]; float beside[2][2][3]; int neo; struct frames_old as; struct frames frames; struct hook h;
 } d;
 static unsigned char made[FRAMES_HEAD - FRAMES_MADE], came[HOOK_CHUNK]; static uint32_t pixels[SAMPLES * HOOK_CHUNK / 4];
 
@@ -53,17 +53,31 @@ static void add(float sum[3], const unsigned char *at) {
 static uint32_t width(void) { return (uint32_t)(d.h.attribute[1] >> 32); }
 static uint32_t height(void) { return (uint32_t)d.h.attribute[2]; }
 
+/* the same place in a picture of the game, wherever it lies: 8 x 8 pixels, or 8 of a row; *count: how many there are */
+static uint64_t place(uint32_t x, uint32_t y, uint32_t *count) { *count = d.h.old && !d.as.tiled ? 8 : 64; return d.h.data[0] + (d.h.old ? frames_old_at(&d.as, x, y) : ng_tiled_offset(width(), x, y)); }
+static void average(float sum[3], uint32_t n) { sum[0] = sum[1] = sum[2] = 0; for (uint32_t p = 0; p < n; ++p) { uint32_t v; memcpy(&v, came + p * 4, 4); for (int k = 0; k < 3; ++k) sum[k] += (d.ten ? (float)(v >> (10 * k) & 1023) / 1023.f : (float)(v >> (8 * k) & 255) / 255.f) / (float)n; } }
 static uint32_t part_of(uint32_t whole, uint32_t i) { return (whole * i / PLACES + whole / (2 * PLACES)) & ~7u; }
 /* an old screen: is the small picture the game's, place by place? 1: compared, *far: how far apart on average, *light: how bright */
 static int alike(float *far, float *light) {
     const uint32_t i = d.part / 2, small = d.part & 1, x = part_of(width(), (i * 7 + 3) % PLACES), y = part_of(height(), i); float *const sum = d.sum[small];
-    const uint64_t at = small ? d.frames.image[0] + ((uint64_t)((y + 4) * d.frames.height / height()) * d.frames.pitch + (x + 4) * d.frames.width / width()) * 4 : d.h.data[0] + ng_tiled_offset(width(), x, y);     /* (8 x 8 of a picture's pixels lie together) */
-    const uint32_t n = small ? 1 : 64; if (!door(DOOR_GET, at, NULL, n * 4, 0, 0)) return 0;
+    uint32_t n; const uint64_t whole = place(x, y, &n), at = small ? d.frames.image[0] + ((uint64_t)((y + (n > 8 ? 4 : 0)) * d.frames.height / height()) * d.frames.pitch + (x + 4) * d.frames.width / width()) * 4 : whole;
+    if (small) n = 1;
+    if (!door(DOOR_GET, at, NULL, n * 4, 0, 0)) return 0;
     if (!d.part) d.far = d.light = 0;
-    sum[0] = sum[1] = sum[2] = 0; for (uint32_t p = 0; p < n; ++p) { uint32_t v; memcpy(&v, came + p * 4, 4); for (int k = 0; k < 3; ++k) sum[k] += (d.ten ? (float)(v >> (10 * k) & 1023) / 1023.f : (float)(v >> (8 * k) & 255) / 255.f) / (float)n; }
+    average(sum, n);
     if (small) for (int k = 0; k < 3; ++k) { const float a = d.sum[0][k], b = d.sum[1][k]; d.far += (a > b ? a - b : b - a) / (3 * PLACES); d.light += a / PLACES; }
     if (++d.part < 2 * PLACES) return 0;
     *far = d.far; *light = d.light; return 1;
+}
+
+/* A PS4 game's pictures lie as on a PS4 or as on a PS4 Pro. The console can be asked, and the picture itself is: two pieces beside each other are more alike than two
+ * that are not. 1: told, d.as.neo; 0: not yet, or once more */
+static int laid(void) {
+    const uint32_t i = d.part, neo = i & 1, right = i >> 1 & 1, k = i / 4, x = part_of(width(), (k * 7 + 3) % PLACES), y = part_of(height(), k); uint32_t n; d.as.neo = (int)neo;
+    const uint64_t at = place(x + right * 8, y, &n); if (!door(DOOR_GET, at, NULL, n * 4, 0, 0)) return 0;
+    if (!i) d.rough[0] = d.rough[1] = 0;
+    average(d.beside[neo][right], n); if (right) for (int c = 0; c < 3; ++c) { const float a = d.beside[neo][0][c] - d.beside[neo][1][c]; d.rough[neo] += (a < 0 ? -a : a) / (3 * PLACES); }
+    return ++d.part == 4 * PLACES;
 }
 
 void director_begin(pid_t game, uint64_t data, int look, director_say told) { memset(&d, 0, sizeof(d)); d.look = look; d.game = game; d.data = data; d.say = told; }
@@ -78,11 +92,30 @@ int director_step(unsigned ms) {
     case LOOK:
         if (d.free) { if (door(DOOR_CALL, d.h.fn_rate, NULL, 0, d.h.handle, 1)) d.free = 0; return 1; }     /* (the game's own pace, until ours are there again) */
         if (!d.h.sets || !d.h.flips || d.h.registers != d.h.entered) return 1;
+        if (d.h.old) {                              /* a PS4 game: by which call does it show its pictures? */
+            if (d.h.flips < 128) return 1;
+            if (d.h.fn_neo && !d.neo) { if (!door(DOOR_CALL, d.h.fn_neo, NULL, 0, 0, 0)) return 1; d.neo = d.h.door.said == 1 ? 2 : 1; say("%s", d.neo > 1 ? "it runs as on a PS4 Pro" : "it runs as on a PS4"); }
+            say("shown by %u, %u and %u calls; %u lists, the last of %u words, the console's place %u from its end, there %08x %08x %08x %08x, at the end %08x %08x %08x %08x", d.h.ways[0], d.h.ways[1], d.h.ways[2], d.h.lists, d.h.words, d.h.place, d.h.ends[0], d.h.ends[1], d.h.ends[2], d.h.ends[3], d.h.ends[4], d.h.ends[5], d.h.ends[6], d.h.ends[7]);
+            if (d.h.ways[2] > d.h.ways[0] + d.h.ways[1]) { d.sets = d.h.sets; over("this PS4 game shows its pictures without the chip's help: an old screen is not for it yet", (long)d.h.ways[2]); return 1; }
+        }
         d.sets = d.h.sets;
         say("memory: %s; block %llx (%08x), 120 Hz offered %d set %08x, our pictures %08x from %u", d.h.block_why < BLOCK_TAKEN ? why[d.h.block_why] : "taken", (unsigned long long)d.h.block, (unsigned)d.h.block_said, d.h.offers, (unsigned)d.h.configured, (unsigned)d.h.joined, d.h.first);
         if (!d.h.block || !d.h.first) { over(d.look ? "an old screen is not for this game yet" : "frame generation is not for this game yet", d.h.block ? d.h.joined : (long)d.h.block_why); return 1; }
         if (kernel_get_vmem_protection(d.game, (intptr_t)d.h.data[0], 16) < 0 || !(kernel_get_vmem_protection(d.game, (intptr_t)d.h.data[0], 16) & PROT_READ)) { over("its pictures cannot be read", kernel_get_vmem_protection(d.game, (intptr_t)d.h.data[0], 16)); return 1; }
-        d.tries = 0; go(BITS); return 1;
+        d.tries = 0; if (!d.h.old) { go(BITS); return 1; }
+        d.ten = (uint32_t)(d.h.attribute[4] >> 32) >> 24 == 0x88; d.as = (struct frames_old){ width(), height(), (uint32_t)d.h.attribute[1], !(d.h.attribute[0] >> 32), 0, d.ten }; go(LAYOUT); return 1;
+    case LAYOUT:
+        if (!d.asked && !d.part && d.age < 1000) return 1;
+        if (d.as.tiled) {
+            if (!laid()) return 1;
+            const float a = d.rough[0], b = d.rough[1]; const int told = a > .002f && b < a * .6f ? 2 : b > .002f && a < b * .6f ? 1 : 0;
+            if (!told) { if (d.tries % 15 == 0) say("its pictures do not tell yet how they lie (%.4f, %.4f)", (double)a, (double)b); if (++d.tries >= LOOKS / 4) over("its pictures do not tell how they lie", (long)(a * 10000)); else go(LAYOUT); return 1; }
+            say("its pictures lie as on a PS4%s (%.4f, %.4f), after %d looks", told > 1 ? " Pro" : "", (double)a, (double)b, d.tries + 1);
+            if (d.neo && d.neo != told) { over("the console says otherwise", d.neo); return 1; }
+            d.as.neo = told > 1;
+        }
+        { const int e = frames_crt_old(d.look, &d.as, d.h.block, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, made, &d.frames); if (e) { over("the work could not be laid out", e); return 1; } }
+        say("the work: %zu bytes, %u commands, %u x %u, %d bits a colour", d.frames.size, d.frames.run[0].words_all, d.frames.width, d.frames.height, d.ten ? 10 : 8); go(SEND); d.own_flips = d.h.flips; d.own_ms = 0; return 1;
     case BITS:                                      /* 8 or 10 bits a colour? */
         if (!d.asked && !d.part && d.age < 1000) return 1;
         if (!door(DOOR_GET, sample(d.h.data[0], d.part, width(), height()), NULL, HOOK_CHUNK, 0, 0)) return 1;
@@ -104,6 +137,7 @@ int director_step(unsigned ms) {
         return 1; }
     case WORK:
         if (d.h.full) { over("the game has no room for our commands", (long)d.h.made); return 1; }
+        if (d.h.odd > PICTURES && d.h.made - d.made < PICTURES / 4) { say("%u lists, the last of %u words, there %08x %08x, at the end %08x %08x %08x %08x", d.h.lists, d.h.words, d.h.ends[0], d.h.ends[1], d.h.ends[4], d.h.ends[5], d.h.ends[6], d.h.ends[7]); over("the console's place in its commands was not found", (long)d.h.odd); return 1; }
         if (d.h.made - d.made < PICTURES) { if (d.age > 30000) over("the chip does not keep up", (long)d.h.late); return 1; }
         d.sum[1][0] = (float)(d.h.flips - d.flips) * 1000.f / (float)(d.age ? d.age : 1); go(CLOCK); return 1;
     case CLOCK:

@@ -104,6 +104,77 @@ int frames_crt(int look, uint32_t width, uint32_t height, uint64_t base, const u
     out->size = used; return FRAMES_OK;
 }
 
+/* ---- a PS4 game: its chip's commands are of an older kind (AMD GFX7). What they are and in which order they work on that console is known from VCFG
+ * (vcfg-labs, MIT), how a picture lies in memory from OpenGNM (MIT) and AMD's public documents. The shaders are the same source, compiled for that chip */
+uint64_t frames_old_at(const struct frames_old *as, uint32_t x, uint32_t y) {
+    if (!as->tiled) return ((uint64_t)y * as->pitch + x) * 4;
+    /* pieces of 8 x 8 pixels, spread over 8 or 16 channels (`pipe`) and 16 or 8 banks; a group of 128 x 64 or 128 x 128 pixels has each of them twice, once */
+    const uint32_t tx = x / 8, ty = y / 8;
+#define BIT(v, n) ((v) >> (n) & 1u)
+    if (as->neo) {
+        const uint32_t pipe = (BIT(tx, 1) ^ BIT(ty, 0)) | (BIT(tx, 0) ^ BIT(ty, 1)) << 1 | (BIT(tx, 2) ^ BIT(ty, 3)) << 2 | (BIT(tx, 3) ^ BIT(ty, 2)) << 3, bx = tx / 16, by = ty / 2;
+        const uint32_t bank = (BIT(bx, 0) ^ BIT(by, 2)) | (BIT(bx, 1) ^ BIT(by, 1) ^ BIT(by, 2)) << 1 | (BIT(bx, 2) ^ BIT(by, 0)) << 2; const uint64_t group = (uint64_t)(y / 128) * (as->pitch / 128) + x / 128;
+        return (group * 2 + ty % 2) << 15 | bank << 12 | pipe << 8;
+    }
+    const uint32_t pipe = (BIT(tx, 0) ^ BIT(ty, 0) ^ BIT(tx, 1)) | (BIT(tx, 1) ^ BIT(ty, 1)) << 1 | (BIT(tx, 2) ^ BIT(ty, 2)) << 2, bx = tx / 8;
+    const uint32_t bank = (BIT(bx, 0) ^ BIT(ty, 3)) | (BIT(bx, 1) ^ BIT(ty, 2) ^ BIT(ty, 3)) << 1 | (BIT(bx, 2) ^ BIT(ty, 1)) << 2 | (BIT(bx, 3) ^ BIT(ty, 0)) << 3; const uint64_t group = (uint64_t)(y / 64) * (as->pitch / 128) + x / 128;
+    return group << 15 | bank << 11 | pipe << 8;
+}
+#define PACKET(op, body, compute) (0xc0000000u | (uint32_t)((body) - 1) << 16 | (uint32_t)(op) << 8 | (uint32_t)(compute) << 1)
+static void put_words(struct making *m, const uint32_t *w, size_t n) { if ((size_t)(m->w.end - m->w.at) < n) { m->w.overflow = 1; return; } memcpy(m->w.at, w, n * 4); m->w.at += n; }
+#define PUT(m, ...) do { const uint32_t put_[] = { __VA_ARGS__ }; put_words(m, put_, sizeof(put_) / 4); } while (0)
+static void old_note(struct making *m, uint64_t at, uint32_t kind) { PUT(m, PACKET(0x47, 5, 0), 0x528, (uint32_t)at, kind << 29 | (uint32_t)(at >> 32 & 0xffff), 0, 0); }     /* at the end of all work before it: kind 2 the counter, 3 the clock */
+static void old_wait(struct making *m, uint64_t at) {                  /* everything before it is finished, and what comes behind sees it */
+    ++m->count; uint32_t *w = m->w.at; old_note(m, at, 2); if (!m->w.overflow) mark(m, w + 4);
+    w = m->w.at; PUT(m, PACKET(0x3c, 6, 0), 0x13, (uint32_t)at, (uint32_t)(at >> 32), 0, 0xffffffffu, 10); if (!m->w.overflow) mark(m, w + 4);
+}
+static void old_fresh(struct making *m) { PUT(m, PACKET(0x58, 6, 0), 0x80c40000, 1, 0, 0, 0, 10); }        /* the shaders' caches: what is written goes to memory, what was read is forgotten */
+static void old_image(uint32_t t[8], uint64_t at, uint32_t width, uint32_t height, uint32_t pitch, int ten, int tiled, int neo) {
+    t[0] = (uint32_t)(at >> 8); t[1] = (uint32_t)(at >> 40 & 0xff) | (ten ? 9u : 10u) << 20; t[2] = (width - 1) | (height - 1) << 14; t[3] = 4u | 5u << 3 | 6u << 6 | 7u << 9 | (tiled ? 10u : 8u) << 20 | 9u << 28; t[4] = (pitch - 1) << 13; t[5] = 0; t[6] = tiled && neo ? 1u << 24 : 0; t[7] = 0;
+}
+struct old_picture { uint64_t at; uint32_t width, height, pitch; int ten, tiled, neo; };
+static int old_pass(struct making *m, int look, uint64_t code, const struct old_picture *from, const struct old_picture *to, unsigned char *made, size_t *used, size_t room) {
+    const struct ngs_header *const s = (const void *)frames_old_look[look]; const uint32_t number[8] = { from->width, from->height, to->width, to->height }; const uint64_t here = m->base + FRAMES_MADE; const size_t table = UP(*used, 256), numbers = table + UP(s->table_bytes, 256);
+    const struct ngs_binding *const n = ng_shader_binding(s, 0), *const in = ng_shader_binding(s, 1), *const out = ng_shader_binding(s, 16); uint32_t entry[12] = { 0 };
+    if (numbers + 256 > room) return FRAMES_ROOM;
+    if (!n || !in || !out || n->type != NGS_UNIFORM_BUFFER || in->type != NGS_SAMPLED_IMAGE || out->type != NGS_STORAGE_IMAGE || s->binding_count != 3 || s->workgroup[0] != 8 || s->workgroup[1] != 8 || s->wave_size != 64 || s->user_words != 3 || s->table_user_word != 2) return FRAMES_SHADER;
+    *used = numbers + 256; memcpy(made + numbers, number, sizeof(number));
+    const uint32_t buffer[4] = { (uint32_t)(here + numbers), (uint32_t)((here + numbers) >> 32) & 0xffff, sizeof(number), 0x00027fac }; memcpy(made + table + n->offset, buffer, 16);
+    old_image(entry, from->at, from->width, from->height, from->pitch, from->ten, from->tiled, from->neo); entry[8] = 2u | 2u << 3 | 2u << 6; entry[9] = 0; entry[10] = 1u << 20 | 1u << 22; entry[11] = 0; memcpy(made + table + in->offset, entry, 48);     /* (its nearest edge outside, smooth between pixels) */
+    old_image(entry, to->at, to->width, to->height, to->pitch, to->ten, to->tiled, to->neo); memcpy(made + table + out->offset, entry, 32);
+    PUT(m, PACKET(0x76, 3, 1), 0x20c, (uint32_t)(code >> 8), (uint32_t)(code >> 40), PACKET(0x76, 3, 1), 0x212, s->rsrc1, s->rsrc2, PACKET(0x76, 4, 1), 0x207, 8, 8, 1, PACKET(0x76, 4, 1), 0x240, 0, 0, (uint32_t)(here + table),
+        PACKET(0x15, 4, 1), ng_groups(to->width, 8), ng_groups(to->height, 8), 1, 1);
+    return m->w.overflow ? FRAMES_ROOM : FRAMES_OK;
+}
+int frames_crt_old(int look, const struct frames_old *as, uint64_t base, const uint64_t *picture, uint32_t count, unsigned char *made, struct frames *out) {
+    uint64_t code[2]; size_t used = 0; const uint64_t here = base + FRAMES_MADE; const size_t room = FRAMES_RING - FRAMES_MADE;
+    memset(out, 0, sizeof(*out)); memset(made, 0, FRAMES_HEAD - FRAMES_MADE);
+    if (look < FRAMES_GEOM || look >= FRAMES_LOOKS || as->width < 1280 || as->width > 3840 || as->height < 720 || as->height > 2160 || as->pitch < as->width || as->pitch > 4096 || as->pitch % (as->tiled ? 128 : 64) || !count || count > FRAMES_SETS) return FRAMES_SIZE;
+    if ((base & 0xffff) || (base + FRAMES_HEAD) >> 32 != base >> 32) return FRAMES_PLACE;
+    for (uint32_t i = 0; i < count; ++i) if (!picture[i] || (picture[i] & 0xff) || (as->tiled && picture[i] & 0x7fff) || picture[i] >> 40) return FRAMES_PLACE;
+    struct old_picture small = { base + FRAMES_HEAD, look == FRAMES_LCD ? (as->width * 480 / as->height + 1) & ~1u : 1280, 480, 0, as->ten, 0, 0 }; small.pitch = UP(small.width, 64);
+    out->image[0] = small.at; out->width = small.width; out->height = small.height; out->pitch = small.pitch; if (FRAMES_HEAD + (uint64_t)small.pitch * small.height * 4 > FRAMES_CRT_BYTES) return FRAMES_ROOM;
+    for (int i = 0; i < 2; ++i) {
+        const int k = i ? look : 0; const struct ngs_header *const s = (const void *)frames_old_look[k]; if (ng_shader_check(frames_old_look[k], (uint32_t)(frames_old_look_end[k] - frames_old_look[k])) || s->address32_hi != base >> 32) return FRAMES_SHADER;
+        used = UP(used, 256); if (used + s->code_bytes + 256 > room) return FRAMES_ROOM;
+        memcpy(made + used, frames_old_look[k] + s->header_bytes, s->code_bytes); code[i] = here + used; used += s->code_bytes + 256;
+    }
+    for (uint32_t c = 0; c < count; ++c) {
+        static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base }; struct frames_run *const run = &out->run[c]; int e;
+        const struct old_picture whole = { picture[c], as->width, as->height, as->pitch, as->ten, as->tiled, as->neo }; const uint64_t bytes = (uint64_t)as->pitch * UP(as->height, 128) * 4;
+        PUT(&m, PACKET(0x46, 1, 0), 0x407); old_wait(&m, base + FRAMES_FENCE);         /* the game's own work is finished, and what it drew is in memory */
+        PUT(&m, PACKET(0x58, 6, 0), 0x82003fc0, (uint32_t)(bytes >> 8), 0, (uint32_t)(picture[c] >> 8), (uint32_t)(picture[c] >> 40), 10); old_fresh(&m); old_note(&m, base + FRAMES_CLOCK, 3);
+        if ((e = old_pass(&m, 0, code[0], &whole, &small, made, &used, room))) return e;
+        old_note(&m, base + FRAMES_CLOCK + 8, 3); old_wait(&m, base + FRAMES_DONE); old_fresh(&m); run->words_first = (uint32_t)(m.w.at - words); run->marks_first = m.marked;
+        if ((e = old_pass(&m, look, code[1], &small, &whole, made, &used, room))) return e;
+        old_note(&m, base + FRAMES_CLOCK + 8, 3); old_wait(&m, base + FRAMES_DONE); old_fresh(&m); run->words_all = (uint32_t)(m.w.at - words); run->marks_all = m.marked; run->raise = m.count;
+        used = UP(used, 64); if (m.w.overflow || used + run->words_all * 4u + m.marked * 4u > room) return FRAMES_ROOM;
+        memcpy(made + used, words, run->words_all * 4u); run->words = here + used; used += run->words_all * 4u;
+        memcpy(made + used, marks, m.marked * 4u); run->marks = here + used; used += m.marked * 4u;
+    }
+    out->size = used; return FRAMES_OK;
+}
+
 /* Some games say 10 bits a colour and store 8. With 8 the top byte is how solid the pixel is: the same everywhere. With 10 it is two such
  * bits and the upper six of a colour. */
 int frames_bits(const uint32_t *p, size_t n) {

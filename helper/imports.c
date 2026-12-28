@@ -49,18 +49,37 @@ static void look(uint64_t at, uint64_t size, uint32_t where[FLIP_KINDS], uint64_
     free(some);
 }
 
-int imports_find(pid_t pid, struct import *out, int most, int *modules, int main_only) {
+static int consoles(const char *path) { return strstr(path, "/common/lib/") || strstr(path, "/common_ex/lib/") || strstr(path, "/priv/lib/") || strstr(path, "/priv_ex/lib/"); }
+static int owned(const char *path) { const size_t n = strlen(path); return n > 4 && strcmp(path + n - 4, ".prx") == 0 && !consoles(path) && strncmp(path, "/system", 7) != 0; }     /* (.sprx is the console's, and many games share it) */
+int imports_own(pid_t pid, struct own *out, int most) {
+    const intptr_t process = kernel_get_proc(pid); uint64_t at = 0; int found = 0;
+    if (!process || get((uint64_t)process + LIST_AT, &at, sizeof(at)) != 0) return 0;
+    for (int n = 0; n < 512 && found < most; ++n) {
+        struct module m; char path[256] = { 0 };
+        if (get(at, &at, sizeof(at)) != 0 || !at || get(at, &m, sizeof(m)) != 0) break;
+        if (!n) strcpy(path, "eboot.bin"); else if (get(m.path, path, sizeof(path) - 1) != 0 || !owned(path)) continue;
+        const char *from = path, *k; for (const char *p = path; (k = strstr(p, "app0/")) != NULL; p = k + 5) from = k + 5;
+        if (from == path && (k = strrchr(path, '/')) != NULL) from = k + 1;
+        if (strstr(from, "..") || strlen(from) >= sizeof(out->path)) continue;
+        memset(&out[found], 0, sizeof(*out)); memcpy(out[found].path, from, strlen(from)); out[found++].base = m.base;
+    }
+    return found;
+}
+
+int imports_find(pid_t pid, struct import *out, int most, int *modules, int which) {
     const intptr_t process = kernel_get_proc(pid); uint64_t at = 0; int found = 0; *modules = 0;
     if (!process || get((uint64_t)process + LIST_AT, &at, sizeof(at)) != 0) return -1;
     for (int n = 0; n < 512; ++n) {
-        if (main_only && n) break;
+        if (which == IMPORTS_PROGRAM && n) break;
         struct module m; struct tables t; uint64_t tables = 0; char path[256] = { 0 };
         if (get(at, &at, sizeof(at)) != 0) return n ? found : -1;
         if (!at) break;
         if (get(at, &m, sizeof(m)) != 0) return n ? found : -1;
-        if (main_only && m.handle) return -1;
+        if (which == IMPORTS_PROGRAM && m.handle) return -1;
+        if (get(m.path, path, sizeof(path) - 1) != 0) path[0] = 0;
+        if (which == IMPORTS_OWN && n && !owned(path)) continue;
         if (get(at + TABLES_AT, &tables, sizeof(tables)) != 0 || get(tables, &t, sizeof(t)) != 0) continue;
-        ++*modules; if (get(m.path, path, sizeof(path) - 1) != 0) path[0] = 0;
+        ++*modules;
         struct symbol *symbols = whole(t.symbols, t.symbols_size, 64u << 20); char *names = symbols ? whole(t.names, t.names_size, 64u << 20) : NULL;
         uint32_t where[FLIP_KINDS] = { 0 }; uint64_t slots[FLIP_KINDS] = { 0 }; int wanted[FLIP_KINDS] = { 0 }, any = 0;
         if (names) for (uint32_t i = 1; i < t.symbols_size / sizeof(*symbols); ++i) {
@@ -75,7 +94,7 @@ int imports_find(pid_t pid, struct import *out, int most, int *modules, int main
         for (int k = 0; k < FLIP_KINDS && found < most; ++k) if (wanted[k]) {
             struct import *const o = &out[found++]; memset(o, 0, sizeof(*o)); o->kind = k; o->base = m.base;
             const char *last = strrchr(path, '/'); last = last ? last + 1 : path; const size_t length = strlen(last) < sizeof(o->module) ? strlen(last) : sizeof(o->module) - 1; memcpy(o->module, last, length);
-            o->system = strstr(path, "/common/lib/") || strstr(path, "/common_ex/lib/") || strstr(path, "/priv/lib/") || strstr(path, "/priv_ex/lib/");
+            o->system = consoles(path);
             if (slots[k] && slots[k] < m.size) {
                 o->slot = m.base + slots[k];
                 if (kernel_proc_copyout(pid, (intptr_t)o->slot, &o->target, sizeof(o->target)) != 0) o->target = 0;

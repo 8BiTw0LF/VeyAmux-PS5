@@ -96,66 +96,62 @@ static pid_t process(const char *id) {              /* the game with this title 
         }
     free(all); return found;
 }
-static int room_of(const char *id, struct room *code, struct room *data) {     /* from the head of the game's program */
-    static const char *const places[] = { "/mnt/sandbox/%s_000/app0/eboot.bin", "/mnt/sandbox/%s_001/app0/eboot.bin", "/system_ex/app/%s/eboot.bin", "/user/app/%s/eboot.bin" };
+enum { FG_OFF, FG_START, FG_LINK, FG_SET, FG_RUNS };
+static struct { char id[VEYD_TITLE + 1]; int look_of, state, tries, waits, said; unsigned ms, age, next, look; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; int busy; } fg;
+static int room_of(const char *id, const char *file, uint64_t base, struct hook_place *at, int *codes, int *datas) {     /* from the head of the file */
+    static const char *const places[] = { "/mnt/sandbox/%s_000/app0/%s", "/mnt/sandbox/%s_001/app0/%s", "/system_ex/app/%s/%s", "/user/app/%s/%s" };
     int said = -9;
     for (size_t i = 0; i < sizeof(places) / sizeof(places[0]); ++i) {
-        char path[128]; unsigned char head[0x2000]; snprintf(path, sizeof(path), places[i], id); FILE *f = fopen(path, "rb"); if (!f) continue;
-        const size_t n = fread(head, 1, sizeof(head), f); fclose(f); const int e = room_find(head, n, code, data);
-        record("fg: %s: %d; room behind the code %llx (%llu), behind the data %llx (%llu)", path, e, (unsigned long long)code->at, (unsigned long long)code->size, (unsigned long long)data->at, (unsigned long long)data->size);
-        if (e == 0) return 0;
-        said = e;
+        char path[256]; unsigned char head[0x2000]; struct room code, data; snprintf(path, sizeof(path), places[i], id, file); FILE *f = fopen(path, "rb"); if (!f) continue;
+        const size_t n = fread(head, 1, sizeof(head), f); fclose(f); const int e = room_find(head, n, &code, &data);
+        if (!fg.waits) record("fg: %s: %d; room behind the code %llx (%llu), behind the data %llx (%llu)", path, e, (unsigned long long)code.at, (unsigned long long)code.size, (unsigned long long)data.at, (unsigned long long)data.size);
+        if (e != 0 && e != -4) { said = e; continue; }
+        if (code.size && *codes < HOOK_ROOMS) at->code[(*codes)++] = (struct hook_room){ base + code.at, code.size };
+        if (data.size && *datas < HOOK_ROOMS) at->data[(*datas)++] = (struct hook_room){ base + data.at, data.size };
+        return 0;
     }
     return said;
 }
-enum { FG_OFF, FG_START, FG_LINK, FG_SET, FG_RUNS, FG_SIGHT };
-static struct { char id[VEYD_TITLE + 1]; int look_of, state, tries, waits, said; unsigned ms, age, next, look; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; int busy; } fg;
 static void fg_end(const char *why, int number) { record("fg: %s (%d)", why, number); fg.state = FG_OFF; }
 static const char *const looks[] = { "frame generation", "CRT-Geom", "CRT-Lottes", "CRT-Easymode", "zfast-CRT", "LCD" };
-static void fg_begin(const char *id, int how) { char name[256]; memset(&fg, 0, sizeof(fg)); fg.look_of = how - 1; fg.at.frames = how > 1 ? 2 : 1; snprintf(fg.id, sizeof(fg.id), "%s", id); fg.state = FG_START; game_name(id, name, sizeof(name)); record("---- %s (%s), firmware %08x: %s; attribute3 %llx", id, name, kernel_get_fw_version(), id[0] == 'C' ? "a look at how it shows its picture" : looks[fg.look_of], (unsigned long long)game_screen(id)); }
+static void fg_begin(const char *id, int how) { char name[256]; memset(&fg, 0, sizeof(fg)); fg.look_of = how - 1; fg.at.kind = id[0] == 'C' ? HOOK_OLD : how > 1 ? HOOK_CRT : HOOK_FRAMES; snprintf(fg.id, sizeof(fg.id), "%s", id); fg.state = FG_START; game_name(id, name, sizeof(name)); record("---- %s (%s), firmware %08x: %s; attribute3 %llx", id, name, kernel_get_fw_version(), looks[fg.look_of], (unsigned long long)game_screen(id)); }
 static int fg_quick(void) { return fg.state == FG_START || fg.state == FG_LINK || (fg.state != FG_OFF && fg.busy == 1); }
 static void fg_told(const char *text) { record("%s", text); }
-/* a PS4 game: its way of showing a picture is only looked at (hook.h) */
-static void sight_link(const struct import *all, int n) {
-    static const int kinds[SIGHT_CALLS] = { FLIP_GNM, FLIP_GNM_WORK, FLIP_VIDEO, FLIP_BUFFERS }; struct sight_place at; struct room code, data; uint64_t base = 0; int flips = 0, detail = 0; memset(&at, 0, sizeof(at));
-    for (int i = 0; i < n; ++i) for (int k = 0; k < SIGHT_CALLS; ++k) if (all[i].kind == kinds[k] && all[i].slot) { if (!all[i].linked) return; at.slot[k] = all[i].slot; base = all[i].base; flips += k != SIGHT_BUFFERS; }
-    if (!flips || !at.slot[SIGHT_BUFFERS]) { char text[200] = ""; size_t m = 0; for (int i = 0; i < n && m < sizeof(text); ++i) m += (size_t)snprintf(text + m, sizeof(text) - m, " %s", import_names[all[i].kind]); record("ps4: it uses%s", text); fg_end("this PS4 game shows its picture in a way that is not known yet", n); return; }
-    if (fg.age < fg.next) return;
-    const int said = room_of(fg.id, &code, &data); if (said) { fg_end("no room found in this game", said); return; }
-    at.code = base + code.at; at.code_room = code.size; at.data = base + data.at; at.data_room = data.size;
-    const int e = sight_enter(fg.game, &at, &fg.data, &detail); if (e == HOOK_BUSY) return;
-    if (e == HOOK_WAIT || e == HOOK_FUNCTIONS) { fg.next = fg.age + 200; if (++fg.waits < 25) return; }
-    record("ps4: process %d, %u ms after it was seen: step %d, %x; calls %d%d%d%d; %s", (int)fg.game, fg.age, e, (unsigned)detail, at.slot[0] != 0, at.slot[1] != 0, at.slot[2] != 0, at.slot[3] != 0, hook_seen());
-    if (e != HOOK_IN) { fg_end("the game runs without it", e); return; }
-    fg.state = FG_SIGHT; fg.age = fg.ms = 0;
+/* the pointers among `all` that this kind of game needs. 2: all there and linked, 1: not linked yet, 0: they are not all there */
+static int fg_slots(const struct import *all, int n) {
+    static const int kinds[2][4] = { { FLIP_AGC, FLIP_BUFFERS2, -1, -1 }, { FLIP_GNM, FLIP_GNM_WORK, FLIP_VIDEO, FLIP_BUFFERS } }; const int old = fg.at.kind == HOOK_OLD; int linked = 1; memset(fg.at.slot, 0, sizeof(fg.at.slot));
+    for (int i = 0; i < n; ++i) for (int k = 0; k < 4; ++k) if (all[i].kind == kinds[old][k] && all[i].slot && !all[i].system) { int to = 0; while (to < HOOK_SLOTS && fg.at.slot[k][to]) ++to; if (to < HOOK_SLOTS) { fg.at.slot[k][to] = all[i].slot; linked &= all[i].linked; } }
+    if (old ? !fg.at.slot[3][0] || !(fg.at.slot[0][0] || fg.at.slot[1][0] || fg.at.slot[2][0]) : !fg.at.slot[0][0] || !fg.at.slot[1][0]) return 0;
+    return linked ? 2 : 1;
 }
-static void sight_say(void) {
-    struct sight s; char text[400]; size_t m = 0; if (!sight_look(fg.game, fg.data, &s)) return;
-    record("ps4, after %u s: calls %u %u %u %u; screen %x said %08x, %u buffers from %u; last picture %u mode %u, %u lists, the last of %u bytes", fg.age / 1000, s.calls[0], s.calls[1], s.calls[2], s.calls[3], s.handle, s.registers_said, s.count, s.start, s.index, s.mode, s.lists, s.bytes);
-    for (int i = 0; i < 10; ++i) m += (size_t)snprintf(text + m, sizeof(text) - m, " %x", s.about[i]);
-    m += (size_t)snprintf(text + m, sizeof(text) - m, "; ends"); for (int i = 0; i < 16; ++i) m += (size_t)snprintf(text + m, sizeof(text) - m, " %08x", s.tail[i]);
-    record("ps4: buffers %llx %llx %llx, described%s", (unsigned long long)s.data[0], (unsigned long long)s.data[1], (unsigned long long)s.data[2], text);
+static void fg_names(const struct import *all, int n) {      /* what the game uses instead, for the log */
+    char text[400] = ""; size_t m = 0; for (int i = 0; i < n && m < sizeof(text); ++i) m += (size_t)snprintf(text + m, sizeof(text) - m, " %s (%s)", import_names[all[i].kind], all[i].module);
+    record("fg: it uses%s", n > 0 ? text : " none of the functions that are known");
 }
-static void fg_link(void) {                         /* the program is there within moments; then the console fills its pointers in */
-    struct import all[FLIP_KINDS]; int modules, linked = 0, detail = 0, others = 0; const int n = imports_find(fg.game, all, FLIP_KINDS, &modules, 1); uint64_t base = 0;
-    if (n <= 0) return;
-    if (fg.id[0] == 'C') { sight_link(all, n); return; }
-    fg.at.flip = fg.at.set = 0;
-    for (int i = 0; i < n; ++i) {
-        if (all[i].kind == FLIP_AGC) fg.at.flip = all[i].slot; else if (all[i].kind == FLIP_BUFFERS2) fg.at.set = all[i].slot; else { others += all[i].kind != FLIP_PAD; continue; }
-        linked += all[i].linked; base = all[i].base;
-    }
-    if (!fg.at.flip || !fg.at.set) { fg_end("this game shows its picture in a way that is not supported yet", others); return; }
-    if (linked < 2) return;
-    if (!fg.at.code) {
-        struct room code, data; const int e = room_of(fg.id, &code, &data); if (e) { fg_end("no room found in this game", e); return; }
-        fg.at.code = base + code.at; fg.at.code_room = code.size; fg.at.data = base + data.at; fg.at.data_room = data.size;
-    }
+/* the program is there within moments; then the console fills its pointers in. A game whose engine is a module of its own calls the console from there; and one
+ * whose own code cannot be read has such modules too, with room behind theirs */
+static void fg_link(void) {
+    static struct import all[64]; struct own own[24]; int modules, detail = 0, n = imports_find(fg.game, all, FLIP_KINDS, &modules, IMPORTS_PROGRAM), there; if (n < 0) return;
     if (fg.age < fg.next) return;
+    there = fg_slots(all, n);
+    if (there == 1) return;
+    if (!there) {                                   /* (the list of modules changes while a game starts, so it is held for the look) */
+        fg.next = fg.age + 150; const int e = hook_hold(fg.game); if (e != HOOK_IN) return;
+        n = imports_find(fg.game, all, 64, &modules, IMPORTS_OWN); hook_free(fg.game); if (n < 0) return;
+        there = fg_slots(all, n); if (there != 2) { if (fg.age > 19000) { fg_names(all, n); fg_end("this game shows its picture in a way that is not supported yet", modules); } return; }
+        if (!fg.tries) record("fg: the game calls the console from a module of its own (%d looked at)", modules);
+    }
     if (!fg.waits && !fg.tries) record("fg: going into process %d", (int)fg.game);
+    if (!fg.at.code[0].size || !fg.at.data[0].size || fg.waits) {
+        int codes = 0, datas = 0, found = 0, said = -9; memset(fg.at.code, 0, sizeof(fg.at.code)); memset(fg.at.data, 0, sizeof(fg.at.data));
+        if (hook_hold(fg.game) != HOOK_IN) return;
+        found = imports_own(fg.game, own, 24); hook_free(fg.game);
+        for (int i = 0; i < found; ++i) { char file[160]; const int one = room_of(fg.id, own[i].path, own[i].base, &fg.at, &codes, &datas); if (!i) said = one; else if (one == -9 && !strchr(own[i].path, '/')) { snprintf(file, sizeof(file), "sce_module/%s", own[i].path); room_of(fg.id, file, own[i].base, &fg.at, &codes, &datas); } }
+        if (!codes || !datas) { fg_end("no room found in this game", said); return; }
+    }
     const int e = hook_enter(fg.game, &fg.at, &fg.data, &detail);
     if (e == HOOK_BUSY) return;                     /* (another tool holds the game: after it) */
-    if (e == HOOK_WAIT) { if (!fg.waits++) record("fg: waiting for the game's pages: %s", hook_seen()); fg.next = fg.age + 200; if (fg.waits >= 5) fg_end("this game's code cannot be read: not supported yet", fg.waits); return; }
+    if (e == HOOK_WAIT) { if (!fg.waits++) record("fg: waiting for the game's pages: %s", hook_seen()); fg.next = fg.age + 200; if (fg.waits >= 5) fg_end("this game's code cannot be read, and its modules have no room: not supported yet", fg.waits); return; }
     if (e == HOOK_FUNCTIONS && ++fg.tries < 10) return;             /* (not yet) */
     record("fg: process %d, %u ms after it was seen: step %d, %x, %d waits; %s", (int)fg.game, fg.age, e, (unsigned)detail, fg.waits, hook_seen());
     if (e != HOOK_IN) { fg_end("the game runs without it", e); return; }
@@ -176,11 +172,6 @@ static void fg_step(unsigned ms) {
     }
     if (fg.state == FG_LINK) {
         if (!hook_alive(fg.game)) fg_end("the game ended while it started, before anything was changed", 0); else if (fg.age > 20000) { if (fg.waits) record("fg: %s", hook_seen()); fg_end("the game was not ready in time", fg.waits); } else fg_link();
-        return;
-    }
-    if (fg.state == FG_SIGHT) {
-        static const unsigned at[4] = { 5, 20, 60, 300 };
-        if (!hook_alive(fg.game)) { record("ps4: %s has ended after %u s", fg.id, fg.age / 1000); fg.state = FG_OFF; } else if (fg.said < 4 && fg.age / 1000 >= at[fg.said]) { ++fg.said; sight_say(); }
         return;
     }
     if (fg.busy) { const unsigned gone = fg.ms; fg.ms = 0; fg.busy = director_step(gone); fg.look += gone; } else fg.look = fg.ms;
