@@ -13,20 +13,23 @@ It is the console's side of [VeyAmux for Linux](https://github.com/8BiTw0LF/VeyA
 ## What it does
 - **Games:** the games installed on the console, with their pictures. Pick one, and it starts.
 - **Retro games:** 48 libretro cores for 46 systems, from the NES to the Nintendo 64, Dreamcast and PSP, with save states, going on where you left a game,
-  the picture of an old TV, four controllers, and 60 → 120 fps with frame generation. Two games need no files at all: Mr. Boom and
+  five CRT looks, four controllers, and 60 → 120 fps with frame generation. Two games need no files at all: Mr. Boom and
   2048. **[Add your own games, BIOS files and cores](docs/CORES.md).** No games or BIOS files are included.
   **RetroAchievements** (softcore), and **netplay** for two over the network, also with VeyAmux on Linux.
 - **Moonlight:** the games on your PC (Sunshine), up to 4K and 120 fps, with frame generation, 7.1 sound, rumble and adaptive triggers.
 - **Jellyfin and Plex:** your films and series, with frame generation between their pictures, decoded by the console's video chip, in 7.1 surround or virtual surround for headphones.
 - **YouTube** in VeyAmux itself, without advertisements: SponsorBlock, honest titles (DeArrow), speed, a queue, live, subtitles, up to 4K, with frame generation. Sign in with a code for your subscriptions and history, or use it without.
 - **Played last:** the five games you played last on the front page, whether they are PS5, PS4, retro or from a PC.
-- **Try frame generation** (under *Settings*): [Abyssal Garden](https://github.com/Noniv/abyssal-garden), a world under water, at 30, 40 or 60 fps, with VeyAmux' own method from the Linux version
+- **Try frame generation and CRT** (under *Settings*): [Abyssal Garden](https://github.com/Noniv/abyssal-garden), a world under water, at 30, 40 or 60 fps, with VeyAmux' own method from the Linux version
   making the frames in between, up to 120 fps. Compare side by side, or in slow motion, and see what a frame costs.
 - **Four themes** with moving backgrounds, each with its own style of the music, and **eight languages**.
 
 <p align="center"><img src="docs/images/demo.jpg" width="860" alt="The frame generation demo: 40 fps on the left, 120 fps with VeyAmux on the right"></p>
 
-Frame generation in the console's own games is planned, not there yet.
+Frame generation and CRT looks in the console's own PS5 games are a test: one or the other, chosen for each game before it starts.
+
+The CRT looks are ports of shaders from [libretro/slang-shaders](https://github.com/libretro/slang-shaders): CRT-Geom by cgwg, Themaister and DOLLS (GPL-2.0-or-later), CRT-Easymode by EasyMode (GPL), zfast-CRT and
+zfast-LCD by Greg Hogan (GPL-2.0-or-later), and CRT-Lottes by Timothy Lottes (public domain).
 
 <p align="center"><img src="docs/images/retro.jpg" width="860" alt="Retro games: the systems on the left, a system's games on the right"></p>
 

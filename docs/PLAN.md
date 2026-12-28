@@ -76,7 +76,15 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
      34,94 dB for vores egen. På tegnet pixelgrafik (256 x 224 forstørret 4 gange) giver vores 35,1 dB. Farten på konsollen er ikke målt.
 3b. **Frame generation vælges i spillisten**, før spillet starter (27. december 2026). Der er ingen menu i selve spillet: et vindue ovenpå kan
    ikke lave billeder, og menuen krævede kode i konsollens brugerflade. Den kode er fjernet. Valget huskes for hvert spil.
-   - Uden valget rører VeyAmux ikke spillet. PS4-spil kan ikke vælge det endnu.
+   - Uden valget rører VeyAmux ikke spillet. PS4-spil kan ikke få det endnu.
+3c. **CRT-look eller frame generation, aldrig begge** (28. december 2026). De fem fra Linux (`framegen/crt`, `app/crt.*`) til retro-spil, Abyssal Garden og PS5-spil.
+   - *PS5-spil:* samme krog som frame generation (`helper/hook.c`, `crt`), men enklere: lige før spillets billede vises, gøres det lille (480 linjer, `shrink`) og
+     tegnes igen i spillets egen buffer. Ingen ekstra billeder, ingen 120 Hz, 1-6 buffere, 2,75 MiB hukommelse. Først kun det lille billede, som ingen ser; det
+     sammenlignes med spillets 32 steder (`director.c`, `alike`), og først derefter tegnes der. Over 5 ms tre gange i træk: det slår fra. **Ikke prøvet på en konsol.**
+   - *Komprimerede buffere* (Silksong, `208`): afvises. Vejen er enten at læse med `meta` og vise egne ukomprimerede buffere, eller at skrive råt og nulstille `meta`; begge skal måles.
+   - *PS4-spil:* valget *Forbered CRT* kigger kun (`sight_*` i `hook.c`): hvilke af de tre kald spillet bruger, skærmbufferens beskrivelse, og hvordan sidste
+     kommandoliste ender (de 64 ord, konsollen selv retter i ved et billedskift). Næste trin bygges på den log: egen kommandoliste før de 64 ord, og shaders til den ældre chip
+     (GFX7; OpenGNM har kommandoerne og T#).
 4. **Ind i spillet** (`helper/hook.c`, `imports.c`, `room.c`). Krogen går ind og måler; billederne er trin 5.
    - Bekræftet på 14.42: GTA VI, Phantom Blade Zero, Marvel's Wolverine og ACE COMBAT 8 bruger alle `sceAgcDcbSetFlip` og
      `sceVideoOutRegisterBuffers2` direkte fra spillet. VeyAmux finder dem ud fra navnet. PS4-spil (The Order: 1886) bruger

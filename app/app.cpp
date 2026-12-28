@@ -40,14 +40,16 @@ void App::load() {
         if (key == "core") { std::string a, b; f >> a >> b; set.core[a] = b; continue; }
         if (key == "server") { f >> set.server; continue; }
         if (key == "host") { f >> set.host; continue; }
-        if (key == "frames") { std::string id; f >> id; if (id.size() == 9) set.frames.insert(id); continue; }
+        if (key == "frames") { std::string id; f >> id; if (id.size() == 9) set.ways[id] = 1; continue; }
+        if (key == "crt") { std::string id; int look = 0; f >> id >> look; if (id.size() == 9 && look > CrtOff && look < CrtLooks) set.ways[id] = 1 + look; continue; }
         if (!(f >> v)) break;
         if (key == "theme") set.theme = std::clamp(v, 0, ThemeCount - 1);
         else if (key == "language") set.language = std::clamp(v, 0, 7);
         else if (key == "volume") set.volume = std::clamp(v, 0, 10);
         else if (key == "music") set.music = v != 0;
         else if (key == "moving") set.moving = v != 0;
-        else if (key == "tv") set.tv = v != 0;
+        else if (key == "tv") set.crt = std::clamp(int(v), 0, int(CrtLooks) - 1);
+        else if (key == "smoothGames") set.smoothGames = v != 0;
         else if (key == "liveHeight") set.liveHeight = v == 720 || v == 1440 || v == 2160 ? v : 1080;
         else if (key == "liveRate") set.liveRate = v == 30 || v == 120 ? v : 60;
         else if (key == "liveSpeed") set.liveSpeed = std::clamp(v, 0, 150);
@@ -66,11 +68,11 @@ void App::save() const {
     if (test) return;
     const std::string part = settingsPath + ".new";
     { std::ofstream f(part);
-      f << "theme " << set.theme << "\nlanguage " << set.language << "\nvolume " << set.volume << "\nmusic " << int(set.music) << "\nmoving " << int(set.moving) << "\ntv " << int(set.tv) << "\nsmooth " << int(set.smooth) << "\nspeakers " << set.speakers << "\nliveHeight " << set.liveHeight << "\nliveRate " << set.liveRate << "\nliveSpeed " << set.liveSpeed << "\nliveNumbers " << int(set.liveNumbers) << "\ntubeHeight " << set.tubeHeight << "\ntubeSkip " << set.tubeSkip << "\ntubeTitles " << int(set.tubeTitles) << "\ntubeShorts " << int(set.tubeShorts) << "\ntubeUnseen " << int(set.tubeUnseen) << "\ntests " << int(set.tests) << "\n";
+      f << "theme " << set.theme << "\nlanguage " << set.language << "\nvolume " << set.volume << "\nmusic " << int(set.music) << "\nmoving " << int(set.moving) << "\ntv " << set.crt << "\nsmoothGames " << int(set.smoothGames) << "\nsmooth " << int(set.smooth) << "\nspeakers " << set.speakers << "\nliveHeight " << set.liveHeight << "\nliveRate " << set.liveRate << "\nliveSpeed " << set.liveSpeed << "\nliveNumbers " << int(set.liveNumbers) << "\ntubeHeight " << set.tubeHeight << "\ntubeSkip " << set.tubeSkip << "\ntubeTitles " << int(set.tubeTitles) << "\ntubeShorts " << int(set.tubeShorts) << "\ntubeUnseen " << int(set.tubeUnseen) << "\ntests " << int(set.tests) << "\n";
       for (const auto &c : set.core) f << "core " << c.first << " " << c.second << "\n";
       if (!set.server.empty()) f << "server " << set.server << "\n";
       if (!set.host.empty()) f << "host " << set.host << "\n";
-      for (const std::string &id : set.frames) f << "frames " << id << "\n";
+      for (const auto &[id, way] : set.ways) if (way == 1) f << "frames " << id << "\n"; else f << "crt " << id << " " << way - 1 << "\n";
       if (!f.flush()) return; }
     chmod(part.c_str(), 0666);                         // (the console's FTP server is another process)
     std::rename(part.c_str(), settingsPath.c_str());
@@ -85,7 +87,7 @@ void App::go(Page p) {
 }
 void App::startDemo() {
     demo.rate = 60; demo.wanted = 120; if (refresh < 100) { demo.rate = 30; demo.wanted = 60; }
-    demo.compare = true; demo.slow = false; demo.restart = true; demo.ms = 0; option_ = 0;
+    demo.compare = true; demo.slow = false; demo.look = 0; demo.restart = true; demo.ms = 0; option_ = 0;
     go(Page::Demo);
 }
 void App::theme(int step) { set.theme = (set.theme + step + ThemeCount) % ThemeCount; fade_ = 1; backdropStale = true; changed = true; save(); }
@@ -121,10 +123,9 @@ void App::press(uint32_t b) {
     case Page::GameList: {
         const int n = int(list_.size());
         if (!chosen_.id.empty()) {                     // what this game starts with
-            const bool fits = framesFit(chosen_);
             if (b == PAD_CIRCLE) chosen_ = {};
-            else if (dx && fits) { if (!set.frames.erase(chosen_.id)) set.frames.insert(chosen_.id); save(); }
-            else if (b == PAD_CROSS) { games.start(chosen_.id, fits && set.frames.count(chosen_.id) != 0); starting_ = { Played::Console, chosen_.id, "", chosen_.name, "", 0 }; leaving_ = 0; }
+            else if (dx) nextWay(chosen_, dx);
+            else if (b == PAD_CROSS) { games.start(chosen_.id, way(chosen_)); starting_ = { Played::Console, chosen_.id, "", chosen_.name, "", 0 }; leaving_ = 0; }
             break;
         }
         if (b == PAD_CIRCLE) { go(Page::Start); break; }
@@ -173,13 +174,15 @@ void App::press(uint32_t b) {
     case Page::Demo: {
         if (b == PAD_CIRCLE) { go(Page::Settings); setting_ = SetTry; break; }
         if (demo.built < 100) break;
-        option_ = std::clamp(option_ + dx, 0, 3);
+        option_ = std::clamp(option_ + dx, 0, 4);
         const int step = b == PAD_CROSS || dy < 0 ? 1 : dy > 0 ? -1 : 0;
         if (!step) break;
         if (option_ == 0) { static const int rates[3] = { 30, 40, 60 }; const int now = int(std::find(rates, rates + 3, demo.rate) - rates); demo.rate = rates[(now + step + 3) % 3]; demo.restart = true; }
+        else if (option_ == 1 && demo.look) { demo.look = 0; demo.restart = true; }                 // (back from the old screens)
         else if (option_ == 1) { const std::vector<int> out = outputRates(demo.rate, int(refresh)); const int n = int(out.size()), now = int(std::find(out.begin(), out.end(), outputRate(demo.wanted, demo.rate, int(refresh))) - out.begin()); demo.wanted = out[size_t((now + step + n) % n)]; }
         else if (option_ == 2) demo.compare = !demo.compare;
-        else { demo.slow = !demo.slow; demo.restart = true; }
+        else if (option_ == 3) { demo.slow = !demo.slow; demo.restart = true; }
+        else { demo.look = (demo.look + step + CrtLooks) % CrtLooks; demo.restart = true; }
         break; }
     case Page::Settings:
         if (raOpen_) { raPress(b); break; }
@@ -285,7 +288,7 @@ void App::recentUpdate(float dt) {
     }
 }
 void App::startRecent(const Played &p) {
-    if (p.kind == Played::Console) { const std::vector<Game> all = games.list(); const auto g = std::find_if(all.begin(), all.end(), [&](const Game &x) { return x.id == p.id; }); games.start(p.id, set.frames.count(p.id) != 0 && g != all.end() && framesFit(*g)); starting_ = p; starting_.when = 0; leaving_ = 0; }
+    if (p.kind == Played::Console) { const std::vector<Game> all = games.list(); const auto g = std::find_if(all.begin(), all.end(), [&](const Game &x) { return x.id == p.id; }); games.start(p.id, g != all.end() ? way(*g) : 0); starting_ = p; starting_.when = 0; leaving_ = 0; }
     else if (p.kind == Played::Retro) { if (!library.looking()) library.scan(); retroWanted_ = p; }
     else if (p.kind == Played::Pc) {
         moon.live = &live; moon.open(dataFolder + "/moonlight");
@@ -531,11 +534,11 @@ void App::drawGames() {
     hints({ { "×", t(tr::choose) }, { "□", t(tr::again) }, { "○", t(tr::back) } }, H - 58);
 }
 
-void App::drawChoice() {                               // before a game starts: with or without frame generation
-    const Theme &c = th(); const bool fits = framesFit(chosen_), on = fits && set.frames.count(chosen_.id) != 0;
-    const char *const about = t(!fits ? chosen_.id[0] == 'P' ? tr::frames60 : tr::framesPs4 : on ? tr::framesOn : tr::framesOff);
+void App::drawChoice() {                               // before a game starts: as usual, with frame generation, or as an old screen shows it
+    const Theme &c = th(); const int now = way(chosen_); const bool ps5 = chosen_.id[0] == 'P';
+    const char *const about = t(now > 1 ? ps5 ? tr::crtOn : tr::crtPs4 : now ? tr::framesOn : ps5 && !framesFit(chosen_) ? tr::frames60 : tr::framesOff);
     const Ui::Style s{ c.body, 22, c.label };
-    float text = 0; for (const Text *each : { &tr::framesPs4, &tr::frames60, &tr::framesOn, &tr::framesOff }) text = std::max(text, ui.wrap(t(*each), 0, 0, 820, s, Align::Center, 0, true));   // (the panel keeps its size)
+    float text = 0; for (const Text *each : { &tr::crtPs4, &tr::crtOn, &tr::frames60, &tr::framesOn, &tr::framesOff }) text = std::max(text, ui.wrap(t(*each), 0, 0, 820, s, Align::Center, 0, true));   // (the panel keeps its size)
     const float w = 960, pic = 200, h = 500 + text, x = (W - w) / 2, y = (H - h) / 2 - 20, r = 22 * c.round;
     ui.fill(0, 0, W, H, rgb(0, .62f));
     ui.fill(x, y, w, h, c.surfaceDeep.alpha(.98f), r); ui.line(x, y, w, h, set.theme == Retro ? rgb(0) : c.accent.alpha(.5f), r, 1.8f);
@@ -546,10 +549,10 @@ void App::drawChoice() {                               // before a game starts: 
     ui.wrap(chosen_.name, px + pic + 36, py + 34, w - pic - 132, { c.strong, 36, c.heading }, Align::Left, 2);
     ui.text(chosen_.id[0] == 'P' ? "PS5" : "PS4", px + pic + 36, py + pic - 38, { c.strong, 21, c.accent2 });
     const float ry = py + pic + 32;                    // the choice
-    ui.fill(x + 48, ry, w - 96, 78, c.accent.alpha(fits ? .20f : .06f), 14 * c.round); ui.line(x + 48, ry, w - 96, 78, fits ? c.accent : c.border, 14 * c.round, fits ? 2.4f : 1.5f);
-    ui.icon(icon::sparkles, x + 72, ry + 22, 34, fits ? c.accent2 : c.dim); ui.fit(t(tr::frames), x + 126, ry + 24, 450, { c.strong, 26, fits ? c.text : c.dim });
-    const float vx = x + w - 170; ui.fit(t(on ? tr::on : tr::off), vx, ry + 24, 120, { c.strong, 26, fits ? c.heading : c.dim }, Align::Center);
-    if (fits) { ui.text("‹", vx - 92, ry + 19, { Bold, 34, c.accent2 }); ui.text("›", vx + 80, ry + 19, { Bold, 34, c.accent2 }); }
+    ui.fill(x + 48, ry, w - 96, 78, c.accent.alpha(.20f), 14 * c.round); ui.line(x + 48, ry, w - 96, 78, c.accent, 14 * c.round, 2.4f);
+    ui.icon(now > 1 ? icon::tv : icon::sparkles, x + 72, ry + 22, 34, c.accent2); ui.fit(t(tr::frames), x + 126, ry + 24, 300, { c.strong, 26, c.text });
+    const float vx = x + w - 260; ui.fit(now > 1 ? ps5 ? kCrtNames[now - 1] : t(tr::crtLook) : now ? t(tr::framesName) : t(tr::off), vx, ry + 24, 300, { c.strong, 26, c.heading }, Align::Center);
+    ui.text("‹", vx - 178, ry + 19, { Bold, 34, c.accent2 }); ui.text("›", vx + 166, ry + 19, { Bold, 34, c.accent2 });
     ui.wrap(about, W / 2, ry + 98, 820, s, Align::Center);
     primary(W / 2 - 170, y + h - 86, 340, 58, t(tr::start), true);
     hints({ { "×", t(tr::start) }, { "○", t(tr::back) } }, H - 58);
@@ -594,8 +597,9 @@ std::vector<int> App::menuItems() const {
 void App::menuPress(int dx, bool ok) {
     const int item = menuItems()[size_t(menuRow_)];
     const auto resume = [&] { menu_ = false; waitRelease_ = true; retro.pause(false); };
-    if (item == MenuScreen && (dx || ok)) { set.tv = !set.tv; save(); }
-    if (item == MenuSmooth && (dx || ok)) { set.smooth = !set.smooth; save(); }
+    // (an old screen or frame generation: choosing one turns the other off)
+    if (item == MenuScreen && (dx || ok)) { set.crt = (set.crt + (dx ? dx : 1) + CrtLooks) % CrtLooks; if (set.crt) set.smoothGames = false; save(); }
+    if (item == MenuSmooth && (dx || ok)) { set.smoothGames = !set.smoothGames; if (set.smoothGames) set.crt = 0; save(); }
     if (!ok) return;
     if (item == MenuResume) resume();
     else if (item == MenuSave) retro.saveState();
@@ -722,12 +726,8 @@ void App::drawPlay() {
         return;
     }
     if (playPicture) {
-        float w = H * playAspect, h = H;
-        if (w > W) { w = W; h = W / playAspect; }
-        const float x = (W - w) / 2, y = (H - h) / 2;
-        if (set.tv) ui.tube(x, y, w, h, float(playLines > 300 ? playLines / 2 : playLines), menu_ ? .35f : 1.f);
-        else ui.picture(PictureB, x, y, w, h, 0);
-        if (menu_ && !set.tv) ui.fill(0, 0, W, H, rgb(0, .62f));
+        float x, y, w, h; playRect(x, y, w, h); ui.picture(PictureB, x, y, w, h, 0);
+        if (menu_) ui.fill(0, 0, W, H, rgb(0, .62f));
     } else ui.fit(t(tr::starting), W / 2, H / 2 - 20, 1200, { c.strong, 32, c.heading }, Align::Center);
     const auto plate = [&](const std::string &text, float a, bool top = false) {
         const Ui::Style s{ c.strong, 24, c.text.alpha(a) }; const std::string words = cut(text, s, 1500); const float w = ui.width(words, s) + 64 + (top ? 44 : 0), y = top ? 44 : H - 120; ui.fill((W - w) / 2, y, w, 60, rgb(0x08070c, .8f * a), 30 * c.round);
@@ -743,7 +743,7 @@ void App::drawPlay() {
         for (int i = 0; i < int(items.size()); ++i) {
             const auto &l = looks[items[size_t(i)]]; const float ry = y + 108 + float(i) * rowH; const bool on = i == menuRow_;
             if (on) { ui.fill(x + 16, ry + 4, w - 32, rowH - 8, c.accent.alpha(.22f), 13 * c.round); ui.line(x + 16, ry + 4, w - 32, rowH - 8, c.accent, 13 * c.round, 2.4f); }
-            const std::string value = items[size_t(i)] == MenuScreen ? t(set.tv ? tr::oldTv : tr::sharp) : items[size_t(i)] == MenuSmooth ? t(set.smooth ? tr::on : tr::off) : items[size_t(i)] == MenuDisc ? std::to_string(retro.disc() + 1) + " / " + std::to_string(retro.discs()) : items[size_t(i)] == MenuNet ? t(retro.net() != Netplay::Off ? tr::on : tr::off) : "";
+            const std::string value = items[size_t(i)] == MenuScreen ? (set.crt ? kCrtNames[set.crt] : t(tr::sharp)) : items[size_t(i)] == MenuSmooth ? t(set.smoothGames ? tr::on : tr::off) : items[size_t(i)] == MenuDisc ? std::to_string(retro.disc() + 1) + " / " + std::to_string(retro.discs()) : items[size_t(i)] == MenuNet ? t(retro.net() != Netplay::Off ? tr::on : tr::off) : "";
             ui.icon(l.icon, x + 42, ry + 21, 32, on ? c.accent2 : c.label); ui.fit(t(*l.name), x + 96, ry + 21, value.empty() ? w - 140 : w - 400, { on ? c.strong : c.body, 24, c.text });
             if (!value.empty()) ui.fit(value, x + w - 160, ry + 21, 250, { c.strong, 23, on ? c.heading : c.label }, Align::Center);
         }
@@ -784,20 +784,21 @@ void App::drawDemo() {
         ui.picture(PictureA, 0, 0, W / 2, H, 0, {}, 0, half); ui.fill(W / 2 - 1.5f, 0, 3, H, white.alpha(.85f));
         tag(48, t(tr::without), std::to_string(demo.rate) + " fps", false, Align::Left);
     }
-    tag(W - 48, t(tr::with), std::to_string(demo.shown) + " fps", true, Align::Right);
+    tag(W - 48, demo.look ? std::to_string(demo.rate) + " fps" : std::string(t(tr::with)), demo.look ? std::string(kCrtNames[demo.look]) : std::to_string(demo.shown) + " fps", true, Align::Right);
     // the controls
     const std::string factor = std::to_string(demo.shown / demo.rate) + (demo.shown % demo.rate ? ".5×" : "×");   // (40 fps on 60 Hz)
-    const struct { const Text *name; std::string value; } o[4] = { { &tr::gameRate, std::to_string(demo.rate) + " fps" }, { &tr::factor, factor },
-        { &tr::split, t(demo.compare ? tr::on : tr::off) }, { &tr::slow, t(demo.slow ? tr::on : tr::off) } };
-    const float w = 268, gap = 16, x0 = (W - 4 * w - 3 * gap) / 2, y = H - 178;
-    ui.fill(x0 - 24, y - 20, 4 * w + 3 * gap + 48, 184, glass, 22 * c.round);
-    for (int i = 0; i < 4; ++i) {
+    const struct { const Text *name; std::string value; } o[5] = { { &tr::gameRate, std::to_string(demo.rate) + " fps" }, { &tr::factor, demo.look ? std::string(t(tr::off)) : factor },
+        { &tr::split, t(demo.compare ? tr::on : tr::off) }, { &tr::slow, t(demo.slow ? tr::on : tr::off) }, { &tr::crt, demo.look ? std::string(kCrtNames[demo.look]) : std::string(t(tr::off)) } };
+    const float w = 268, gap = 16, x0 = (W - 5 * w - 4 * gap) / 2, y = H - 178;
+    ui.fill(x0 - 24, y - 20, 5 * w + 4 * gap + 48, 184, glass, 22 * c.round);
+    if (demo.look || option_ == 4) { const Ui::Style s{ c.body, 21, white, rgb(0, .8f), 3 }; ui.fit(t(tr::crtAlone), W / 2, y - 62, 1500, s, Align::Center); }
+    for (int i = 0; i < 5; ++i) {
         const float x = x0 + float(i) * (w + gap); const bool on = option_ == i;
         ui.fill(x, y, w, 86, on ? c.surface.alpha(.95f) : c.surfaceDeep.alpha(.75f), 14 * c.round); ui.line(x, y, w, 86, on ? c.accent : white.alpha(.14f), 14 * c.round, on ? 3 : 1.2f);
         ui.fit(t(*o[i].name), x + w / 2, y + 10, w - 24, { c.body, 19, c.label }, Align::Center); ui.fit(o[i].value, x + w / 2, y + 38, w - 24, { c.strong, 27, white }, Align::Center);
     }
     char ms[96]; std::snprintf(ms, sizeof(ms), "%.1f ms %s", double(demo.ms), t(tr::perFrame));
-    if (demo.ms > 0) ui.text(ms, W - 60, 166, { c.body, 19, white, rgb(0, .8f), 3 }, Align::Right);
+    if (demo.ms > 0 && !demo.look) ui.text(ms, W - 60, 166, { c.body, 19, white, rgb(0, .8f), 3 }, Align::Right);
     hints({ { "×", t(tr::choose) }, { "○", t(tr::back) } }, H - 78);
 }
 

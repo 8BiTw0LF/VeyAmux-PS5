@@ -61,6 +61,7 @@ class VulkanExample : public VulkanExampleBase {
     Cut cut_;
     bool gameCut_ = true;                               // the newest picture starts a new scene
     uint32_t enlarged_ = 1;
+    Crt crt_; Picture *crtShown_ = nullptr; int crtLook_ = 0;
     std::array<bool, maxConcurrentFrames> timed_{};
 
 public:
@@ -84,7 +85,7 @@ public:
         leaving_ = true; if (builder_.joinable()) builder_.join();
         if (!device) return;
         scene_.reset();
-        app_.retro.close(); app_.player.close(); app_.moon.leave(); app_.live.close(); film_.close();
+        app_.retro.close(); app_.player.close(); app_.moon.leave(); app_.live.close(); film_.close(); crt_.close();
         gameGen_.close();
         for (Picture *p : { &small_, &large_[0], &large_[1], &large_[2], &between_ }) gpu_.destroy(*p);
         for (vks::Buffer &b : gameStaging_) b.destroy();
@@ -147,7 +148,7 @@ public:
         app_.test = ps5.frameBudget > 0;
         app_.load();
         app_.library.titleRoot = PS5_APP_ROOT; net::start(PS5_APP_ROOT "/assets/cacert.pem"); film_.open(vulkanDevice, getShadersPath() + "veyamux/", maxConcurrentFrames, getAssetPath() + "network.fgw");
-        app_.player.room = app_.live.room = &film_; app_.moon.rumble = pad_player_vibrate; app_.moon.triggers = [](int p, const uint8_t *c) { pad_player_triggers(p, c); };
+        crt_.open(vulkanDevice, getShadersPath() + "veyamux/crt-", maxConcurrentFrames); app_.player.room = app_.live.room = &film_; app_.moon.rumble = pad_player_vibrate; app_.moon.triggers = [](int p, const uint8_t *c) { pad_player_triggers(p, c); };
 #if defined(PS5_HOST_REFERENCE)
         app_.dataFolder = PS5_APP_ROOT "/data/veyamux";
 #endif
@@ -434,7 +435,7 @@ private:
         // this refresh shows real frame n (the newest), or lies `part` of the way to it from n - 1. The generated ones come first,
         // from the refresh n is drawn at (pacing.h): 2x is half a frame behind the game
         ++demoStep_;
-        const int out = outputRate(d.wanted, rate, refresh); const Moment m = moment(demoStep_, rate, refresh, out); const int64_t n = m.newest; const int k = m.part;
+        const int out = d.look ? rate /* (an old screen: no pictures in between) */ : outputRate(d.wanted, rate, refresh); const Moment m = moment(demoStep_, rate, refresh, out); const int64_t n = m.newest; const int k = m.part;
         if (n != demoReal_) { ++demoCount_; draw(n); demoReal_ = n; demoMade_ = -1; }
         Picture *plain = &real_[n % 3], *shown = plain;
         if (k > 0 && n > 1) {
@@ -448,7 +449,8 @@ private:
             }
             shown = &made_;
         }
-        d.shown = out;
+        if (d.look) if (Picture *p = crt_.draw(cmd, currentBuffer, d.look, *plain, width, height)) shown = p;
+        d.shown = out; crtShown_ = nullptr;
         write(uiSet_[currentBuffer], 5, *plain, smooth_); write(uiSet_[currentBuffer], 6, *shown, smooth_);
     }
 
@@ -507,11 +509,15 @@ private:
         Picture *shown = &large_[gameCount_ % 3];
         // the refresh a new picture arrives at shows the one half way to it, the next refresh the picture itself. Between two
         // scenes there is nothing half way (it would be a mix of both): the new one is shown at once
-        if (fresh && app_.set.smooth && !gameCut_ && !app_.menuOpen() && demoRate_ > 1.9 * app_.retro.fps() && gameGenerator()) {
+        if (fresh && app_.set.smoothGames && !app_.set.crt && !gameCut_ && !app_.menuOpen() && demoRate_ > 1.9 * app_.retro.fps() && gameGenerator()) {
             Gpu::to(cmd, between_, VK_IMAGE_LAYOUT_GENERAL, true);
             gameGen_.record(cmd, currentBuffer, gameCount_, large_[(gameCount_ - 1) % 3].view, shown->view, 0.5f, between_.view);
             Gpu::to(cmd, between_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             shown = &between_;
+        } else if (app_.set.crt) {                      // (drawn anew only when there is something new)
+            float x, y, w, h; app_.playRect(x, y, w, h); const uint32_t sw = uint32_t(w * float(width) / 1920 + .5f), sh = uint32_t(h * float(height) / 1080 + .5f);
+            if (fresh || crtLook_ != app_.set.crt || !crtShown_) { if (small_.layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) Gpu::to(cmd, small_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL); crtShown_ = crt_.draw(cmd, currentBuffer, app_.set.crt, small_, sw, sh); crtLook_ = app_.set.crt; }
+            if (crtShown_) shown = crtShown_;
         }
         write(uiSet_[currentBuffer], 6, *shown, smooth_);
     }

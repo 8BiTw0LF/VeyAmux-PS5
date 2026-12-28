@@ -2,7 +2,9 @@
  * (imports.h finds them by name) lead through a small piece of our code in room the game leaves over (room.h).
  *   sceVideoOutRegisterBuffers2: notes where the game's screen buffers are
  *   sceAgcDcbSetFlip:            counts the pictures; frame generation goes in here
- * Both let the game's call through. Without frame generation that is all; with it, the first registration also takes a block of memory and
+ * Both let the game's call through. Instead of frame generation there can be an old screen (`crt`): the game's own picture is drawn anew as such
+ * a screen shows it, just before it is shown. That adds no pictures, so it goes at any pace and with up to six of the game's; never both.
+ * Without frame generation that is all; with it, the first registration also takes a block of memory and
  * adds two pictures of ours to the game's list, and a picture that is shown gets our commands in front of it (frames.h). What they do is
  * decided outside the game (director.c). None of the game's threads is borrowed, none of its code or files is changed, and all of it
  * is gone when the game ends.
@@ -43,17 +45,33 @@ struct hook {                                       /* in the game's memory. Sma
     volatile int32_t block_said, offers, configured, joined;    /* the console's answers: the memory; a screen of 120 Hz, and the wish for it; our pictures beside the game's */
     volatile uint32_t block_why, first;             /* first: the number of our first picture on the screen, 0: they are not there */
     volatile uint32_t run;                          /* 0 nothing, 1 the work without showing it, 2 shown */
+    uint32_t crt, bytes;                            /* 1: an old screen, not frame generation; how much memory it takes */
     volatile uint32_t value, last, made, shown, late, full;     /* the counter; the buffer before; pictures worked on, shown, left out as the chip was behind; no room for commands */
-    struct frames_run program[2];
+    struct frames_run program[HOOK_BUFFERS];
     struct door door;
 };
 enum { BLOCK_NOT_ASKED, BLOCK_KIND, BLOCK_COMPRESSED, BLOCK_FEW, BLOCK_REFUSED, BLOCK_PLACE, BLOCK_TAKEN };    /* block_why */
-struct hook_place { uint64_t flip, set, code, code_room, data, data_room; int frames; };    /* the rooms; hook_enter looks for a free stretch in each. frames: with what frame generation needs */
+_Static_assert(HOOK_BUFFERS == FRAMES_SETS, "as many pictures as there are programs");
+struct hook_place { uint64_t flip, set, code, code_room, data, data_room; int frames; };    /* the rooms; hook_enter looks for a free stretch in each. frames: 1 with what frame generation needs, 2 with what an old screen needs */
 enum { HOOK_IN, HOOK_BIG, HOOK_STOP, HOOK_READ, HOOK_FUNCTIONS, HOOK_CODE, HOOK_DATA, HOOK_WRITE, HOOK_SET, HOOK_FLIP, HOOK_BUSY, HOOK_WAIT };
 /* HOOK_FUNCTIONS: not linked yet, or another tool's; HOOK_BUSY: another tool holds the game right now; HOOK_WAIT: the room
  * cannot be read yet (a page of a big program is not there before it is used): try again. HOOK_IN: *data is where struct hook is */
 int hook_enter(pid_t game, const struct hook_place *at, uint64_t *data, int *detail);   /* else where it stopped, with the game as it was */
 int hook_look(pid_t game, uint64_t data, struct hook *out);     /* 1: it is ours and was read */
 int hook_send(pid_t game, uint64_t data, size_t at, const void *from, size_t size);    /* write a part of struct hook; 0: it is there */
+/* A PS4 game shows its picture another way (sceGnmSubmitAndFlipCommandBuffers or sceVideoOutSubmitFlip) and its graphics commands are of an older
+ * kind. This only looks at how a game does it, for an old screen there later: every call goes through as it was, and nothing is given to the chip. */
+#define SIGHT_MAGIC 0x344b4f4f48594556ull
+enum { SIGHT_SUBMIT, SIGHT_WORKLOAD, SIGHT_VIDEO, SIGHT_BUFFERS, SIGHT_CALLS };
+struct sight {
+    uint64_t magic, fn[SIGHT_CALLS];                /* the console's functions; 0: the game does not use it */
+    volatile uint32_t calls[SIGHT_CALLS], registers_said, handle, start, count, index, mode;
+    volatile uint32_t lists, bytes;                 /* of the last picture: how many lists of commands, and the size of the last of them */
+    volatile uint32_t about[10], tail[16];          /* the screen buffers' description; the start and the end of that list's last 64 words */
+    volatile uint64_t data[HOOK_BUFFERS];
+};
+struct sight_place { uint64_t slot[SIGHT_CALLS], code, code_room, data, data_room; };
+int sight_enter(pid_t game, const struct sight_place *at, uint64_t *data, int *detail);     /* as hook_enter */
+int sight_look(pid_t game, uint64_t data, struct sight *out);
 int hook_alive(pid_t game);                         /* 0: gone, or on its way out: then nothing of it is touched */
 const char *hook_seen(void);                        /* what the last look at the room for the code, and for the notes, found */

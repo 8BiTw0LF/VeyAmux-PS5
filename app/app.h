@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "achievements.h"
+#include "crt_looks.h"
 #include "games.h"
 #include "update.h"
 #include "library.h"
@@ -28,9 +29,10 @@ namespace vey {
 
 enum class Page { Start, GameList, RetroList, Remote, Stream, Play, Demo, Settings, Update, Media, Film, Moon, Live, Tube };
 
-struct Settings { int theme = Vice, language = 0, volume = 5; bool music = true, moving = true, tv = false, smooth = true, tests = false; std::map<std::string, std::string> core; std::set<std::string> frames; std::string server, host; int speakers = 1, liveHeight = 1080, liveRate = 60, liveSpeed = 0; bool liveNumbers = false; int tubeHeight = 2160, tubeSkip = 1; bool tubeTitles = true, tubeShorts = false, tubeUnseen = false; };   // server, host: the addresses typed last; speakers: a film's sound: 0 stereo, 1 7.1, 2 made for headphones; core: the one picked for a system; frames: the PS5 games with frame generation
+struct Settings { int theme = Vice, language = 0, volume = 5, crt = 0; bool music = true, moving = true, smooth = true, smoothGames = true, tests = false; std::map<std::string, std::string> core; std::map<std::string, int> ways; std::string server, host; int speakers = 1, liveHeight = 1080, liveRate = 60, liveSpeed = 0; bool liveNumbers = false; int tubeHeight = 2160, tubeSkip = 1; bool tubeTitles = true, tubeShorts = false, tubeUnseen = false; };   // server, host: the addresses typed last; speakers: a film's sound: 0 stereo, 1 7.1, 2 made for headphones; core: the one picked for a system; frames: the PS5 games with frame generation
 
 struct Demo {
+    int look = 0;                                      // an old screen (crt.h) instead of frame generation: one or the other
     int rate = 30, wanted = 120, shown = 60;     // the game's fps, the fps wanted, and what the screen can show of it
     bool compare = true, slow = false, ok = true, restart = true;
     float ms = 0;                                      // the graphics chip's time for a generated frame
@@ -55,6 +57,7 @@ public:
     RaAccount ra;                                            // RetroAchievements
     RetroPlayer retro;                                       // the game that runs on Page::Play
     float playAspect = 4.f / 3; int playLines = 224; bool playPicture = false;     // the picture the program has ready for it
+    void playRect(float &x, float &y, float &w, float &h) const { w = 1920; h = w / playAspect; if (h > 1080) { h = 1080; w = h * playAspect; } x = (1920 - w) / 2; y = (1080 - h) / 2; }
     YouTube tube;                                    // YouTube
     MediaLibrary media; Player player;                       // Jellyfin and Plex, and the film that plays
     std::string dataFolder = "/data/veyamux";
@@ -129,6 +132,10 @@ private:
     bool servicePage() const { return page == Page::Remote || page == Page::Stream; }
     bool about_ = false;                               // where a missing one comes from is on the screen
     Game chosen_;                                      // the game whose choices are open (empty: none)
+    // what a game can start with: 0 as usual, 1 frame generation, 1 + n old screen n: one of them, never two. `by`: the next one it can have
+    int way(const Game &g) const { const auto w = set.ways.find(g.id); return w == set.ways.end() || !wayFits(g, w->second) ? 0 : w->second; }
+    static bool wayFits(const Game &g, int way) { return way == 1 ? framesFit(g) : g.id.compare(0, 4, "PPSA") == 0 || way == 0 || way == 2; }      // (a PS4 game: one choice, which only looks at it)
+    void nextWay(const Game &g, int by) { int w = way(g); do w = (w + by + CrtLooks + 1) % (CrtLooks + 1); while (!wayFits(g, w)); if (w) set.ways[g.id] = w; else set.ways.erase(g.id); save(); }
     static bool framesFit(const Game &g) { return g.id.compare(0, 4, "PPSA") == 0 && !g.only60(); }    // (PS4 games show their picture another way)
     Games::State state_ = Games::State::Looking;
     // retro games

@@ -35,7 +35,7 @@
 
 static const char *root = "";                       /* "" on the console */
 static char pending[VEYD_TITLE + 1];                /* the game to start when VeyAmux is gone */
-static int pending_ticks, pending_fg;                /* pending_fg: with frame generation */
+static int pending_ticks, pending_fg;                /* pending_fg: 1 with frame generation, 1 + n with old screen n */
 
 static void note(const char *format, ...) __attribute__((format(printf, 1, 2)));
 static void note(const char *format, ...) { va_list a; va_start(a, format); printf("[veyamuxd] "); vprintf(format, a); printf("\n"); va_end(a); fflush(stdout); }
@@ -108,15 +108,38 @@ static int room_of(const char *id, struct room *code, struct room *data) {     /
     }
     return said;
 }
-enum { FG_OFF, FG_START, FG_LINK, FG_SET, FG_RUNS };
-static struct { char id[VEYD_TITLE + 1]; int state, tries, waits, said; unsigned ms, age, next, look; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; int busy; } fg;
+enum { FG_OFF, FG_START, FG_LINK, FG_SET, FG_RUNS, FG_SIGHT };
+static struct { char id[VEYD_TITLE + 1]; int look_of, state, tries, waits, said; unsigned ms, age, next, look; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; int busy; } fg;
 static void fg_end(const char *why, int number) { record("fg: %s (%d)", why, number); fg.state = FG_OFF; }
-static void fg_begin(const char *id) { char name[256]; memset(&fg, 0, sizeof(fg)); fg.at.frames = 1; snprintf(fg.id, sizeof(fg.id), "%s", id); fg.state = FG_START; game_name(id, name, sizeof(name)); record("---- %s (%s), firmware %08x: frame generation; attribute3 %llx", id, name, kernel_get_fw_version(), (unsigned long long)game_screen(id)); }
+static const char *const looks[] = { "frame generation", "CRT-Geom", "CRT-Lottes", "CRT-Easymode", "zfast-CRT", "LCD" };
+static void fg_begin(const char *id, int how) { char name[256]; memset(&fg, 0, sizeof(fg)); fg.look_of = how - 1; fg.at.frames = how > 1 ? 2 : 1; snprintf(fg.id, sizeof(fg.id), "%s", id); fg.state = FG_START; game_name(id, name, sizeof(name)); record("---- %s (%s), firmware %08x: frame generation; attribute3 %llx", id, name, kernel_get_fw_version(), (unsigned long long)game_screen(id)); }
 static int fg_quick(void) { return fg.state == FG_START || fg.state == FG_LINK || (fg.state != FG_OFF && fg.busy == 1); }
 static void fg_told(const char *text) { record("%s", text); }
+/* a PS4 game: its way of showing a picture is only looked at (hook.h) */
+static void sight_link(const struct import *all, int n) {
+    static const int kinds[SIGHT_CALLS] = { FLIP_GNM, FLIP_GNM_WORK, FLIP_VIDEO, FLIP_BUFFERS }; struct sight_place at; struct room code, data; uint64_t base = 0; int flips = 0, detail = 0; memset(&at, 0, sizeof(at));
+    for (int i = 0; i < n; ++i) for (int k = 0; k < SIGHT_CALLS; ++k) if (all[i].kind == kinds[k] && all[i].slot) { if (!all[i].linked) return; at.slot[k] = all[i].slot; base = all[i].base; flips += k != SIGHT_BUFFERS; }
+    if (!flips || !at.slot[SIGHT_BUFFERS]) { char text[200] = ""; size_t m = 0; for (int i = 0; i < n && m < sizeof(text); ++i) m += (size_t)snprintf(text + m, sizeof(text) - m, " %s", import_names[all[i].kind]); record("ps4: it uses%s", text); fg_end("this PS4 game shows its picture in a way that is not known yet", n); return; }
+    if (fg.age < fg.next) return;
+    const int said = room_of(fg.id, &code, &data); if (said) { fg_end("no room found in this game", said); return; }
+    at.code = base + code.at; at.code_room = code.size; at.data = base + data.at; at.data_room = data.size;
+    const int e = sight_enter(fg.game, &at, &fg.data, &detail); if (e == HOOK_BUSY) return;
+    if (e == HOOK_WAIT || e == HOOK_FUNCTIONS) { fg.next = fg.age + 200; if (++fg.waits < 25) return; }
+    record("ps4: process %d, %u ms after it was seen: step %d, %x; calls %d%d%d%d; %s", (int)fg.game, fg.age, e, (unsigned)detail, at.slot[0] != 0, at.slot[1] != 0, at.slot[2] != 0, at.slot[3] != 0, hook_seen());
+    if (e != HOOK_IN) { fg_end("the game runs without it", e); return; }
+    fg.state = FG_SIGHT; fg.age = fg.ms = 0;
+}
+static void sight_say(void) {
+    struct sight s; char text[400]; size_t m = 0; if (!sight_look(fg.game, fg.data, &s)) return;
+    record("ps4, after %u s: calls %u %u %u %u; screen %x said %08x, %u buffers from %u; last picture %u mode %u, %u lists, the last of %u bytes", fg.age / 1000, s.calls[0], s.calls[1], s.calls[2], s.calls[3], s.handle, s.registers_said, s.count, s.start, s.index, s.mode, s.lists, s.bytes);
+    for (int i = 0; i < 10; ++i) m += (size_t)snprintf(text + m, sizeof(text) - m, " %x", s.about[i]);
+    m += (size_t)snprintf(text + m, sizeof(text) - m, "; ends"); for (int i = 0; i < 16; ++i) m += (size_t)snprintf(text + m, sizeof(text) - m, " %08x", s.tail[i]);
+    record("ps4: buffers %llx %llx %llx, described%s", (unsigned long long)s.data[0], (unsigned long long)s.data[1], (unsigned long long)s.data[2], text);
+}
 static void fg_link(void) {                         /* the program is there within moments; then the console fills its pointers in */
     struct import all[FLIP_KINDS]; int modules, linked = 0, detail = 0, others = 0; const int n = imports_find(fg.game, all, FLIP_KINDS, &modules, 1); uint64_t base = 0;
     if (n <= 0) return;
+    if (fg.id[0] == 'C') { sight_link(all, n); return; }
     fg.at.flip = fg.at.set = 0;
     for (int i = 0; i < n; ++i) {
         if (all[i].kind == FLIP_AGC) fg.at.flip = all[i].slot; else if (all[i].kind == FLIP_BUFFERS2) fg.at.set = all[i].slot; else { others += all[i].kind != FLIP_PAD; continue; }
@@ -136,7 +159,7 @@ static void fg_link(void) {                         /* the program is there with
     if (e == HOOK_FUNCTIONS && ++fg.tries < 10) return;             /* (not yet) */
     record("fg: process %d, %u ms after it was seen: step %d, %x, %d waits; %s", (int)fg.game, fg.age, e, (unsigned)detail, fg.waits, hook_seen());
     if (e != HOOK_IN) { fg_end("the game runs without it", e); return; }
-    fg.state = FG_SET; fg.age = 0; fg.busy = 1; director_begin(fg.game, fg.data, fg_told);
+    fg.state = FG_SET; fg.age = 0; fg.busy = 1; director_begin(fg.game, fg.data, fg.look_of, fg_told);
 }
 static void fg_say(const char *when, const struct hook *h) {
     record("fg, %s: calls %u/%u (%08x), pictures %u, last %d mode %u; screen %x set %u, %u buffers from %u, %u x %u, format %llx, tiling %u, compression %llx; free %llu KiB (%08x)", when, h->entered, h->registers, h->register_said, h->flips, (int)h->index, h->mode,
@@ -155,6 +178,11 @@ static void fg_step(unsigned ms) {
         if (!hook_alive(fg.game)) fg_end("the game ended while it started, before anything was changed", 0); else if (fg.age > 20000) { if (fg.waits) record("fg: %s", hook_seen()); fg_end("the game was not ready in time", fg.waits); } else fg_link();
         return;
     }
+    if (fg.state == FG_SIGHT) {
+        static const unsigned at[4] = { 5, 20, 60, 300 };
+        if (!hook_alive(fg.game)) { record("ps4: %s has ended after %u s", fg.id, fg.age / 1000); fg.state = FG_OFF; } else if (fg.said < 4 && fg.age / 1000 >= at[fg.said]) { ++fg.said; sight_say(); }
+        return;
+    }
     if (fg.busy) { const unsigned gone = fg.ms; fg.ms = 0; fg.busy = director_step(gone); fg.look += gone; } else fg.look = fg.ms;
     if (fg.look < 1000) return;
     fg.look = fg.ms = 0;
@@ -169,7 +197,7 @@ static void fg_step(unsigned ms) {
     if (fg.said < 5) { if (fg.said < 2) fg.said = 2; if (fg.age / 1000 >= when[fg.said - 2]) { char t[64]; snprintf(t, sizeof(t), "after %u s, %u a second", fg.age / 1000, (h.flips - fg.flips) / (fg.age / 1000)); fg_say(t, &h); ++fg.said; } }
 }
 #else
-static void fg_begin(const char *id) { note("frame generation in %s", id); }
+static void fg_begin(const char *id, int how) { note("%s in %s", how > 1 ? "an old screen" : "frame generation", id); }
 static int fg_quick(void) { return 0; }
 static void fg_step(unsigned ms) { (void)ms; }
 #endif
@@ -342,6 +370,11 @@ static void serve(int client) {
         snprintf(pending, sizeof(pending), "%s", id); pending_ticks = 0; pending_fg = 1;
         answer(client, "OK 0\n", NULL, 0); note("%s starts with frame generation when VeyAmux has closed", id);
     }
+    else if (strcmp(line, "LAUNCH") == 0 && id && strlen(id) == VEYD_TITLE + 5 && strncmp(id + VEYD_TITLE, " CRT", 4) == 0 && id[VEYD_TITLE + 4] >= '1' && id[VEYD_TITLE + 4] <= '5') {
+        const int look = id[VEYD_TITLE + 4] - '0'; id[VEYD_TITLE] = 0; if (!valid(id)) { answer(client, "ERR not a request\n", NULL, 0); return; }
+        snprintf(pending, sizeof(pending), "%s", id); pending_ticks = 0; pending_fg = 1 + look;
+        answer(client, "OK 0\n", NULL, 0); note("%s starts with old screen %d when VeyAmux has closed", id, look);
+    }
     else if (!id || !valid(id)) answer(client, "ERR not a request\n", NULL, 0);
     else if (strcmp(line, "ICON") == 0) {
         char path[512], head[32]; size_t size; char *data;
@@ -393,7 +426,7 @@ int main(int argc, char **argv) {
             char id[32];
             if (!running(id, sizeof(id)) && ++pending_ticks >= 2) {
                 const int said = launch(pending); note("start %s: 0x%08x", pending, (unsigned)said);
-                if (pending_fg && said >= 0) fg_begin(pending);
+                if (pending_fg && said >= 0) fg_begin(pending, pending_fg);
                 pending[0] = 0;
             }
             else if (id[0] && ++pending_ticks > 80) { note("%s still runs: %s is not started", id, pending); pending[0] = 0; }

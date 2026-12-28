@@ -26,13 +26,13 @@ public:
     void want(const std::string &id);                          // fetch this game's picture (once)
     void forget(const std::string &id);                       // its picture is gone: want() fetches it again
     bool take(Picture &out);                                   // a picture that has arrived
-    void start(const std::string &id, bool frames);            // frames: with frame generation
+    void start(const std::string &id, int way);                // way: 0 as usual, 1 with frame generation, 1 + n with old screen n (crt_looks.h)
     enum class Launch { None, Asked, Accepted, Refused };
     Launch launch(std::string *why = nullptr);
     static constexpr int kPicture = 512;
 
 private:
-    struct Job { int kind; std::string id; bool frames = false; };   // 0 list, 1 picture, 2 start
+    struct Job { int kind; std::string id; int way = 0; };   // 0 list, 1 picture, 2 start
     void run();
     void push(Job job, bool first);
     bool wake();

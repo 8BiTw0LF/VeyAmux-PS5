@@ -64,6 +64,46 @@ int frames_build(uint32_t width, uint32_t height, uint64_t base, const uint64_t 
     out->size = used; return FRAMES_OK;
 }
 
+/* one pass of an old screen: its numbers and table behind what is there already, its work in the list */
+static int pass(struct making *m, int look, uint64_t code, const struct ng_image *from, const struct ng_image *to, unsigned char *made, size_t *used) {
+    const struct ngs_header *const s = (const void *)frames_look[look]; const uint32_t number[8] = { from->width, from->height, to->width, to->height }; const uint64_t here = m->base + FRAMES_MADE; const size_t table = UP(*used, 64), numbers = table + UP(s->table_bytes, 64);
+    const struct ngs_binding *const n = ng_shader_binding(s, 0), *const in = ng_shader_binding(s, 1), *const out = ng_shader_binding(s, 16); uint32_t entry[12];
+    if (numbers + sizeof(number) > FRAMES_HEAD - FRAMES_MADE) return FRAMES_ROOM;
+    if (!n || !in || !out || n->type != NGS_UNIFORM_BUFFER || in->type != NGS_SAMPLED_IMAGE || out->type != NGS_STORAGE_IMAGE || s->binding_count != 3 || s->workgroup[0] != 8 || s->workgroup[1] != 8) return FRAMES_SHADER;
+    *used = numbers + sizeof(number); memcpy(made + numbers, number, sizeof(number));
+    ng_desc_uniform_buffer(entry, here + numbers, sizeof(number)); memcpy(made + table + n->offset, entry, 16);
+    ng_desc_sampled_image(entry, from, NG_BILINEAR); memcpy(made + table + in->offset, entry, 48);
+    ng_desc_storage_image(entry, to); memcpy(made + table + out->offset, entry, 32);
+    return ng_emit_dispatch_ex(&m->w, s, code, here + table, ng_groups(to->width, 8), ng_groups(to->height, 8), 1) ? FRAMES_ROOM : FRAMES_OK;
+}
+int frames_crt(int look, uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, unsigned char *made, struct frames *out) {
+    const enum ng_format f = ten ? NG_FMT_RGB10A2 : NG_FMT_RGBA8; struct ng_image small, whole; uint64_t code[2]; size_t used = 0; const uint64_t here = base + FRAMES_MADE;
+    memset(out, 0, sizeof(*out)); memset(made, 0, FRAMES_HEAD - FRAMES_MADE);
+    if (look < FRAMES_GEOM || look >= FRAMES_LOOKS || width < 1280 || width > 3840 || height < 720 || height > 2160 || !count || count > FRAMES_SETS) return FRAMES_SIZE;
+    if ((base & 0xffff) || (base + FRAMES_HEAD) >> 32 != base >> 32) return FRAMES_PLACE;
+    for (uint32_t i = 0; i < count; ++i) if (!picture[i] || (picture[i] & 0xffff)) return FRAMES_PLACE;
+    if (ng_image_linear(&small, f, look == FRAMES_LCD ? (width * 480 / height + 1) & ~1u : 1280, 480) || ng_image_tiled(&whole, f, width, height)) return FRAMES_SIZE;     /* (as crtGrid in app/crt_looks.h) */
+    small.address = out->image[0] = base + FRAMES_HEAD; out->width = small.width; out->height = small.height; out->pitch = small.pitch;
+    if (FRAMES_HEAD + small.bytes > FRAMES_CRT_BYTES) return FRAMES_ROOM;
+    for (int i = 0; i < 2; ++i) {
+        const int k = i ? look : 0; const struct ngs_header *const s = (const void *)frames_look[k]; if (ng_shader_check(frames_look[k], (uint32_t)(frames_look_end[k] - frames_look[k])) || s->address32_hi != base >> 32) return FRAMES_SHADER;
+        used = UP(used, 256); if (used + s->code_bytes + 256 > FRAMES_HEAD - FRAMES_MADE) return FRAMES_ROOM;
+        memcpy(made + used, frames_look[k] + s->header_bytes, s->code_bytes); code[i] = here + used; used += s->code_bytes + 256;
+    }
+    for (uint32_t c = 0; c < count; ++c) {
+        static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base }; struct frames_run *const run = &out->run[c]; int e;
+        whole.address = picture[c]; barrier(&m); ng_emit_stamp(&m.w, base + FRAMES_CLOCK);          /* the game's own drawing is finished */
+        if ((e = pass(&m, 0, code[0], &whole, &small, made, &used))) return e;
+        ng_emit_stamp(&m.w, base + FRAMES_CLOCK + 8); finish(&m); run->words_first = (uint32_t)(m.w.at - words); run->marks_first = m.marked;
+        barrier(&m); if ((e = pass(&m, look, code[1], &small, &whole, made, &used))) return e;
+        ng_emit_stamp(&m.w, base + FRAMES_CLOCK + 8); finish(&m); run->words_all = (uint32_t)(m.w.at - words); run->marks_all = m.marked; run->raise = m.count;
+        used = UP(used, 64); if (m.w.overflow || used + run->words_all * 4u + m.marked * 4u > FRAMES_HEAD - FRAMES_MADE) return FRAMES_ROOM;
+        memcpy(made + used, words, run->words_all * 4u); run->words = here + used; used += run->words_all * 4u;
+        memcpy(made + used, marks, m.marked * 4u); run->marks = here + used; used += m.marked * 4u;
+    }
+    out->size = used; return FRAMES_OK;
+}
+
 /* Some games say 10 bits a colour and store 8. With 8 the top byte is how solid the pixel is: the same everywhere. With 10 it is two such
  * bits and the upper six of a colour. */
 int frames_bits(const uint32_t *p, size_t n) {

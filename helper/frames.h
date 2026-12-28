@@ -16,15 +16,21 @@
 #define FRAMES_HEAD 0x40000u
 #define FRAMES_PICTURE 0x1fe0000u                   /* a picture of 3840 x 2160 as the screen wants it */
 #define FRAMES_BYTES 0x5c00000u                     /* the whole block, for any size up to that */
+#define FRAMES_CRT_BYTES 0x2c0000u                  /* the same for an old screen: the head, and the small picture */
+#define FRAMES_SETS 6u                              /* so many pictures a game may have for that */
+enum { FRAMES_GEOM = 1, FRAMES_LOTTES, FRAMES_EASYMODE, FRAMES_ZFAST, FRAMES_LCD, FRAMES_LOOKS };      /* app/crt_looks.h's numbers */
 
 struct frames_run {                                 /* read by the code inside the game (hook.c) */
     uint64_t words, marks;                          /* where the commands are, and which of them count on: place | step << 16 */
-    uint32_t words_first, words_all, marks_first, marks_all;     /* first: only the brightness of this picture, when there is none before it */
+    uint32_t words_first, words_all, marks_first, marks_all;     /* first: only the brightness of this picture, when there is none before it; an old screen: only the small picture, which nobody sees */
     uint32_t raise, unused;                         /* the counters go up by this much */
 };
-struct frames { size_t size; uint64_t image[FG_IMAGES]; struct frames_run run[2]; };
+struct frames { size_t size; uint64_t image[FG_IMAGES]; uint32_t width, height, pitch; struct frames_run run[FRAMES_SETS]; };     /* width, height, pitch: an old screen's small picture (image[0]) */
 enum { FRAMES_OK, FRAMES_SIZE, FRAMES_PLACE, FRAMES_SHADER, FRAMES_ROOM };
 /* base: where the block is; picture: the game's two; ten: they have 10 bits a colour. made: FRAMES_HEAD - FRAMES_MADE bytes */
 int frames_build(uint32_t width, uint32_t height, uint64_t base, const uint64_t picture[2], int ten, unsigned char *made, struct frames *out);
+/* an old screen instead: each of the game's `count` pictures is made small, and drawn again into itself as that screen shows it */
+int frames_crt(int look, uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, unsigned char *made, struct frames *out);
 int frames_bits(const uint32_t *pixels, size_t count);     /* 8 or 10 bits a colour; 0: these do not tell */
 extern const unsigned char *const frames_shader[FG_SHADERS], *const frames_shader_end[FG_SHADERS];      /* shaders.c */
+extern const unsigned char *const frames_look[FRAMES_LOOKS], *const frames_look_end[FRAMES_LOOKS];             /* 0: the small picture */

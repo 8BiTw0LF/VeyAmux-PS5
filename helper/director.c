@@ -6,6 +6,7 @@
 #include <sys/mman.h>
 #include <ps5/kernel.h>
 #include "director.h"
+#include "fgng/gpu/ng_gpu.h"
 #include "frames.h"
 #include "hook.h"
 
@@ -13,10 +14,11 @@ enum { LOOK, BITS, SEND, CHECK, WORK, CLOCK, COMPARE, SHOW, WATCH, ASIDE, OVER }
 #ifndef LOOKS
 #define LOOKS 900                                   /* a second or so each: a game can be dark for long while it starts */
 #endif
+enum { PLACES = 32 };                               /* where an old screen's small picture is compared */
 enum { SAMPLES = 16, TRIES = 90, PICTURES = 120 };
 static struct {
-    pid_t game; uint64_t data; director_say say; int state, asked, tries, free, ten, strikes, slow, fast; uint32_t ask, part, sets, flips, made, ending, own_flips; unsigned own_ms;
-    unsigned age, clock, seconds; float usual, sum[2][3]; struct frames frames; struct hook h;
+    pid_t game; uint64_t data; director_say say; int look, state, asked, tries, free, ten, strikes, slow, fast; uint32_t ask, part, sets, flips, made, ending, own_flips; unsigned own_ms;
+    unsigned age, clock, seconds; float usual, sum[2][3], far, light; struct frames frames; struct hook h;
 } d;
 static unsigned char made[FRAMES_HEAD - FRAMES_MADE], came[HOOK_CHUNK]; static uint32_t pixels[SAMPLES * HOOK_CHUNK / 4];
 
@@ -40,7 +42,7 @@ static int door(uint32_t kind, uint64_t at, const void *bytes, uint32_t size, ui
     return 1;
 }
 static int run(uint32_t how) { return hook_send(d.game, d.data, offsetof(struct hook, run), &how, 4); }
-static void over(const char *why, long number) { run(0); say("%s (%ld); the game runs on without added pictures", why, number); go(OVER); d.ending = d.free; }     /* (then the game's own pace again) */
+static void over(const char *why, long number) { run(0); say("%s (%ld); the game runs on without it", why, number); go(OVER); d.ending = d.free; }     /* (then the game's own pace again) */
 
 static uint64_t sample(uint64_t picture, uint32_t i, uint32_t width, uint32_t height) {    /* places spread over a picture */
     const uint64_t size = (uint64_t)((width + 127) / 128) * ((height + 127) / 128) * 0x10000; return picture + (size * (2 * i + 1) / (2 * SAMPLES) & ~(uint64_t)(HOOK_CHUNK - 1));
@@ -51,10 +53,23 @@ static void add(float sum[3], const unsigned char *at) {
 static uint32_t width(void) { return (uint32_t)(d.h.attribute[1] >> 32); }
 static uint32_t height(void) { return (uint32_t)d.h.attribute[2]; }
 
-void director_begin(pid_t game, uint64_t data, director_say told) { memset(&d, 0, sizeof(d)); d.game = game; d.data = data; d.say = told; }
+static uint32_t part_of(uint32_t whole, uint32_t i) { return (whole * i / PLACES + whole / (2 * PLACES)) & ~7u; }
+/* an old screen: is the small picture the game's, place by place? 1: compared, *far: how far apart on average, *light: how bright */
+static int alike(float *far, float *light) {
+    const uint32_t i = d.part / 2, small = d.part & 1, x = part_of(width(), (i * 7 + 3) % PLACES), y = part_of(height(), i); float *const sum = d.sum[small];
+    const uint64_t at = small ? d.frames.image[0] + ((uint64_t)((y + 4) * d.frames.height / height()) * d.frames.pitch + (x + 4) * d.frames.width / width()) * 4 : d.h.data[0] + ng_tiled_offset(width(), x, y);     /* (8 x 8 of a picture's pixels lie together) */
+    const uint32_t n = small ? 1 : 64; if (!door(DOOR_GET, at, NULL, n * 4, 0, 0)) return 0;
+    if (!d.part) d.far = d.light = 0;
+    sum[0] = sum[1] = sum[2] = 0; for (uint32_t p = 0; p < n; ++p) { uint32_t v; memcpy(&v, came + p * 4, 4); for (int k = 0; k < 3; ++k) sum[k] += (d.ten ? (float)(v >> (10 * k) & 1023) / 1023.f : (float)(v >> (8 * k) & 255) / 255.f) / (float)n; }
+    if (small) for (int k = 0; k < 3; ++k) { const float a = d.sum[0][k], b = d.sum[1][k]; d.far += (a > b ? a - b : b - a) / (3 * PLACES); d.light += a / PLACES; }
+    if (++d.part < 2 * PLACES) return 0;
+    *far = d.far; *light = d.light; return 1;
+}
+
+void director_begin(pid_t game, uint64_t data, int look, director_say told) { memset(&d, 0, sizeof(d)); d.look = look; d.game = game; d.data = data; d.say = told; }
 
 int director_step(unsigned ms) {
-    static const char *const why[] = { "this console lacks something it takes", "its pictures are of another kind (more than two, or another format)", "its pictures are compressed", "it leaves too little memory", "the console gave no memory", "the console gave no place for the memory", "" };
+    static const char *const why[] = { "this console lacks something it takes", "its pictures are of another kind (how many, or another format)", "its pictures are compressed", "it leaves too little memory", "the console gave no memory", "the console gave no place for the memory", "" };
     if (!d.say) return 0;
     if (!hook_look(d.game, d.data, &d.h)) return hook_alive(d.game) ? 1 : 0;
     d.age += ms; d.clock += ms;
@@ -65,7 +80,7 @@ int director_step(unsigned ms) {
         if (!d.h.sets || !d.h.flips || d.h.registers != d.h.entered) return 1;
         d.sets = d.h.sets;
         say("memory: %s; block %llx (%08x), 120 Hz offered %d set %08x, our pictures %08x from %u", d.h.block_why < BLOCK_TAKEN ? why[d.h.block_why] : "taken", (unsigned long long)d.h.block, (unsigned)d.h.block_said, d.h.offers, (unsigned)d.h.configured, (unsigned)d.h.joined, d.h.first);
-        if (!d.h.block || !d.h.first) { over("frame generation is not for this game yet", d.h.block ? d.h.joined : (long)d.h.block_why); return 1; }
+        if (!d.h.block || !d.h.first) { over(d.look ? "an old screen is not for this game yet" : "frame generation is not for this game yet", d.h.block ? d.h.joined : (long)d.h.block_why); return 1; }
         if (kernel_get_vmem_protection(d.game, (intptr_t)d.h.data[0], 16) < 0 || !(kernel_get_vmem_protection(d.game, (intptr_t)d.h.data[0], 16) & PROT_READ)) { over("its pictures cannot be read", kernel_get_vmem_protection(d.game, (intptr_t)d.h.data[0], 16)); return 1; }
         d.tries = 0; go(BITS); return 1;
     case BITS:                                      /* 8 or 10 bits a colour? */
@@ -74,7 +89,7 @@ int director_step(unsigned ms) {
         memcpy((unsigned char *)pixels + d.part * HOOK_CHUNK, came, HOOK_CHUNK); if (++d.part < SAMPLES) return 1;
         { const int bits = frames_bits(pixels, SAMPLES * HOOK_CHUNK / 4); if (!bits) { if (++d.tries >= LOOKS) over("its pictures do not tell how they are stored", (long)pixels[0]); else { d.part = 0; d.age = 0; } return 1; }
           d.ten = bits == 10; say("%d bits a colour (%08x %08x), after %d looks", bits, pixels[0], pixels[SAMPLES * HOOK_CHUNK / 4 - 1], d.tries + 1); }
-        { const uint64_t two[2] = { d.h.data[0], d.h.data[1] }; const int e = frames_build(width(), height(), d.h.block, two, d.ten, made, &d.frames); if (e) { over("the work could not be laid out", e); return 1; } }
+        { const uint64_t two[2] = { d.h.data[0], d.h.data[1] }; const int e = d.look ? frames_crt(d.look, width(), height(), d.h.block, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, d.ten, made, &d.frames) : frames_build(width(), height(), d.h.block, two, d.ten, made, &d.frames); if (e) { over("the work could not be laid out", e); return 1; } }
         say("the work: %zu bytes, %u commands", d.frames.size, d.frames.run[0].words_all); go(SEND); d.own_flips = d.h.flips; d.own_ms = 0; return 1;
     case SEND: case CHECK: {                        /* (meanwhile: how many pictures the game makes on its own) */
         d.own_ms += ms;
@@ -94,11 +109,16 @@ int director_step(unsigned ms) {
     case CLOCK:
         if (!door(DOOR_GET, d.h.block + FRAMES_CLOCK, NULL, 16, 0, 0)) return 1;
         { uint64_t two[2]; memcpy(two, came, 16); say("%u pictures worked on, %u left out; %.2f ms each; the game makes %.1f a second with it", d.h.made - d.made, d.h.late, two[1] > two[0] ? (double)(two[1] - two[0]) / 1e5 : 0., (double)d.sum[1][0]); }
-        if (d.sum[1][0] < d.usual * .8f && ++d.strikes < 3) { run(0); d.part = 0; go(SEND); d.own_flips = d.h.flips; d.own_ms = 0; return 1; }     /* (a loading screen? measured again, and sent again) */
-        if (d.sum[1][0] < d.usual * .8f) { over("it costs this game too much", (long)d.sum[1][0]); return 1; }
+        if (!d.look && d.sum[1][0] < d.usual * .8f && ++d.strikes < 3) { run(0); d.part = 0; go(SEND); d.own_flips = d.h.flips; d.own_ms = 0; return 1; }     /* (a loading screen? measured again, and sent again) */
+        if (!d.look && d.sum[1][0] < d.usual * .8f) { over("it costs this game too much", (long)d.sum[1][0]); return 1; }
         d.strikes = 0;
         memset(d.sum, 0, sizeof(d.sum)); d.tries = 0; go(COMPARE); return 1;
-    case COMPARE: {                                 /* the same places in the game's picture and in ours */
+    case COMPARE: if (d.look) {
+        float far, light; if (!alike(&far, &light)) return 1;
+        if (d.tries % 15 == 0) say("the small picture against the game's: %.3f apart, brightness %.3f", (double)far, (double)light);
+        if (light < .06f || far > .1f) { if (++d.tries > TRIES) { over("the small picture is not the game's", (long)(far * 1000)); return 1; } go(COMPARE); return 1; }      /* (dark, or it moves fast: once more) */
+        go(SHOW); return 1;
+    } else {                                        /* the same places in the game's picture and in ours */
         const uint32_t ours = d.part & 1; if (!door(DOOR_GET, sample(ours ? d.frames.image[FG_OURS] : d.h.data[0], d.part / 2, width(), height()), NULL, HOOK_CHUNK, 0, 0)) return 1;
         add(d.sum[ours], came); if (++d.part < 2 * SAMPLES) return 1;
         float far = 0, light = 0; for (int k = 0; k < 3; ++k) { const float n = SAMPLES * HOOK_CHUNK / 4, a = d.sum[0][k] / n, b = d.sum[1][k] / n; if (a - b > far) far = a - b; if (b - a > far) far = b - a; light += a; }
@@ -107,11 +127,20 @@ int director_step(unsigned ms) {
         if (d.h.offers <= 0 || d.h.configured) { over("the screen does not run at 120 Hz, so there is no place to show them", (long)(d.h.offers > 0 ? d.h.configured : d.h.offers)); return 1; }
         go(SHOW); return 1; }
     case SHOW:                                      /* a picture at every refresh, and at once ours between the game's */
-        if (!d.part) { if (!door(DOOR_CALL, d.h.fn_rate, NULL, 0, d.h.handle, 0)) return 1; d.part = 1; d.free = 1; if ((int32_t)d.h.door.said) { over("the console refused the pace", (long)(int32_t)d.h.door.said); return 1; } }
+        if (!d.look && !d.part) { if (!door(DOOR_CALL, d.h.fn_rate, NULL, 0, d.h.handle, 0)) return 1; d.part = 1; d.free = 1; if ((int32_t)d.h.door.said) { over("the console refused the pace", (long)(int32_t)d.h.door.said); return 1; } }
         if (run(2) != 0) { over("it could not be shown", 0); return 1; }
         if (!d.seconds) say("shown from now on");
         go(WATCH); d.slow = d.fast = 0; return 1;
     case WATCH: case ASIDE: {
+        if (d.look) {                               /* what the chip needs for it is asked now and then: no need to take it away to see that */
+            if (!d.h.run) { over("the game has no room for our commands", (long)d.h.full); return 1; }
+            if (!d.asked && d.clock < (d.seconds < 5 ? 1000 : 10000)) return 2;
+            if (!door(DOOR_GET, d.h.block + FRAMES_CLOCK, NULL, 16, 0, 0)) return 1;
+            uint64_t two[2]; memcpy(two, came, 16); const float cost = two[1] > two[0] ? (float)(two[1] - two[0]) / 1e5f : 0.f, now = (float)(d.h.flips - d.flips) * 1000.f / (float)(d.clock ? d.clock : 1);
+            ++d.seconds; if (d.seconds == 1 || d.seconds == 5 || d.seconds % 30 == 0) say("the old screen costs %.2f ms; the game makes %.1f a second, %u left out", (double)cost, (double)now, d.h.late);
+            d.clock = 0; d.flips = d.h.flips; d.slow = cost > 5.f ? d.slow + 1 : 0; if (d.slow >= 3) { over("it costs this game too much", (long)cost); return 1; }
+            return 2;
+        }
         if (d.state == ASIDE && !d.part) { if (door(DOOR_CALL, d.h.fn_rate, NULL, 0, d.h.handle, 1)) { d.free = 0; d.part = 1; d.clock = 0; d.flips = d.h.flips; } return 1; }
         const unsigned long_enough = d.state == ASIDE ? 3000 : 1000; if (d.clock < long_enough) return d.state == ASIDE ? 1 : 2;
         const float now = (float)(d.h.flips - d.flips) * 1000.f / (float)d.clock; d.clock = 0; d.flips = d.h.flips;
