@@ -109,6 +109,8 @@ static int room_of(const char *id, const char *file, uint64_t base, struct hook_
         if (e != 0 && e != -4) { said = e; continue; }
         if (code.size && *codes < HOOK_ROOMS) at->code[(*codes)++] = (struct hook_room){ base + code.at, code.size };
         if (data.size && *datas < HOOK_ROOMS) at->data[(*datas)++] = (struct hook_room){ base + data.at, data.size };
+        if (id[0] == 'P') { struct room more[8]; const int others = room_others(head, n, more, 8); int to = 0; while (to < HOOK_OPEN && at->open[to].size) ++to;      /* (a PS4 game's code is never locked) */
+            for (int k = 0; k < others && to < HOOK_OPEN; ++k) { at->open[to++] = (struct hook_room){ base + more[k].at, more[k].size }; if (!fg.waits) record("fg:   behind a part that is not code: %llx (%llu)", (unsigned long long)more[k].at, (unsigned long long)more[k].size); } }
         return 0;
     }
     return said;
@@ -144,15 +146,15 @@ static void fg_link(void) {
     }
     if (!fg.waits && !fg.tries) record("fg: going into process %d", (int)fg.game);
     if (!fg.at.code[0].size || !fg.at.data[0].size || fg.waits) {
-        int codes = 0, datas = 0, found = 0, said = -9; memset(fg.at.code, 0, sizeof(fg.at.code)); memset(fg.at.data, 0, sizeof(fg.at.data));
+        int codes = 0, datas = 0, found = 0, said = -9; memset(fg.at.code, 0, sizeof(fg.at.code)); memset(fg.at.data, 0, sizeof(fg.at.data)); memset(fg.at.open, 0, sizeof(fg.at.open));
         if (hook_hold(fg.game) != HOOK_IN) return;
         found = imports_own(fg.game, own, 24); hook_free(fg.game);
         for (int i = 0; i < found; ++i) { char file[160]; const int one = room_of(fg.id, own[i].path, own[i].base, &fg.at, &codes, &datas); if (!i) said = one; else if (one == -9 && !strchr(own[i].path, '/')) { snprintf(file, sizeof(file), "sce_module/%s", own[i].path); room_of(fg.id, file, own[i].base, &fg.at, &codes, &datas); } }
-        if (!codes || !datas) { fg_end("no room found in this game", said); return; }
+        if ((!codes || !datas) && !fg.at.open[0].size) { fg_end("no room found in this game", said); return; }
     }
     const int e = hook_enter(fg.game, &fg.at, &fg.data, &detail);
     if (e == HOOK_BUSY) return;                     /* (another tool holds the game: after it) */
-    if (e == HOOK_WAIT) { if (!fg.waits++) record("fg: waiting for the game's pages: %s", hook_seen()); fg.next = fg.age + 200; if (fg.waits >= 5) fg_end("this game's code cannot be read, and its modules have no room: not supported yet", fg.waits); return; }
+    if (e == HOOK_WAIT) { if (!fg.waits++) record("fg: waiting for the game's pages: %s", hook_seen()); fg.next = fg.age + 200; if (fg.waits >= 5) fg_end("this game's code is locked, and nowhere is there room enough", fg.waits); return; }
     if (e == HOOK_FUNCTIONS && ++fg.tries < 10) return;             /* (not yet) */
     record("fg: process %d, %u ms after it was seen: step %d, %x, %d waits; %s", (int)fg.game, fg.age, e, (unsigned)detail, fg.waits, hook_seen());
     if (e != HOOK_IN) { fg_end("the game runs without it", e); return; }

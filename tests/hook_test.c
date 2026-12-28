@@ -12,11 +12,12 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <ps5/kernel.h>
+#include <ps5/mdbg.h>
 #include "../helper/hook.h"
 #include "../helper/raw.h"
 
 enum { PAGE = 0x4000 };
-#define PLACE(f, r, c, cn, d, dn, k) { k, { { f }, { r } }, { { c, cn } }, { { d, dn } } }
+#define PLACE(f, r, c, cn, d, dn, k) { k, { { f }, { r } }, { { c, cn } }, { { d, dn } }, { { 0, 0 } } }
 static struct shared { volatile uint32_t turn, done, flips, registers, wrong, refuse; volatile uint64_t args[6], work; } *c;
 static unsigned char *code, *data, *module; static uint64_t *slots;     /* slots[3]: flip, slots[700]: register */
 static uint64_t game_flip(uint64_t a, uint64_t b, uint64_t d, uint64_t e, uint64_t f, uint64_t g) { const uint64_t v[6] = { a, b, d, e, f, g }; for (int i = 0; i < 6; ++i) c->args[i] = v[i]; ++c->flips; return 0x1122334455667788ull; }
@@ -33,16 +34,21 @@ intptr_t kernel_dynlib_dlsym(pid_t p, uint32_t h, const char *n) {
     return 0;
 }
 static int memory(pid_t p) { char path[64]; snprintf(path, sizeof(path), "/proc/%d/mem", (int)p); return open(path, O_RDWR); }
-int kernel_proc_copyout(pid_t p, intptr_t a, void *to, size_t n) { if (dumb) return 0; if (away && a < away + 0x1000 && a + (intptr_t)n > away) return 0; const int f = memory(p); const ssize_t k = f < 0 ? -1 : pread(f, to, n, a); if (f >= 0) close(f); return k == (ssize_t)n ? 0 : -1; }
+static int store, reset, opened, closed; static intptr_t ran;      /* store: the code is locked by the hypervisor, 1: a read says yes and brings nothing, 2: it is refused. Touched by its physical address, it resets the console */
+static int in_locked(intptr_t a, size_t n) { return store && a < (intptr_t)code + PAGE && a + (intptr_t)n > (intptr_t)code; }
+int kernel_proc_copyout(pid_t p, intptr_t a, void *to, size_t n) { if (mdbg_copyout(p, a, to, n) == 0) return 0; if (in_locked(a, n)) reset = 1; return -1; }
+int kernel_mprotect(pid_t p, intptr_t a, size_t n, int may) { (void)p; if (closed) return -1; if (a & (PAGE - 1) || n != PAGE || !(may & 1)) reset = 2; ran = a; opened = may & PROT_EXEC; return 0; }
+int mdbg_copyout(pid_t p, intptr_t a, void *to, size_t n) { if (in_locked(a, n)) return store == 2 ? -1 : 0; if (dumb) return 0; if (away && a < away + 0x1000 && a + (intptr_t)n > away) return 0; const int f = memory(p); const ssize_t k = f < 0 ? -1 : pread(f, to, n, a); if (f >= 0) close(f); return k == (ssize_t)n ? 0 : -1; }
 static int writes, absent, raws, loose;
 static char state(pid_t p) { char path[64], t[256] = { 0 }; snprintf(path, sizeof(path), "/proc/%d/stat", (int)p); FILE *f = fopen(path, "r"); if (!f) return 0; if (!fread(t, 1, 255, f)) t[0] = 0; fclose(f); const char *e = strrchr(t, ')'); return e ? e[2] : 0; }
 int raw_get(pid_t p, uint64_t a, void *to, size_t n) { ++raws; if (state(p) != 'T') loose = 1; if (absent) return -1; const int f = memory(p); const ssize_t k = pread(f, to, n, (off_t)a); close(f); return k == (ssize_t)n ? 0 : -1; }
 int raw_put(pid_t p, uint64_t a, const void *from, size_t n) { ++raws; if (state(p) != 'T') loose = 1; if (absent || dead_at) return -1; const int f = memory(p); const ssize_t k = pwrite(f, from, n, (off_t)a); close(f); return k == (ssize_t)n ? 0 : -1; }
-int kernel_proc_copyin(pid_t p, const void *from, intptr_t a, size_t n) { if (++writes == dead_at) return -1; if (away && a < away + 0x1000 && a + (intptr_t)n > away) return 0; const int f = memory(p); const ssize_t k = f < 0 ? -1 : pwrite(f, from, n, a); if (f >= 0) close(f); return k == (ssize_t)n ? 0 : -1; }
+int kernel_proc_copyin(pid_t p, const void *from, intptr_t a, size_t n) { if (in_locked(a, n)) reset = 1; if (++writes == dead_at) return -1; if (away && a < away + 0x1000 && a + (intptr_t)n > away) return 0; const int f = memory(p); const ssize_t k = f < 0 ? -1 : pwrite(f, from, n, a); if (f >= 0) close(f); return k == (ssize_t)n ? 0 : -1; }
 int kernel_get_vmem_protection(pid_t p, intptr_t a, size_t n) {
     char path[64], line[512]; int found = -1; snprintf(path, sizeof(path), "/proc/%d/maps", (int)p); FILE *f = fopen(path, "r"); if (!f) return -1;
     while (fgets(line, sizeof(line), f)) { unsigned long lo, hi; char m[8]; if (sscanf(line, "%lx-%lx %7s", &lo, &hi, m) == 3 && (unsigned long)a >= lo && (unsigned long)a + n <= hi) found = (m[0] == 'r') | (m[1] == 'w') << 1 | (m[2] == 'x') << 2; }
-    fclose(f); return found;
+    fclose(f); if (found >= 0 && a >= (intptr_t)data && a < (intptr_t)data + PAGE) found = (found & 3) | (opened && a >= ran && a < ran + PAGE ? 4 : 0);        /* (laid out open, so that it can be opened from here) */
+    return found;
 }
 
 static uint64_t about[8], records[40]; static int first = 2, count = 2;
@@ -121,6 +127,18 @@ int main(int argc, char **argv) {
         kill(g, SIGKILL); waitpid(g, &st, 0); }
     memset(c, 0, sizeof(*c)); turn = 0; count = 9; memset(records, 0x11, sizeof(records)); mprotect(code, PAGE, rw); memset(code, 0, PAGE); mprotect(code, PAGE, PROT_READ | PROT_EXEC); memset(data, 0, PAGE); const pid_t q = fork(); if (q == 0) game(); usleep(50000);
     check(hook_enter(q, &at, &where, &detail) == HOOK_IN && step() && hook_look(q, where, &h) && h.count == 9 && h.data[5] && h.magic == HOOK_MAGIC && step(), "more buffers than there is room to note"); kill(q, SIGKILL);
-    if (plain) check(!raws, "and in none of the other tests either");
+    /* a game from the store on 14.42: its code is locked. Ours goes behind its data */
+    count = 2; memset(records, 0, sizeof(records)); records[0] = 0x210000000; records[4] = 0x220000000;
+    for (int how = 0; how < 4 && plain; ++how) {    /* the read that brings nothing, the refused one; no leave to run there; too little room */
+        waitpid(q, &st, 0); memset(c, 0, sizeof(*c)); turn = 0; opened = 0; closed = how == 2; mprotect(data, PAGE, rw | PROT_EXEC); memset(data, 0, PAGE); memset(data, 7, 0x700); const pid_t g = fork(); if (g == 0) game(); usleep(50000); picture(g, before); store = how == 0 ? 1 : 2;
+        struct hook_place shop = at; shop.data[0] = (struct hook_room){ (uint64_t)data + 0x740, 0x4000 - 0x740 }; shop.open[0] = (struct hook_room){ (uint64_t)data + 0x740, how == 3 ? 0xc00 : 0x4000 - 0x740 };
+        const int k = hook_enter(g, &shop, &where, &detail); store = 0; picture(g, after); const int kept = !memcmp(before[0], after[0], PAGE) && !memcmp(before[1], after[1], 0x740);
+        if (how < 2) check(k == HOOK_IN && !reset && opened && kept && step() && step() && c->flips == 1 && c->registers == 1 && hook_look(g, where, &h) && h.flips == 1, how ? "the same, where reading it is refused" : "a game from the store, its code locked: in behind its data, and the code is never touched");
+        else check(k != HOOK_IN && !reset && !opened && kept && !memcmp(before, after, sizeof(before)) && step() && step(), how == 2 ? "no leave to run there: the game is left as it was" : "too little room: the same");
+        if (how < 2 && k != HOOK_IN) printf("     step %d, %x: %s\n", k, (unsigned)detail, hook_seen());
+        kill(g, SIGKILL); waitpid(g, &st, 0); closed = 0;
+    }
+    if (plain) check(!reset, "nothing was ever read or written by force where code is locked");
+    if (plain) check(!raws, "and in none of the other tests by the tables");
     return bad != 0;
 }

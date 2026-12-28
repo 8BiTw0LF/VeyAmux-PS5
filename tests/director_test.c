@@ -102,6 +102,8 @@ intptr_t kernel_dynlib_dlsym(pid_t p, uint32_t h, const char *n) {
     return 0;
 }
 static int memory(pid_t p) { char path[64]; snprintf(path, sizeof(path), "/proc/%d/mem", (int)p); return open(path, O_RDWR); }
+int mdbg_copyout(pid_t, intptr_t, void *, size_t); int mdbg_copyout(pid_t p, intptr_t a, void *to, size_t n) { return kernel_proc_copyout(p, a, to, n); }
+int kernel_mprotect(pid_t p, intptr_t a, size_t n, int may) { (void)p; (void)a; (void)n; (void)may; return -1; }
 int kernel_proc_copyout(pid_t p, intptr_t a, void *to, size_t n) { const int f = memory(p); const ssize_t k = f < 0 ? -1 : pread(f, to, n, a); if (f >= 0) close(f); return k == (ssize_t)n ? 0 : -1; }
 static int torn;
 int kernel_proc_copyin(pid_t p, const void *from, intptr_t a, size_t n) { if ((uint64_t)a >> 32 == 2) torn = 1; const int f = memory(p); const ssize_t k = f < 0 ? -1 : pwrite(f, from, n, a); if (f >= 0) close(f); return k == (ssize_t)n ? 0 : -1; }
@@ -149,7 +151,7 @@ static void play(const char *name, struct how how, int seconds) {
     if (how.buffers == 0) how.buffers = 2;
     if (!how.format) how.format = 0x8100000022000000ull;
     memset(c, 0, sizeof(*c)); c->how = how; c->hz = 60; told[0] = 0; ended = 0; torn = 0; p = fork(); if (p == 0) game();
-    const struct hook_place at = { how.look ? HOOK_CRT : HOOK_FRAMES, { { (uint64_t)&slots[3] }, { (uint64_t)&slots[700] }, { (uint64_t)&slots[701] }, { (uint64_t)&slots[702] } }, { { (uint64_t)code + 0x1000, 0x2000 } }, { { (uint64_t)data + 0x1000, 0x2c00 } } }; int detail; uint64_t where = 0; result = hook_enter(p, &at, &where, &detail); if (result != HOOK_IN) { printf("     %s: step %d %x\n", name, result, (unsigned)detail); kill(p, SIGKILL); waitpid(p, NULL, 0); return; }
+    const struct hook_place at = { how.look ? HOOK_CRT : HOOK_FRAMES, { { (uint64_t)&slots[3] }, { (uint64_t)&slots[700] }, { (uint64_t)&slots[701] }, { (uint64_t)&slots[702] } }, { { (uint64_t)code + 0x1000, 0x2000 } }, { { (uint64_t)data + 0x1000, 0x2c00 } }, { { 0, 0 } } }; int detail; uint64_t where = 0; result = hook_enter(p, &at, &where, &detail); if (result != HOOK_IN) { printf("     %s: step %d %x\n", name, result, (unsigned)detail); kill(p, SIGKILL); waitpid(p, NULL, 0); return; }
     director_begin(p, where, how.look, say); uint64_t seen = 0; uint32_t shown = 0, first = 0; uint64_t v = 0;
     for (int i = 0; i < seconds * 60 && !c->wrong; ++i) {      /* a picture, then what the helper does meanwhile */
         ++c->turn; int k = 0; for (; k < 250000 && c->done != c->turn; ++k) usleep(20);

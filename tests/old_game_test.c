@@ -59,6 +59,8 @@ intptr_t kernel_dynlib_dlsym(pid_t p, uint32_t h, const char *n) {
 }
 static int memory(pid_t p) { char path[64]; snprintf(path, sizeof(path), "/proc/%d/mem", (int)p); return open(path, O_RDWR); }
 static int dead_at, writes;
+int mdbg_copyout(pid_t, intptr_t, void *, size_t); int mdbg_copyout(pid_t p, intptr_t a, void *to, size_t n) { return kernel_proc_copyout(p, a, to, n); }
+int kernel_mprotect(pid_t p, intptr_t a, size_t n, int may) { (void)p; (void)a; (void)n; (void)may; return -1; }
 int kernel_proc_copyout(pid_t p, intptr_t a, void *to, size_t n) { const int f = memory(p); const ssize_t k = f < 0 ? -1 : pread(f, to, n, a); if (f >= 0) close(f); return k == (ssize_t)n ? 0 : -1; }
 int kernel_proc_copyin(pid_t p, const void *from, intptr_t a, size_t n) { if (++writes == dead_at) return -1; if ((uint64_t)a >> 32 == 2 || (uint64_t)a >> 32 == 3) torn = 1; const int f = memory(p); const ssize_t k = f < 0 ? -1 : pwrite(f, from, n, a); if (f >= 0) close(f); return k == (ssize_t)n ? 0 : -1; }
 int raw_get(pid_t p, uint64_t a, void *to, size_t n) { (void)p; (void)a; (void)to; (void)n; torn = 1; return -1; }
@@ -86,7 +88,7 @@ static char told[16384]; static void say(const char *text) { if (strlen(told) + 
 static int ended;
 static void play(const char *name, struct how how, uint32_t turns) {
     memset(c, 0, sizeof(*c)); c->how = how; told[0] = 0; ended = 0; torn = 0; const pid_t p = fork(); if (!p) game();
-    const struct hook_place at = { HOOK_OLD, { { (uint64_t)&slots[0] }, { (uint64_t)&slots[1] }, { (uint64_t)&slots[2] }, { (uint64_t)&slots[3] } }, { { (uint64_t)code + 0x40, 0x3f00 } }, { { (uint64_t)data + 0x40, 0x3000 } } }; int detail; uint64_t where = 0;
+    const struct hook_place at = { HOOK_OLD, { { (uint64_t)&slots[0] }, { (uint64_t)&slots[1] }, { (uint64_t)&slots[2] }, { (uint64_t)&slots[3] } }, { { (uint64_t)code + 0x40, 0x3f00 } }, { { (uint64_t)data + 0x40, 0x3000 } }, { { 0, 0 } } }; int detail; uint64_t where = 0;
     if (dead_at) {                                  /* every write fails once: the pointers are the console's own again */
         int total = 0, fine = 1; uint64_t now[4]; for (; dead_at < 30; ++dead_at) { writes = 0; if (hook_enter(p, &at, &where, &detail) == HOOK_IN) break; ++total; fine &= kernel_proc_copyout(p, (intptr_t)slots, now, 32) == 0 && !memcmp(now, slots, 32); const unsigned char none[0x3000] = { 0 }; const int m = memory(p); fine &= pwrite(m, none, 0x3000, (off_t)at.code[0].at) > 0 && pwrite(m, none, 0x3000, (off_t)at.data[0].at) > 0; close(m); }
         dead_at = 0; check(fine && total >= 6, "a PS4 game: whatever stops the way in, all its pointers are its own again"); if (hook_enter(p, &at, &where, &detail) != HOOK_FUNCTIONS) wrong("it goes in twice");

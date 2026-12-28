@@ -70,9 +70,11 @@ _Static_assert(HOOK_BUFFERS == FRAMES_SETS && HOOK_BUFFERS <= FRAMES_PROGRAMS, "
 enum { HOOK_COUNT, HOOK_FRAMES, HOOK_CRT, HOOK_OLD };                 /* only count the pictures; with what frame generation needs; what an old screen needs; the same in a PS4 game */
 #define HOOK_SLOTS 4                                /* so many modules of a game may call the same function */
 #define HOOK_ROOMS 8
+#define HOOK_OPEN 24
 struct hook_room { uint64_t at, size; };            /* size 0: the end of the list */
-/* slot: the pointers, by function (as struct hook's fn), 0: the end; code, data: rooms, the first one with a free stretch that can be read is taken */
-struct hook_place { int kind; uint64_t slot[4][HOOK_SLOTS]; struct hook_room code[HOOK_ROOMS], data[HOOK_ROOMS]; };
+/* slot: the pointers, by function (as struct hook's fn), 0: the end; code, data: rooms, the first one with a free stretch that can be read is taken; open: rooms behind any part
+ * that is not code, for a game whose code is locked (every one from the store, from firmware 14.42 on): the first with a stretch is allowed what it lacks */
+struct hook_place { int kind; uint64_t slot[4][HOOK_SLOTS]; struct hook_room code[HOOK_ROOMS], data[HOOK_ROOMS], open[HOOK_OPEN]; };
 enum { HOOK_IN, HOOK_BIG, HOOK_STOP, HOOK_READ, HOOK_FUNCTIONS, HOOK_CODE, HOOK_DATA, HOOK_WRITE, HOOK_SET, HOOK_FLIP, HOOK_BUSY, HOOK_WAIT };
 /* HOOK_FUNCTIONS: not linked yet, or another tool's; HOOK_BUSY: another tool holds the game right now; HOOK_WAIT: the room
  * cannot be read yet (a page of a big program is not there before it is used): try again. HOOK_IN: *data is where struct hook is */

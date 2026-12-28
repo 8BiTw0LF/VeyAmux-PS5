@@ -12,6 +12,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <ps5/kernel.h>
+#include <ps5/mdbg.h>
 #include "../helper/shell.h"
 enum { PAGE = 0x4000, CODE = 13 * PAGE };
 static int bad; static void check(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); bad += !ok; }
@@ -20,8 +21,11 @@ static unsigned char *code, *data; static uint64_t (*start)(void *, void *);
 static int locked, closed, dead_at, writes;         /* its code cannot be read; not even when allowed to; the write that fails */
 static int memory(pid_t p) { char path[64]; snprintf(path, sizeof(path), "/proc/%d/mem", (int)p); return open(path, O_RDWR); }
 static int in_code(intptr_t a) { return (uint64_t)a >= (uint64_t)code && (uint64_t)a < (uint64_t)code + CODE; }
-int kernel_proc_copyout(pid_t p, intptr_t a, void *to, size_t n) { if (locked && in_code(a)) return 0; const int f = memory(p); const ssize_t k = pread(f, to, n, a); close(f); return k == (ssize_t)n ? 0 : -1; }
-int kernel_proc_copyin(pid_t p, const void *from, intptr_t a, size_t n) { if (++writes == dead_at) return -1; if (locked && in_code(a)) return -1; const int f = memory(p); const ssize_t k = pwrite(f, from, n, a); close(f); return k == (ssize_t)n ? 0 : -1; }
+static uint32_t firmware = 0x13600000; static int reset; uint32_t kernel_get_fw_version(void) { return firmware; }
+int mdbg_copyout(pid_t p, intptr_t a, void *to, size_t n) { if (locked && in_code(a)) return locked == 2 ? -1 : 0; const int f = memory(p); const ssize_t k = pread(f, to, n, a); close(f); return k == (ssize_t)n ? 0 : -1; }
+/* (the SDK's ways: by the physical address when the console's own way refuses; in locked code that resets the console) */
+int kernel_proc_copyout(pid_t p, intptr_t a, void *to, size_t n) { if (mdbg_copyout(p, a, to, n) == 0) return 0; if (in_code(a)) reset = 1; return -1; }
+int kernel_proc_copyin(pid_t p, const void *from, intptr_t a, size_t n) { if (++writes == dead_at) return -1; if (locked && in_code(a)) { reset = 1; return -1; } const int f = memory(p); const ssize_t k = pwrite(f, from, n, a); close(f); return k == (ssize_t)n ? 0 : -1; }
 int kernel_get_vmem_protection(pid_t p, intptr_t a, size_t n) { (void)p; (void)n; return in_code(a) ? PROT_EXEC | (locked ? 0 : PROT_READ) : PROT_READ | PROT_WRITE; }
 static int last_right; int kernel_mprotect(pid_t p, intptr_t a, size_t n, int right) { (void)p; if (a != (intptr_t)code || n != CODE) c->wrong = 9; last_right = right; if (closed) return -1; locked = !(right & PROT_READ); return 0; }
 int kernel_dynlib_handle(pid_t p, const char *l, uint32_t *h) { (void)p; (void)l; (void)h; return -1; }
@@ -90,11 +94,13 @@ int main(void) {
     { extern int shell_forget(void); shell_forget(); const int e = !shell_is_open() && shell_open(&at, "PPSA00001", has, &d) == SHELL_IN && begin("PPSA00001", 0x11, 0x22, 0x104, 0x214) == 0x40144 && shell_close(); picture(p, after); check(e && !c->wrong && !memcmp(before, after, CODE - 0x1800), "the helper started anew: the way in is taken over, and taken away"); }
     go(12, 0x9000); locked = 1; ok = shell_open(&at, "PPSA00001", has, &d) == SHELL_IN && d == 100 && last_right == PROT_EXEC && locked && begin("PPSA00001", 0x11, 0x22, 0x104, 0x214) == 0x40144 && shell_close() && last_right == PROT_EXEC; picture(p, after); check(ok && !memcmp(before, after, CODE - 0x1800) && !c->wrong, "code that may not be read: allowed for the moment, and locked again");
     go(12, 0x9000); locked = closed = 1; ok = shell_open(&at, "PPSA00001", has, &d) == SHELL_READ; locked = closed = 0; picture(p, after); check(ok && !memcmp(before, after, CODE) && !shell_is_open(), "not even then: nothing is changed");
+    firmware = 0x14420000; last_right = 0; ok = 1; for (int how = 1; how < 3; ++how) { go(12, 0x9000); locked = how; ok &= shell_open(&at, "PPSA00001", has, &d) == SHELL_READ && !last_right; locked = 0; picture(p, after); ok &= !memcmp(before, after, CODE) && !shell_is_open(); }
+    check(ok && !reset, "firmware 14 with the shell's code locked: nothing is changed, and nothing is read by force"); firmware = 0x13600000;
     go(12, 0x9000); memcpy(code + 0xb000, code + 0x9000, 0x100); { const int m = memory(p); if (pwrite(m, code + 0xb000, 0x100, (off_t)(uintptr_t)(code + 0xb000)) < 0) c->wrong = 8; close(m); } ok = shell_open(&at, "PPSA00001", has, &d) == SHELL_CALL && d == 2; check(ok, "two places that look alike: nothing is changed");
     go(12, 0x9000); { const int m = memory(p); const int32_t far = (int32_t)((int64_t)(CODE + 0x4400) - (int64_t)(site + 5)); if (pwrite(m, &far, 4, (off_t)(uintptr_t)(code + site + 1)) < 0) c->wrong = 8; close(m); } picture(p, before); ok = shell_open(&at, "PPSA00001", has, &d) == SHELL_OTHER; picture(p, after); check(ok && !memcmp(before, after, CODE), "another tool has the call: it is left to it");
     ok = 1; int total = 0; closed = 1; for (dead_at = 1; dead_at < 12; ++dead_at) { go(12, 0x9ffc - 40); writes = 0; const int e = shell_open(&at, "PPSA00001", has, &d); if (e == SHELL_IN) break; ++total; picture(p, after); ok &= !memcmp(before, after, CODE - 0x1800) && begin("PPSA00001", 0x11, 0x22, 0x104, 0x214) == 0x104 && !c->wrong; }
     dead_at = 0; closed = 0; check(ok && total >= 3, "a write that fails: the call is the shell's own"); if (total < 3) printf("     %d\n", total);
     shell_close(); at.code.size = 0x80; go(12, 0x9000); ok = shell_open(&at, "PPSA00001", has, &d) == SHELL_ROOM; picture(p, after); check(ok && !memcmp(before, after, CODE), "no room: nothing is changed"); at.code.size = 0x17c0;
     ok = shell_open(&at, "PPSA00001", has, &d) == SHELL_IN; stop(); check(ok && shell_close() && !shell_is_open(), "the shell is gone: nothing to put back");
-    return bad != 0;
+    check(!reset, "and nowhere else either"); return bad != 0;
 }

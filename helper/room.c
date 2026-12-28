@@ -10,27 +10,39 @@ struct part { uint32_t type, flags; uint64_t file, at, physical, in_file, size, 
 
 static uint64_t page_end(uint64_t at) { return (at + PAGE - 1) & ~(PAGE - 1); }
 
-int room_find(const unsigned char *head, size_t size, struct room *code, struct room *data) {
+static int parts_of(const unsigned char *head, size_t size, struct part *parts, int *n) {
     static const unsigned char elf[4] = { 0x7f, 'E', 'L', 'F' }, wrapped[2][4] = { { 0x4f, 0x15, 0x3d, 0x1d }, { 0x54, 0x14, 0xf5, 0xee } };
-    struct part parts[64]; uint64_t table; uint16_t count = 0, each; size_t at = 0;
-    memset(code, 0, sizeof(*code)); memset(data, 0, sizeof(*data));
+    uint64_t table; uint16_t count = 0, each; size_t at = 0;
     if (size < 64) return -1;
     if (memcmp(head, wrapped[0], 4) == 0 || memcmp(head, wrapped[1], 4) == 0) { memcpy(&count, head + 24, 2); at = 32u + 32u * (size_t)count; }
     if (at + 64 > size || memcmp(head + at, elf, 4) != 0) return -2;
     memcpy(&table, head + at + 32, 8); memcpy(&each, head + at + 54, 2); memcpy(&count, head + at + 56, 2);
     if (each != sizeof(*parts) || !count || count > 64 || table > size || at + table + (size_t)count * sizeof(*parts) > size) return -3;
-    memcpy(parts, head + at + table, (size_t)count * sizeof(*parts));
+    memcpy(parts, head + at + table, (size_t)count * sizeof(*parts)); *n = count; return 0;
+}
+/* what is left of the last page behind a part, if nothing else is there */
+static struct room behind(const struct part *parts, int count, int i) {
+    const struct part *const p = &parts[i]; const uint64_t end = p->at + p->size, first = ((end + MARGIN - 1) & ~(uint64_t)(MARGIN - 1)) + MARGIN, last = page_end(end);
+    for (int k = 0; k < count; ++k) if (parts[k].type == LOAD && k != i && parts[k].flags && parts[k].size && parts[k].at < last && parts[k].at + parts[k].size > end) return (struct room){ 0, 0 };   /* (a part without flags stays in the file) */
+    return first < last ? (struct room){ first, last - first } : (struct room){ 0, 0 };
+}
+int room_others(const unsigned char *head, size_t size, struct room *out, int most) {
+    struct part parts[64]; int count = 0, n = 0; if (parts_of(head, size, parts, &count) != 0) return 0;
+    for (int only = 0; only < 2; ++only) for (int i = 0; i < count && n < most; ++i) {
+        const struct part *const p = &parts[i]; if (p->type != LOAD || !p->size || p->at + p->size < p->at || !p->flags || (p->flags & RUN) || (p->flags & WRITE ? 0 : 1) != only) continue;
+        const struct room r = behind(parts, count, i); if (r.size) out[n++] = r;
+    }
+    return n;
+}
+int room_find(const unsigned char *head, size_t size, struct room *code, struct room *data) {
+    struct part parts[64]; int count = 0; memset(code, 0, sizeof(*code)); memset(data, 0, sizeof(*data));
+    const int e = parts_of(head, size, parts, &count); if (e != 0) return e;
     for (int i = 0; i < count; ++i) {
         const struct part *const p = &parts[i];
         if (p->type != LOAD || !p->size || p->at + p->size < p->at || !(p->flags & (RUN | WRITE)) || (p->flags & (RUN | WRITE)) == (RUN | WRITE)) continue;
-        const uint64_t end = p->at + p->size, first = ((end + MARGIN - 1) & ~(uint64_t)(MARGIN - 1)) + MARGIN, last = page_end(end); int taken = 0;
-        for (int k = 0; k < count && !taken; ++k) {
-            const struct part *const o = &parts[k]; if (!o->size) continue;
-            if (o->type == LOCKED_LATER && p->at >= o->at && p->at < o->at + o->size) taken = 1;
-            if (o->type == LOAD && k != i && o->flags && o->at < last && o->at + o->size > end) taken = 1;   /* (a part without flags stays in the file) */
-        }
-        struct room *const to = p->flags & RUN ? code : data;
-        if (!taken && first < last && last - first > to->size) { to->at = first; to->size = last - first; }
+        int taken = 0; for (int k = 0; k < count; ++k) if (parts[k].type == LOCKED_LATER && parts[k].size && p->at >= parts[k].at && p->at < parts[k].at + parts[k].size) taken = 1;
+        const struct room r = behind(parts, count, i); struct room *const to = p->flags & RUN ? code : data;
+        if (!taken && r.size > to->size) *to = r;
     }
     return code->size && data->size ? 0 : -4;
 }

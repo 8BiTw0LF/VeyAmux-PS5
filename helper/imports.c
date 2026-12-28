@@ -4,6 +4,7 @@
 #include <string.h>
 #include <ps5/kernel.h>
 #include "imports.h"
+#include "careful.h"
 
 const char *const import_names[FLIP_KINDS] = { "sceAgcDcbSetFlip", "sceVideoOutSubmitFlip", "sceVideoOutSubmitEopFlip", "sceGnmSubmitAndFlipCommandBuffers",
     "sceGnmSubmitAndFlipCommandBuffersForWorkload", "sceVideoOutRegisterBuffers", "sceVideoOutRegisterBuffers2", "scePadReadState", "sceVideoOutSetFlipRate", "sceVideoOutGetFlipStatus" };
@@ -97,7 +98,7 @@ int imports_find(pid_t pid, struct import *out, int most, int *modules, int whic
             o->system = consoles(path);
             if (slots[k] && slots[k] < m.size) {
                 o->slot = m.base + slots[k];
-                if (kernel_proc_copyout(pid, (intptr_t)o->slot, &o->target, sizeof(o->target)) != 0) o->target = 0;
+                if (careful_read(pid, o->slot, &o->target, sizeof(o->target)) != 0) o->target = 0;
                 o->linked = o->target && (o->target < m.base || o->target >= m.base + m.size);
             }
         }

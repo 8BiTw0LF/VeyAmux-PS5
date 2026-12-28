@@ -69,8 +69,8 @@ static int find(const struct shell_place *p, int *detail) {
     for (int k = 0; k < PATTERNS; ++k) { *detail = *detail << 4 | (found[k] > 15 ? 15 : found[k]); if (found[k] > 1) break; if (found[k]) { o.call = where[k]; o.as = &patterns[k]; return SHELL_IN; } }
     return SHELL_CALL;
 }
-/* its code may be read and written for now; what it was before, -1: no */
-static int allow(pid_t pid, uint64_t base, size_t size) { const int was = kernel_get_vmem_protection(pid, (intptr_t)base, 16); return was < 0 || kernel_mprotect(pid, (intptr_t)base, size, PROT_READ | PROT_WRITE | PROT_EXEC) != 0 ? -1 : was; }
+/* its code may be read and written for now; what it was before, -1: no. Never from 14.00 on: what cannot be read there may be locked by the hypervisor (careful.h) */
+static int allow(pid_t pid, uint64_t base, size_t size) { if ((kernel_get_fw_version() >> 16) >= 0x1400) return -1; const int was = kernel_get_vmem_protection(pid, (intptr_t)base, 16); return was < 0 || kernel_mprotect(pid, (intptr_t)base, size, PROT_READ | PROT_WRITE | PROT_EXEC) != 0 ? -1 : was; }
 /* does the call lead to a piece of ours from before (VeyAmux was started anew meanwhile)? Then: where it led first */
 static uint64_t ours(const struct shell_place *p, uint64_t to) {
     unsigned char b[0x100]; struct shell_notes n; if (to < p->code.at || to + sizeof(b) > p->code.at + p->code.size || hook_get(p->pid, to, b, sizeof(b)) != 0) return 0;
@@ -104,7 +104,7 @@ static int go_in(const struct shell_place *p, const char *title, const uint32_t 
     return e;
 }
 /* The shell's code can be run; whether it can be read and written from here depends on the firmware. If not, its pages are allowed it for as long
- * as this takes (the tools named in shell.h do so for good) */
+ * as this takes (the tools named in shell.h do so for good), before firmware 14 */
 int shell_open(const struct shell_place *p, const char *title, const uint32_t has[3], int *detail) {
     *detail = 0; if (o.in && !shell_close()) return SHELL_HOLD;
     if (strlen(title) != 9 || p->code.at <= p->base || !p->code.size || !p->data.size) return SHELL_ROOM;

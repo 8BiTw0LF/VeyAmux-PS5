@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <ps5/kernel.h>
+#include <ps5/mdbg.h>
 #include "../helper/imports.h"
 
 struct sym { uint32_t name; uint8_t info, other; uint16_t section; uint64_t value, size; };
@@ -15,6 +16,8 @@ static int inside(uint64_t at, size_t n) {
     IN(f); IN(process); IN(head); return 0;
 }
 int32_t kernel_copyout(intptr_t a, void *to, size_t n) { if (!inside((uint64_t)a, n)) return -1; memcpy(to, (void *)a, n); return 0; }
+int kernel_get_vmem_protection(pid_t p, intptr_t a, size_t n) { (void)p; (void)a; (void)n; return 3; }
+int mdbg_copyout(pid_t p, intptr_t a, void *to, size_t n) { (void)p; return kernel_copyout(a, to, n); }
 int kernel_proc_copyout(pid_t p, intptr_t a, void *to, size_t n) { (void)p; return kernel_copyout(a, to, n); }
 #define P(x) (uint64_t)(uintptr_t)(x)
 static void make(int i, const char *path, const char *const *names, int n_names) {

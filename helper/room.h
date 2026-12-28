@@ -7,4 +7,5 @@
 
 struct room { uint64_t at, size; };                 /* from where the program is loaded */
 /* head: the first bytes of eboot.bin (a plain ELF, or one in Sony's wrapping, whose ELF head is readable). 0: both were found */
+int room_others(const unsigned char *head, size_t size, struct room *out, int most);     /* behind the parts that are not code, those that only hold what is read first last; how many */
 int room_find(const unsigned char *head, size_t size, struct room *code, struct room *data);
