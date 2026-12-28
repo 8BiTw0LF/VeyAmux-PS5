@@ -6,7 +6,22 @@
 #define UP(n, to) (((n) + (to) - 1) / (to) * (to))
 enum { MOST_WORDS = 8192, MOST_MARKS = 160 };
 
-static const struct ngs_header *shader(int i) { return (const struct ngs_header *)(const void *)frames_shader[i]; }
+/* A shader reaches its table by 32 bits of the address; the upper half stands in its code, in one place (s_mov_b32 s3, 2: tests/frames_test.c holds that against all of
+ * them). So it can be made for any 4 GiB up to the 64th: what a game leaves free is not always in the third */
+enum { HEADS = FG_SHADERS + FRAMES_LOOKS };
+static union { struct ngs_header head; unsigned char bytes[512]; } heads[HEADS];
+static const struct ngs_header *reach(int at, const unsigned char *file, const unsigned char *end, uint64_t base) {
+    const struct ngs_header *const s = (const void *)file; const uint32_t hi = (uint32_t)(base >> 32); int places = 0;
+    if (ng_shader_check(file, (uint32_t)(end - file)) || s->header_bytes > sizeof(heads[at]) || !hi || hi > 64) return NULL;
+    for (uint32_t i = 0; i + 4 <= s->code_bytes && i < 256; i += 4) { uint32_t w; memcpy(&w, file + s->header_bytes + i, 4); places += (w & 0xff80ffffu) == 0xbe800380u + s->address32_hi; }
+    if (places != 1) return NULL;
+    memcpy(&heads[at], file, s->header_bytes); heads[at].head.address32_hi = hi; return &heads[at].head;
+}
+static void put_code(unsigned char *to, const unsigned char *file, uint64_t base) {
+    const struct ngs_header *const s = (const void *)file; memcpy(to, file + s->header_bytes, s->code_bytes);
+    for (uint32_t i = 0; i + 4 <= s->code_bytes && i < 256; i += 4) { uint32_t w; memcpy(&w, to + i, 4); if ((w & 0xff80ffffu) == 0xbe800380u + s->address32_hi) { w = (w & ~0xffu) | (0x80u + (uint32_t)(base >> 32)); memcpy(to + i, &w, 4); return; } }
+}
+static const struct ngs_header *shader(int i) { return &heads[i].head; }
 struct making { struct ng_words w; uint32_t *first; uint32_t *marks; uint32_t marked, count; uint64_t base; int tight; };
 static void mark(struct making *m, const uint32_t *word) { if (m->marked < MOST_MARKS && !m->w.overflow) m->marks[m->marked++] = (uint32_t)(word - m->first) | m->count << 16; else m->w.overflow = 1; }
 /* The chip reads the keys of a compressed picture through a cache of its own (Mesa's GLM); and the drawing half may still hold some of them */
@@ -44,9 +59,9 @@ int frames_build(uint32_t width, uint32_t height, uint64_t base, uint64_t far, c
     /* the shaders, then for every pass its table and its numbers, then the commands */
     size_t used = 0; const size_t room = FRAMES_HEAD - FRAMES_MADE; const uint64_t here = base + FRAMES_MADE;
     for (int i = 0; i < FG_SHADERS; ++i) {
-        const struct ngs_header *const s = shader(i); if (ng_shader_check(frames_shader[i], (uint32_t)(frames_shader_end[i] - frames_shader[i])) || s->address32_hi != base >> 32) return FRAMES_SHADER;
+        const struct ngs_header *const s = reach(i, frames_shader[i], frames_shader_end[i], base); if (!s) return FRAMES_SHADER;
         used = UP(used, 256); if (used + s->code_bytes + 256 > room) return FRAMES_ROOM;
-        memcpy(made + used, frames_shader[i] + s->header_bytes, s->code_bytes); code[i] = here + used; used += s->code_bytes + 256;    /* (the chip reads a little ahead) */
+        put_code(made + used, frames_shader[i], base); code[i] = here + used; used += s->code_bytes + 256;    /* (the chip reads a little ahead) */
     }
     for (uint32_t r = 0; r < (count & 1 ? count * 2 : count); ++r) {
         const uint32_t now = r % count, c = count & 1 ? r / count : r & 1; image[FG_GAME + c].address = picture[now]; image[FG_GAME + (c ^ 1)].address = picture[(now + count - 1) % count]; image[FG_OURS + c].address = ours + (uint64_t)now * whole;
@@ -79,7 +94,7 @@ int frames_build(uint32_t width, uint32_t height, uint64_t base, uint64_t far, c
 
 /* one pass of an old screen: its numbers and table behind what is there already, its work in the list */
 static int pass(struct making *m, int look, uint64_t code, const struct ng_image *from, const struct ng_image *to, const struct frames_tight *tight, uint64_t keys, unsigned char *made, size_t *used) {
-    const struct ngs_header *const s = (const void *)frames_look[look]; const uint32_t number[8] = { from->width, from->height, to->width, to->height }; const uint64_t here = m->base + FRAMES_MADE; const size_t table = UP(*used, 64), numbers = table + UP(s->table_bytes, 64);
+    const struct ngs_header *const s = &heads[FG_SHADERS + look].head; const uint32_t number[8] = { from->width, from->height, to->width, to->height }; const uint64_t here = m->base + FRAMES_MADE; const size_t table = UP(*used, 64), numbers = table + UP(s->table_bytes, 64);
     const struct ngs_binding *const n = ng_shader_binding(s, 0), *const in = ng_shader_binding(s, 1), *const out = ng_shader_binding(s, 16); uint32_t entry[12];
     if (numbers + sizeof(number) > FRAMES_HEAD - FRAMES_MADE) return FRAMES_ROOM;
     if (!n || !in || !out || n->type != NGS_UNIFORM_BUFFER || in->type != NGS_SAMPLED_IMAGE || out->type != NGS_STORAGE_IMAGE || s->binding_count != 3 || s->workgroup[0] != 8 || s->workgroup[1] != 8) return FRAMES_SHADER;
@@ -100,9 +115,9 @@ static int smaller(int look, uint32_t width, uint32_t height, uint64_t base, uin
     small.address = out->image[0] = base + FRAMES_HEAD; out->width = small.width; out->height = small.height; out->pitch = small.pitch;
     if (FRAMES_HEAD + small.bytes > FRAMES_CRT_BYTES) return FRAMES_ROOM;
     for (int i = 0; i < (peek ? 1 : 2); ++i) {
-        const int k = i ? look : 0; const struct ngs_header *const s = (const void *)frames_look[k]; if (ng_shader_check(frames_look[k], (uint32_t)(frames_look_end[k] - frames_look[k])) || s->address32_hi != base >> 32) return FRAMES_SHADER;
+        const int k = i ? look : 0; const struct ngs_header *const s = reach(FG_SHADERS + k, frames_look[k], frames_look_end[k], base); if (!s) return FRAMES_SHADER;
         used = UP(used, 256); if (used + s->code_bytes + 256 > FRAMES_HEAD - FRAMES_MADE) return FRAMES_ROOM;
-        memcpy(made + used, frames_look[k] + s->header_bytes, s->code_bytes); code[i] = here + used; used += s->code_bytes + 256;
+        put_code(made + used, frames_look[k], base); code[i] = here + used; used += s->code_bytes + 256;
     }
     for (uint32_t c = 0; c < count; ++c) {
         static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, tight != NULL }; struct frames_run *const run = &out->run[c]; int e;

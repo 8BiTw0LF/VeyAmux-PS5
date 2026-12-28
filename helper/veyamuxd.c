@@ -124,9 +124,9 @@ static void set_full(const char *id) { if (is_full(id)) return; FILE *f = fopen(
 /* Games that take all of the graphics memory: the next time they are told of a little less, so that frame generation fits. If a game does not start then, never again */
 #define TIGHT "/data/veyamux/tight_memory.txt"
 #define TIGHT_CUT (256ull << 20)
-static int is_tight(const char *id) { char line[32]; int found = 0; FILE *f = fopen(TIGHT, "r"); while (f && fgets(line, sizeof(line), f)) if (strncmp(line, id, VEYD_TITLE) == 0) found = line[VEYD_TITLE] == ' ' ? -1 : found < 0 ? -1 : 1; if (f) fclose(f); return found; }
+static int is_tight(const char *id) { char line[32]; int found = 0; FILE *f = fopen(TIGHT, "r"); while (f && fgets(line, sizeof(line), f)) if (strncmp(line, id, VEYD_TITLE) == 0 && found >= 0) found = line[VEYD_TITLE] != ' ' ? found > 1 ? 2 : 1 : line[VEYD_TITLE + 1] == 'f' ? 2 : -1; if (f) fclose(f); return found; }
 static void set_tight(const char *id, const char *how) { FILE *f = fopen(TIGHT, "a"); if (!f) return; fprintf(f, "%s%s\n", id, how); fclose(f); chmod(TIGHT, 0666); }
-static void fg_begin(const char *id, int how) { char name[256]; memset(&fg, 0, sizeof(fg)); if (how == 1 && id[0] == 'P' && is_tight(id) > 0) { fg.at.cut = TIGHT_CUT; record("---- %s: told of %llu MiB less graphics memory, so that frame generation fits (%s)", id, TIGHT_CUT >> 20, TIGHT); } fg.look_of = how - 1; fg.at.kind = id[0] == 'C' ? HOOK_OLD : !how ? HOOK_SCREEN : how > 1 ? HOOK_CRT : HOOK_FRAMES; snprintf(fg.id, sizeof(fg.id), "%s", id); fg.state = FG_START; game_name(id, name, sizeof(name)); record("---- %s (%s), firmware %08x: %s; attribute3 %llx", id, name, kernel_get_fw_version(), how ? looks[fg.look_of] : "120 Hz", (unsigned long long)game_screen(id)); }
+static void fg_begin(const char *id, int how) { char name[256]; memset(&fg, 0, sizeof(fg)); if (how == 1 && id[0] == 'P' && is_tight(id) > 0) { fg.at.cut = TIGHT_CUT; fg.at.firm = is_tight(id) > 1; record("---- %s: told of %llu MiB less graphics memory, so that frame generation fits%s (%s)", id, TIGHT_CUT >> 20, fg.at.firm ? ", and held to it" : "", TIGHT); } fg.look_of = how - 1; fg.at.kind = id[0] == 'C' ? HOOK_OLD : !how ? HOOK_SCREEN : how > 1 ? HOOK_CRT : HOOK_FRAMES; snprintf(fg.id, sizeof(fg.id), "%s", id); fg.state = FG_START; game_name(id, name, sizeof(name)); record("---- %s (%s), firmware %08x: %s; attribute3 %llx", id, name, kernel_get_fw_version(), how ? looks[fg.look_of] : "120 Hz", (unsigned long long)game_screen(id)); }
 static int fg_full(const char *id) { if (!is_full(id)) return 0; record("---- %s: it needs all of the memory itself, so it starts without frame generation (%s)", id, FULL); return 1; }
 static int fg_quick(void) { return fg.state == FG_START || fg.state == FG_LINK || (fg.state != FG_OFF && fg.busy == 1); }
 static void fg_told(const char *text) { record("%s", text); }
@@ -134,7 +134,7 @@ static void fg_told(const char *text) { record("%s", text); }
 static int fg_slots(const struct import *all, int n) {
     static const int kinds[2][4] = { { FLIP_AGC, FLIP_BUFFERS2, FLIP_RATE, FLIP_STATUS }, { FLIP_GNM, FLIP_GNM_WORK, FLIP_VIDEO, FLIP_BUFFERS } }; const int old = fg.at.kind == HOOK_OLD; int linked = 1; memset(fg.at.slot, 0, sizeof(fg.at.slot));
     for (int i = 0; i < n; ++i) for (int k = 0; k < 4; ++k) if (all[i].kind == kinds[old][k] && all[i].slot && !all[i].system) { int to = 0; while (to < HOOK_SLOTS && fg.at.slot[k][to]) ++to; if (to < HOOK_SLOTS) { fg.at.slot[k][to] = all[i].slot; linked &= all[i].linked; } }
-    if (!old) for (int i = 0; i < n; ++i) if (all[i].kind >= FLIP_SENT && (all[i].kind < FLIP_MEMORY || fg.at.cut) && all[i].slot && !all[i].system && all[i].linked) { const int k = 4 + all[i].kind - FLIP_SENT; int to = 0; while (to < HOOK_SLOTS && fg.at.slot[k][to]) ++to; if (to < HOOK_SLOTS) fg.at.slot[k][to] = all[i].slot; }
+    if (!old) for (int i = 0; i < n; ++i) if (all[i].kind >= FLIP_SENT && all[i].kind < FLIP_WAITS && (all[i].kind < FLIP_MEMORY || all[i].kind == FLIP_PENDING || fg.at.cut) && all[i].slot && !all[i].system && all[i].linked) { const int k = 4 + all[i].kind - FLIP_SENT; int to = 0; while (to < HOOK_SLOTS && fg.at.slot[k][to]) ++to; if (to < HOOK_SLOTS) fg.at.slot[k][to] = all[i].slot; }
     if (old ? !fg.at.slot[3][0] || !(fg.at.slot[0][0] || fg.at.slot[1][0] || fg.at.slot[2][0]) : !fg.at.slot[0][0] || !fg.at.slot[1][0]) return 0;
     return linked ? 2 : 1;
 }
@@ -155,7 +155,8 @@ static void fg_link(void) {
         there = fg_slots(all, n); if (there != 2) { if (fg.age > 19000) { fg_names(all, n); fg_end("this game shows its picture in a way that is not supported yet", modules); } return; }
         if (!fg.tries) record("fg: the game calls the console from a module of its own (%d looked at)", modules);
     }
-    if (!fg.waits && !fg.tries) record("fg: going into process %d", (int)fg.game);
+    if (!fg.waits && !fg.tries) { char by[300] = ""; size_t m = 0; for (int i = 0; i < n && m < sizeof(by); ++i) if (all[i].kind == FLIP_RATE || all[i].kind == FLIP_STATUS || all[i].kind == FLIP_PENDING || all[i].kind >= FLIP_WAITS) m += (size_t)snprintf(by + m, sizeof(by) - m, " %s", import_names[all[i].kind] + 11);
+        record("fg: going into process %d; it keeps time by%s", (int)fg.game, by[0] ? by : " nothing that is known"); }
     if (!fg.at.code[0].size || !fg.at.data[0].size || fg.waits) {
         int codes = 0, datas = 0, found = 0, said = -9; memset(fg.at.code, 0, sizeof(fg.at.code)); memset(fg.at.data, 0, sizeof(fg.at.data)); memset(fg.at.open, 0, sizeof(fg.at.open));
         static struct own again[24]; found = imports_own(fg.game, own, 24); if (imports_own(fg.game, again, 24) != found || memcmp(own, again, (size_t)found * sizeof(*own)) != 0) return;
@@ -176,7 +177,7 @@ static void fg_say(const char *when, const struct hook *h) {
 }
 static void fg_sent(const struct hook *h) {         /* how it hands its commands over: what a way for games with too short a list has to go by */
     if (h->old) return;
-    record("fg: sent by %u, %u, %u, %u calls; the change of picture found in %u, %u others before it; words free %u%s, too few %u times", h->sent[0], h->sent[1], h->sent[2], h->sent[3], h->found, h->between, h->left, h->grows ? " (it grows)" : "", h->few);
+    record("fg: sent by %u, %u, %u, %u calls; the change of picture found in %u, %u others before it; words free %u%s, too few %u times; asked what is shown %u times, how many wait %u", h->sent[0], h->sent[1], h->sent[2], h->sent[3], h->found, h->between, h->left, h->grows ? " (it grows)" : "", h->few, h->looked[0], h->looked[1]);
     for (int k = 0; k < 4; ++k) if (h->sent[k]) record("fg:   %s: %llx %llx %llx %llx", import_names[FLIP_SENT + k], (unsigned long long)h->with[k][0], (unsigned long long)h->with[k][1], (unsigned long long)h->with[k][2], (unsigned long long)h->with[k][3]);
 }
 static void fg_buffers(const struct hook *h) { for (unsigned i = 0; i < HOOK_BUFFERS && i < h->count; ++i) record("fg: buffer %u at %llx, its compression at %llx", h->start + i, (unsigned long long)h->data[i], (unsigned long long)h->meta[i]); }
@@ -222,7 +223,7 @@ static void fg_step(unsigned ms) {
         if (!hook_alive(fg.game)) {                 /* (Grand Theft Auto IV: a small program first, which starts the game itself) */
             if (fg.again >= 3) { fg_end("the game ended while it started, before anything was changed", fg.again); return; }
             if (!fg.again++) record("fg: process %d ended while it started; is there another?", (int)fg.game);
-            const int kind = fg.at.kind; const uint64_t cut = fg.at.cut; memset(&fg.at, 0, sizeof(fg.at)); fg.at.kind = kind; fg.at.cut = cut; fg.tries = fg.waits = 0; fg.next = 0; fg.age = 0; fg.state = FG_START;
+            const int kind = fg.at.kind; const uint64_t cut = fg.at.cut; const uint32_t firm = fg.at.firm; memset(&fg.at, 0, sizeof(fg.at)); fg.at.kind = kind; fg.at.cut = cut; fg.at.firm = firm; fg.tries = fg.waits = 0; fg.next = 0; fg.age = 0; fg.state = FG_START;
         } else if (fg.age > 20000) { if (fg.waits) record("fg: %s", hook_seen()); fg_end("the game was not ready in time", fg.waits); } else fg_link();
         return;
     }
@@ -237,7 +238,8 @@ static void fg_step(unsigned ms) {
     }
     if (!hook_look(fg.game, fg.data, &h)) return;
     if (fg.state == FG_SET) {
-        if (h.registers && h.flips) { fg.vast = h.block && !h.flex && h.free > HOOK_VAST; gate_look(); fg_say("the first pictures", &h); fg_buffers(&h); if (h.cut) record("fg: memory: asked for the size %u times, held below the line %u times, let above it %u times", h.asked[0], h.asked[1], h.asked[2]);
+        if (h.registers && h.flips) { fg.vast = h.block && !h.flex && h.free > HOOK_VAST; gate_look(); fg_say("the first pictures", &h); fg_buffers(&h); if (h.cut) record("fg: memory: asked for the size %u times, held below the line %u times, let above it %u times (%llu %llu %llu %llu KiB)", h.asked[0], h.asked[1], h.asked[2], (unsigned long long)(h.wish_of[0] >> 10), (unsigned long long)(h.wish_of[1] >> 10), (unsigned long long)(h.wish_of[2] >> 10), (unsigned long long)(h.wish_of[3] >> 10));
+            if (!fg.look_of && director_poor() && fg.at.cut && !fg.at.firm) { set_tight(fg.id, " firm"); record("fg: it was told of less and took the rest all the same. The next time it is held to it; if it does not start then, that ends by itself"); }
             if (!fg.look_of && director_poor() && !fg.at.cut && !is_tight(fg.id)) { set_tight(fg.id, ""); record("fg: it takes all of the graphics memory. The next time it is started from VeyAmux it is told of a little less, so that frame generation fits (%s)", TIGHT); }
             fg.state = FG_RUNS; fg.age = 0; fg.flips = h.flips; }
         else if (fg.age > 30000 && !fg.said) { fg.said = 1; fg_say("nothing shown in 30 s", &h); }
