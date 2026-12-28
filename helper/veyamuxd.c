@@ -129,6 +129,7 @@ static void fg_told(const char *text) { record("%s", text); }
 static int fg_slots(const struct import *all, int n) {
     static const int kinds[2][4] = { { FLIP_AGC, FLIP_BUFFERS2, FLIP_RATE, FLIP_STATUS }, { FLIP_GNM, FLIP_GNM_WORK, FLIP_VIDEO, FLIP_BUFFERS } }; const int old = fg.at.kind == HOOK_OLD; int linked = 1; memset(fg.at.slot, 0, sizeof(fg.at.slot));
     for (int i = 0; i < n; ++i) for (int k = 0; k < 4; ++k) if (all[i].kind == kinds[old][k] && all[i].slot && !all[i].system) { int to = 0; while (to < HOOK_SLOTS && fg.at.slot[k][to]) ++to; if (to < HOOK_SLOTS) { fg.at.slot[k][to] = all[i].slot; linked &= all[i].linked; } }
+    if (!old) for (int i = 0; i < n; ++i) if (all[i].kind >= FLIP_SENT && all[i].slot && !all[i].system && all[i].linked) { const int k = 4 + all[i].kind - FLIP_SENT; int to = 0; while (to < HOOK_SLOTS && fg.at.slot[k][to]) ++to; if (to < HOOK_SLOTS) fg.at.slot[k][to] = all[i].slot; }
     if (old ? !fg.at.slot[3][0] || !(fg.at.slot[0][0] || fg.at.slot[1][0] || fg.at.slot[2][0]) : !fg.at.slot[0][0] || !fg.at.slot[1][0]) return 0;
     return linked ? 2 : 1;
 }
@@ -167,6 +168,11 @@ static void fg_link(void) {
 static void fg_say(const char *when, const struct hook *h) {
     record("fg, %s: calls %u/%u (%08x), pictures %u, last %d mode %u; screen %x set %u, %u buffers from %u, %u x %u, format %llx, tiling %u, compression %llx; free %llu KiB (%08x)", when, h->entered, h->registers, h->register_said, h->flips, (int)h->index, h->mode,
         h->handle, h->set, h->count, h->start, (unsigned)(h->attribute[1] >> 32), (unsigned)h->attribute[2], (unsigned long long)h->attribute[4], (unsigned)(h->attribute[0] >> 32), (unsigned long long)h->attribute[6], (unsigned long long)(h->free >> 10), (unsigned)h->free_said);
+}
+static void fg_sent(const struct hook *h) {         /* how it hands its commands over: what a way for games with too short a list has to go by */
+    if (h->old) return;
+    record("fg: sent by %u, %u, %u, %u calls; the change of picture found in %u, %u others before it; words free %u%s, too few %u times", h->sent[0], h->sent[1], h->sent[2], h->sent[3], h->found, h->between, h->left, h->grows ? " (it grows)" : "", h->few);
+    for (int k = 0; k < 4; ++k) if (h->sent[k]) record("fg:   %s: %llx %llx %llx %llx", import_names[FLIP_SENT + k], (unsigned long long)h->with[k][0], (unsigned long long)h->with[k][1], (unsigned long long)h->with[k][2], (unsigned long long)h->with[k][3]);
 }
 static void fg_buffers(const struct hook *h) { for (unsigned i = 0; i < HOOK_BUFFERS && i < h->count; ++i) record("fg: buffer %u at %llx, its compression at %llx", h->start + i, (unsigned long long)h->data[i], (unsigned long long)h->meta[i]); }
 /* 120 Hz and a variable refresh rate for a game that does not ask for them (shell.h): the way is there before the game is started, and gone after it */
@@ -230,7 +236,7 @@ static void fg_step(unsigned ms) {
         return;
     }
     static const unsigned when[3] = { 10, 30, 120 };                /* seconds */
-    if (fg.said < 5) { if (fg.said < 2) fg.said = 2; if (fg.age / 1000 >= when[fg.said - 2]) { char t[64]; snprintf(t, sizeof(t), "after %u s, %u a second", fg.age / 1000, (h.flips - fg.flips) / (fg.age / 1000)); fg_say(t, &h); ++fg.said; } }
+    if (fg.said < 5) { if (fg.said < 2) fg.said = 2; if (fg.age / 1000 >= when[fg.said - 2]) { char t[64]; snprintf(t, sizeof(t), "after %u s, %u a second", fg.age / 1000, (h.flips - fg.flips) / (fg.age / 1000)); fg_say(t, &h); if (fg.said == 2 || fg.said == 3) fg_sent(&h); ++fg.said; } }
 }
 #else
 static void fg_begin(const char *id, int how) { note("%s in %s", how > 1 ? "an old screen" : how ? "frame generation" : "a screen of 120 Hz", id); }

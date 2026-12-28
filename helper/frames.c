@@ -22,7 +22,7 @@ static void finish(struct making *m) {              /* the results are in memory
     at = m->w.at; ng_emit_wait(&m->w, m->base + FRAMES_DONE, 0); if (!m->w.overflow) mark(m, at + 4);
 }
 
-int frames_build(uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, uint32_t each, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out) {
+int frames_build(uint32_t width, uint32_t height, uint64_t base, uint64_t far, const uint64_t *picture, uint32_t count, uint32_t each, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out) {
     uint64_t keys[2];
     static struct fg_plan plan; static struct ng_image image[FG_IMAGES]; uint64_t code[FG_SHADERS];
     memset(out, 0, sizeof(*out)); memset(made, 0, FRAMES_HEAD - FRAMES_MADE); memset(image, 0, sizeof(image));
@@ -31,7 +31,7 @@ int frames_build(uint32_t width, uint32_t height, uint64_t base, const uint64_t 
     if (count < 2 || count > 4 || each < 1 || each > 2) return FRAMES_SIZE;
     if (tight) for (uint32_t i = 0; i < count; ++i) if (!tight->keys[i] || tight->keys[i] & 255) return FRAMES_PLACE;
     for (uint32_t i = 0; i < count; ++i) if (!picture[i] || (picture[i] & 0xffff) || picture[i] == picture[(i + 1) % count]) return FRAMES_PLACE;
-    const uint32_t whole = frames_picture(width, height); const uint64_t ours = base + FRAMES_HEAD; uint64_t at = ours + (uint64_t)count * each * whole;
+    const uint32_t whole = frames_picture(width, height); const uint64_t ours = far; uint64_t at = ours + (uint64_t)count * each * whole;
     for (int i = 0; i < plan.images; ++i) {
         static const uint8_t formats[] = { NG_FMT_RGBA8, NG_FMT_R8, NG_FMT_R16F, NG_FMT_RGBA16F }; const struct fg_image *const p = &plan.image[i]; const enum ng_format f = p->format == FG_COLOUR && ten ? NG_FMT_RGB10A2 : (enum ng_format)formats[p->format];
         if (i < FG_WORK ? ng_image_tiled(&image[i], f, p->width, p->height) : ng_image_linear(&image[i], f, p->width, p->height)) return FRAMES_SIZE;
@@ -40,7 +40,7 @@ int frames_build(uint32_t width, uint32_t height, uint64_t base, const uint64_t 
         else { image[i].address = at; at += UP(image[i].bytes, 0x10000); }
         out->image[i] = image[i].address;
     }
-    if (at > base + frames_bytes(width, height, count * each)) return FRAMES_ROOM;
+    if (at + FRAMES_HEAD > far + frames_bytes(width, height, count * each)) return FRAMES_ROOM;
     /* the shaders, then for every pass its table and its numbers, then the commands */
     size_t used = 0; const size_t room = FRAMES_HEAD - FRAMES_MADE; const uint64_t here = base + FRAMES_MADE;
     for (int i = 0; i < FG_SHADERS; ++i) {
@@ -90,7 +90,7 @@ static int pass(struct making *m, int look, uint64_t code, const struct ng_image
     return ng_emit_dispatch_ex(&m->w, s, code, here + table, ng_groups(to->width, 8), ng_groups(to->height, 8), 1) ? FRAMES_ROOM : FRAMES_OK;
 }
 /* tight: of compressed pictures, and then the large one is ours, behind the rest of the block; peek: only the small one */
-static int smaller(int look, uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, const struct frames_tight *tight, int peek, unsigned char *made, struct frames *out) {
+static int smaller(int look, uint32_t width, uint32_t height, uint64_t base, uint64_t far, const uint64_t *picture, uint32_t count, int ten, const struct frames_tight *tight, int peek, unsigned char *made, struct frames *out) {
     const enum ng_format f = ten ? NG_FMT_RGB10A2 : NG_FMT_RGBA8; struct ng_image small, whole; uint64_t code[2] = { 0 }; size_t used = 0; const uint64_t here = base + FRAMES_MADE;
     memset(out, 0, sizeof(*out)); memset(made, 0, FRAMES_HEAD - FRAMES_MADE);
     if (look < FRAMES_GEOM || look >= FRAMES_LOOKS || width < 1280 || width > 3840 || height < 720 || height > 2160 || !count || count > FRAMES_SETS) return FRAMES_SIZE;
@@ -110,7 +110,7 @@ static int smaller(int look, uint32_t width, uint32_t height, uint64_t base, con
         if ((e = pass(&m, 0, code[0], &whole, &small, tight, tight ? tight->keys[c] : 0, made, &used))) return e;
         ng_emit_stamp(&m.w, base + FRAMES_CLOCK + 8); finish(&m); run->words_first = (uint32_t)(m.w.at - words); run->marks_first = m.marked;
         if (!peek) {
-            if (tight) whole.address = base + FRAMES_CRT_BYTES + (uint64_t)c * frames_picture(width, height);
+            if (tight) whole.address = far + (uint64_t)c * frames_picture(width, height);
             barrier(&m); if ((e = pass(&m, look, code[1], &small, &whole, NULL, 0, made, &used))) return e;
             ng_emit_stamp(&m.w, base + FRAMES_CLOCK + 8); finish(&m);
         }
@@ -122,8 +122,8 @@ static int smaller(int look, uint32_t width, uint32_t height, uint64_t base, con
     if (peek) for (uint32_t c = count; c < FRAMES_PROGRAMS; ++c) out->run[c] = out->run[c % count];
     out->size = used; return FRAMES_OK;
 }
-int frames_crt(int look, uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out) { return smaller(look, width, height, base, picture, count, ten, tight, 0, made, out); }
-int frames_peek(uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out) { return smaller(FRAMES_GEOM, width, height, base, picture, count, ten, tight, 1, made, out); }
+int frames_crt(int look, uint32_t width, uint32_t height, uint64_t base, uint64_t far, const uint64_t *picture, uint32_t count, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out) { return smaller(look, width, height, base, far, picture, count, ten, tight, 0, made, out); }
+int frames_peek(uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out) { return smaller(FRAMES_GEOM, width, height, base, 0, picture, count, ten, tight, 1, made, out); }
 
 /* ---- a PS4 game: its chip's commands are of an older kind (AMD GFX7). What they are and in which order they work on that console is known from VCFG
  * (vcfg-labs, MIT), how a picture lies in memory from OpenGNM (MIT) and AMD's public documents. The shaders are the same source, compiled for that chip */
