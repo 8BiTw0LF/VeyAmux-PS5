@@ -18,7 +18,7 @@
 static inline __attribute__((always_inline)) uint32_t frames_picture(uint32_t width, uint32_t height) { return ((width + 127) & ~127u) * ((height + 127) & ~127u) * 4; }
 static inline __attribute__((always_inline)) uint32_t frames_bytes(uint32_t width, uint32_t height, uint32_t count) { return (FRAMES_HEAD + count * frames_picture(width, height) + width * height / 10 * 29 + 0x12ffff) & ~0xffffu; }
 /* compressed pictures: beside each lie its keys, a byte for 256 of the picture. So many bytes are enough for one; ours, all "not compressed" (0xff), lie behind the block's other parts */
-static inline __attribute__((always_inline)) uint32_t frames_keys(uint32_t width, uint32_t height) { return (((width + 1023) & ~1023u) * ((height + 1023) & ~1023u) / 64 + 0xffff) & ~0xffffu; }
+static inline __attribute__((always_inline)) uint32_t frames_keys(uint32_t width, uint32_t height) { return (((width + 1023) & ~1023u) * ((height + 1023) & ~1023u) / 32 + 0xffff) & ~0xffffu; }
 struct frames_tight { const uint64_t *keys; uint32_t control; int aligned; };       /* where the game's keys are; the attribute's word on how it was compressed; as the chip's drawing half lays them out, or plainly */
 #define FRAMES_PROGRAMS 8u                          /* so many different runs: a game with three pictures needs six, as what is kept of the picture before has two places */
 #define FRAMES_CRT_BYTES 0x2c0000u                  /* the same for an old screen: the head, and the small picture */
@@ -38,7 +38,7 @@ enum { FRAMES_OK, FRAMES_SIZE, FRAMES_PLACE, FRAMES_SHADER, FRAMES_ROOM };
  * with three of them c + 3 is the same with the other place for what is kept. ten: they have 10 bits a colour. made: FRAMES_HEAD - FRAMES_MADE bytes */
 int frames_build(uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out);
 /* an old screen instead: each of the game's `count` pictures is made small, and drawn again into itself as that screen shows it */
-int frames_crt(int look, uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, unsigned char *made, struct frames *out);
+int frames_crt(int look, uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out);      /* tight, or NULL. With it the picture goes to ours, at base + FRAMES_CRT_BYTES */
 /* only the small picture (as for an old screen, 1280 x 480 at image[0], rows of `pitch` pixels), of compressed pictures: to see whether they are read the right way. Its place is where ours will be later */
 int frames_peek(uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out);
 /* the same in a PS4 game, with the older chip's commands and shaders. tiled, neo: how its pictures lie (neo: as on a PS4 Pro); pitch: pixels from a row to the next */

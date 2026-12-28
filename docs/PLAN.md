@@ -132,11 +132,15 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
      `sceVideoOutGetFlipStatus` går gennem krogen: spillets ønske om takt huskes, og det får aldrig vores billeder at se. Uden 120 Hz vises 30 som 60 på 60 Hz. Kan 40 billeder i sekundet vises jævnt? Ikke endnu.
    - **Komprimerede billeder** (Silksong, `208`; samme dag). Chippen læser dem med deres nøgler (ord 6 og 7 i billedets beskrivelse, som i GTA VI's egne ord hos FGNG). Ingen kan læse dem udefra, så
      `PEEK` lader chippen gøre billedet lille på fire måder (8 eller 10 bit, nøglerne lagt på to måder), og den glatte vinder; ellers røres intet. Vores egne billeder får nøgler, der alle er
-     `ff` (ikke komprimeret). CRT i de spil afvises stadig: det tegner i spillets eget billede. **Ikke prøvet på en konsol.**
+     `ff` (ikke komprimeret). 
    - **Spil fra butikken på firmware 14** (28. december 2026, eftermiddag). Fra 14.42 er koden i alle PS5-spil fra butikken låst af hypervisoren: læses eller skrives den ved sin fysiske adresse, nulstilles
      konsollen med det samme (ps5debug-NG 1.3.5). SDK'ets `kernel_proc_copyout`/`copyin` gør netop det, når `mdbg` siger nej. Derfor går alt nu gennem `helper/careful.h`: først konsollens egen vej, og aldrig
      med magt, hvor der er kode. Er spillets kode låst, lægges vores bag en af de andre dele, og den side får lov at køre (`kernel_mprotect`, som Malice Menu gør i GTA VI fra butikken på 14.42).
      120 Hz-låsen åbner aldrig shellens sider på firmware 14; kan koden ikke læses, siger loggen det. **0.3.1-1798452565 har fejlen og må ikke bruges.**
+   - **Set på konsollen 28. december 2026 (…65894):** vejen gennem data virker i GTA VI (kode låst, krogen inde efter 90 ms, 30 billeder i sekundet talt), men skærmen var sort: spillet blev holdt stille under
+     opstart, og så fejler konsollens alderstjek (som Malice Menu beskriver). Nu holdes et spil aldrig stille. CRT-Geom blev vist i Tōkon, men i forkerte farver: spillet lader gennemsigtigheden stå
+     med tilfældigt indhold, så 10 bit blev taget for 8. Nu afgør glatheden det. Silksong viste 1718 af vores billeder, men laver selv 120, så der var intet at vinde; det siges nu. CRT i spil med
+     komprimerede billeder tegnes i vores egne, som vises i stedet. Hele hjælperens log kommer nu med i `veyamux.log`.
    - **Næste:** PS4-spil, men først når CRT-vejen i dem er set virke på konsollen, for det er samme indgang. Og 40 billeder i sekundet jævnt på VRR.
    - Prøvet på pc: `tests/frames_test.c` og `tests/director_test.c` med et opdigtet spil, en model af chippen og af skærmen, og 14 slags fejl.
    - **Ukendt på konsollen:** farten på base-PS5, hviletilstand mens det kører, HDR, og om spillet tåler to visninger pr. billede.

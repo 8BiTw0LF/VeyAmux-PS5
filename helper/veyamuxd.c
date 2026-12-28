@@ -138,17 +138,16 @@ static void fg_link(void) {
     if (fg.age < fg.next) return;
     there = fg_slots(all, n);
     if (there == 1) return;
-    if (!there) {                                   /* (the list of modules changes while a game starts, so it is held for the look) */
-        fg.next = fg.age + 150; const int e = hook_hold(fg.game); if (e != HOOK_IN) return;
-        n = imports_find(fg.game, all, 64, &modules, IMPORTS_OWN); hook_free(fg.game); if (n < 0) return;
+    if (!there) {                                   /* (the list of modules changes while a game starts, so two looks have to agree) */
+        static struct import again[64]; int m2 = 0; fg.next = fg.age + 150;
+        n = imports_find(fg.game, all, 64, &modules, IMPORTS_OWN); if (n < 0 || imports_find(fg.game, again, 64, &m2, IMPORTS_OWN) != n || m2 != modules || memcmp(all, again, (size_t)n * sizeof(*all)) != 0) return;
         there = fg_slots(all, n); if (there != 2) { if (fg.age > 19000) { fg_names(all, n); fg_end("this game shows its picture in a way that is not supported yet", modules); } return; }
         if (!fg.tries) record("fg: the game calls the console from a module of its own (%d looked at)", modules);
     }
     if (!fg.waits && !fg.tries) record("fg: going into process %d", (int)fg.game);
     if (!fg.at.code[0].size || !fg.at.data[0].size || fg.waits) {
         int codes = 0, datas = 0, found = 0, said = -9; memset(fg.at.code, 0, sizeof(fg.at.code)); memset(fg.at.data, 0, sizeof(fg.at.data)); memset(fg.at.open, 0, sizeof(fg.at.open));
-        if (hook_hold(fg.game) != HOOK_IN) return;
-        found = imports_own(fg.game, own, 24); hook_free(fg.game);
+        static struct own again[24]; found = imports_own(fg.game, own, 24); if (imports_own(fg.game, again, 24) != found || memcmp(own, again, (size_t)found * sizeof(*own)) != 0) return;
         for (int i = 0; i < found; ++i) { char file[160]; const int one = room_of(fg.id, own[i].path, own[i].base, &fg.at, &codes, &datas); if (!i) said = one; else if (one == -9 && !strchr(own[i].path, '/')) { snprintf(file, sizeof(file), "sce_module/%s", own[i].path); room_of(fg.id, file, own[i].base, &fg.at, &codes, &datas); } }
         if ((!codes || !datas) && !fg.at.open[0].size) { fg_end("no room found in this game", said); return; }
     }

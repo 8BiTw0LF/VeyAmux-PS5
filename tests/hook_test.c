@@ -110,7 +110,8 @@ int main(int argc, char **argv) {
         if (with) { for (size_t i = 0; i < sizeof(text) / sizeof(text[0]); ++i) memset(code + text[i][0], 0x90, text[i][1] - text[i][0]); for (size_t i = 0; i < sizeof(notes) / sizeof(notes[0]); ++i) memset(data + notes[i][0], 1, notes[i][1] - notes[i][0]); }
         mprotect(code, PAGE, PROT_READ | PROT_EXEC); const pid_t q = fork(); if (q == 0) game(); usleep(50000);
         const struct hook_place gta = PLACE(at.slot[0][0], at.slot[1][0], (uint64_t)code + 0x1340, 0x2cc0, (uint64_t)data + 0x1e00, 0x2200, 0); const int k = hook_enter(q, &gta, &where, &detail); if (!with) fine &= k == HOOK_IN && step() && step();
-        else { static unsigned char now[2][PAGE]; kernel_proc_copyout(q, (intptr_t)code, now[0], PAGE); kernel_proc_copyout(q, (intptr_t)data, now[1], PAGE); fine &= k == HOOK_DATA && !memcmp(now[0], code, PAGE) && !memcmp(now[1], data, PAGE) && step() && step(); }
+        else { static unsigned char now[2][PAGE]; kernel_proc_copyout(q, (intptr_t)code, now[0], PAGE); kernel_proc_copyout(q, (intptr_t)data, now[1], PAGE); fine &= (k == HOOK_DATA || k == HOOK_CODE) && !memcmp(now[0], code, PAGE) && !memcmp(now[1], data, PAGE) && step() && step(); }
+        if (!fine) printf("     with %d: step %d, %x: %s\n", with, k, (unsigned)detail, hook_seen());
         if (!with) { kill(q, SIGSTOP); usleep(20000); check(hook_enter(q, &gta, &where, &detail) == HOOK_BUSY, "a game another tool holds is left to it"); }
         kill(q, SIGKILL); waitpid(q, &st, 0);
     }

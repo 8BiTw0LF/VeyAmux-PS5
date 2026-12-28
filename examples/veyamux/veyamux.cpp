@@ -141,7 +141,7 @@ public:
         // what the helper saw in the console's games, so that this one file has everything
         if (FILE *f = std::fopen("/data/veyamux/games.log", "r")) {
             std::deque<std::string> last; char line[640];
-            while (std::fgets(line, sizeof(line), f)) { last.emplace_back(line); if (last.size() > 60) last.pop_front(); }
+            while (std::fgets(line, sizeof(line), f)) { last.emplace_back(line); if (last.size() > 600) last.pop_front(); }
             std::fclose(f); for (const std::string &l : last) logLine("[games] %s", l.c_str());
         }
         app_.updater.installer = PS5_APP_ROOT "/VeyAmux-Installer.elf";

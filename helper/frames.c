@@ -87,8 +87,8 @@ static int pass(struct making *m, int look, uint64_t code, const struct ng_image
     ng_desc_storage_image(entry, to); memcpy(made + table + out->offset, entry, 32);
     return ng_emit_dispatch_ex(&m->w, s, code, here + table, ng_groups(to->width, 8), ng_groups(to->height, 8), 1) ? FRAMES_ROOM : FRAMES_OK;
 }
-/* tight: only the small picture, of compressed ones */
-static int smaller(int look, uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out) {
+/* tight: of compressed pictures, and then the large one is ours, behind the rest of the block; peek: only the small one */
+static int smaller(int look, uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, const struct frames_tight *tight, int peek, unsigned char *made, struct frames *out) {
     const enum ng_format f = ten ? NG_FMT_RGB10A2 : NG_FMT_RGBA8; struct ng_image small, whole; uint64_t code[2] = { 0 }; size_t used = 0; const uint64_t here = base + FRAMES_MADE;
     memset(out, 0, sizeof(*out)); memset(made, 0, FRAMES_HEAD - FRAMES_MADE);
     if (look < FRAMES_GEOM || look >= FRAMES_LOOKS || width < 1280 || width > 3840 || height < 720 || height > 2160 || !count || count > FRAMES_SETS) return FRAMES_SIZE;
@@ -97,7 +97,7 @@ static int smaller(int look, uint32_t width, uint32_t height, uint64_t base, con
     if (ng_image_linear(&small, f, look == FRAMES_LCD ? (width * 480 / height + 1) & ~1u : 1280, 480) || ng_image_tiled(&whole, f, width, height)) return FRAMES_SIZE;     /* (as crtGrid in app/crt_looks.h) */
     small.address = out->image[0] = base + FRAMES_HEAD; out->width = small.width; out->height = small.height; out->pitch = small.pitch;
     if (FRAMES_HEAD + small.bytes > FRAMES_CRT_BYTES) return FRAMES_ROOM;
-    for (int i = 0; i < (tight ? 1 : 2); ++i) {
+    for (int i = 0; i < (peek ? 1 : 2); ++i) {
         const int k = i ? look : 0; const struct ngs_header *const s = (const void *)frames_look[k]; if (ng_shader_check(frames_look[k], (uint32_t)(frames_look_end[k] - frames_look[k])) || s->address32_hi != base >> 32) return FRAMES_SHADER;
         used = UP(used, 256); if (used + s->code_bytes + 256 > FRAMES_HEAD - FRAMES_MADE) return FRAMES_ROOM;
         memcpy(made + used, frames_look[k] + s->header_bytes, s->code_bytes); code[i] = here + used; used += s->code_bytes + 256;
@@ -107,7 +107,8 @@ static int smaller(int look, uint32_t width, uint32_t height, uint64_t base, con
         whole.address = picture[c]; keys_out(&m); barrier(&m); ng_emit_stamp(&m.w, base + FRAMES_CLOCK);          /* the game's own drawing is finished */
         if ((e = pass(&m, 0, code[0], &whole, &small, tight, tight ? tight->keys[c] : 0, made, &used))) return e;
         ng_emit_stamp(&m.w, base + FRAMES_CLOCK + 8); finish(&m); run->words_first = (uint32_t)(m.w.at - words); run->marks_first = m.marked;
-        if (!tight) {
+        if (!peek) {
+            if (tight) whole.address = base + FRAMES_CRT_BYTES + (uint64_t)c * frames_picture(width, height);
             barrier(&m); if ((e = pass(&m, look, code[1], &small, &whole, NULL, 0, made, &used))) return e;
             ng_emit_stamp(&m.w, base + FRAMES_CLOCK + 8); finish(&m);
         }
@@ -116,11 +117,11 @@ static int smaller(int look, uint32_t width, uint32_t height, uint64_t base, con
         memcpy(made + used, words, run->words_all * 4u); run->words = here + used; used += run->words_all * 4u;
         memcpy(made + used, marks, m.marked * 4u); run->marks = here + used; used += m.marked * 4u;
     }
-    if (tight) for (uint32_t c = count; c < FRAMES_PROGRAMS; ++c) out->run[c] = out->run[c % count];
+    if (peek) for (uint32_t c = count; c < FRAMES_PROGRAMS; ++c) out->run[c] = out->run[c % count];
     out->size = used; return FRAMES_OK;
 }
-int frames_crt(int look, uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, unsigned char *made, struct frames *out) { return smaller(look, width, height, base, picture, count, ten, NULL, made, out); }
-int frames_peek(uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out) { return smaller(FRAMES_GEOM, width, height, base, picture, count, ten, tight, made, out); }
+int frames_crt(int look, uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out) { return smaller(look, width, height, base, picture, count, ten, tight, 0, made, out); }
+int frames_peek(uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out) { return smaller(FRAMES_GEOM, width, height, base, picture, count, ten, tight, 1, made, out); }
 
 /* ---- a PS4 game: its chip's commands are of an older kind (AMD GFX7). What they are and in which order they work on that console is known from VCFG
  * (vcfg-labs, MIT), how a picture lies in memory from OpenGNM (MIT) and AMD's public documents. The shaders are the same source, compiled for that chip */
@@ -193,12 +194,19 @@ int frames_crt_old(int look, const struct frames_old *as, uint64_t base, const u
     out->size = used; return FRAMES_OK;
 }
 
-/* Some games say 10 bits a colour and store 8. With 8 the top byte is how solid the pixel is: the same everywhere. With 10 it is two such
- * bits and the upper six of a colour. */
+/* Some games say 10 bits a colour and store 8. With 8 the top byte is how solid the pixel is, with 10 it is two such bits and the upper six
+ * of a colour. Some games leave anything at all there (MARVEL Tokon), so when that does not tell, the colours do: read the right way,
+ * neighbours are alike. Four pixels in a row lie side by side in memory */
+static uint32_t unlike(const uint32_t *p, size_t n, int bits) {       /* how far apart neighbours are, of 100000 */
+    const uint32_t most = (1u << bits) - 1; uint64_t sum = 0, count = 0;
+    for (size_t i = 0; i + 4 <= n; i += 4) for (int x = 1; x < 4; ++x) for (int k = 0; k < 3; ++k) { const uint32_t a = p[i + (size_t)x] >> (bits * k) & most, b = p[i + (size_t)x - 1] >> (bits * k) & most; sum += a > b ? a - b : b - a; ++count; }
+    return (uint32_t)(sum * 100000 / (count * most));
+}
 int frames_bits(const uint32_t *p, size_t n) {
     uint32_t top = 0, two = 0, low = 0; if (n < 256) return 0;
     for (size_t i = 1; i < n; ++i) { top += p[i] >> 24 != p[0] >> 24; two += p[i] >> 30 != p[0] >> 30; low += (p[i] ^ p[i - 1]) & 0xffffff ? 1 : 0; }
     if (low < n / 16) return 0;                     /* (one flat colour) */
     if (!top) return p[0] >> 24 == 0xff ? 8 : p[0] >> 24 == 0xc0 ? 10 : 0;
-    return two ? 8 : 10;
+    if (!two) return 10;
+    const uint32_t eight = unlike(p, n, 8), ten = unlike(p, n, 10); return eight * 8 > ten * 13 ? 10 : ten * 8 > eight * 13 ? 8 : 0;
 }
