@@ -18,7 +18,7 @@ enum { PLACES = 32 };                               /* where an old screen's sma
 enum { SAMPLES = 16, TRIES = 90, PICTURES = 120 };
 static struct {
     pid_t game; uint64_t data; director_say say; int look, state, asked, tries, free, ten, strikes, slow, fast; uint32_t ask, part, sets, flips, made, ending, own_flips; unsigned own_ms;
-    unsigned age, clock, seconds; float usual, sum[2][3], far, light, rough[2]; float beside[2][2][3]; int neo, screen, wish, before, probe, way, same, stage, alike; float ways[4][2]; uint32_t pace; struct frames_old as; struct frames frames; struct hook h;
+    unsigned age, clock, seconds; float usual, sum[2][3], far, light, rough[2]; float beside[2][2][3]; int neo, screen, wish, before, probe, way, same, stage, alike, said_wait; float ways[4][2]; uint32_t pace; struct frames_old as; struct frames frames; struct hook h;
 } d;
 static unsigned char made[FRAMES_HEAD - FRAMES_MADE], came[HOOK_CHUNK]; static uint32_t pixels[SAMPLES * HOOK_CHUNK / 4];
 
@@ -109,11 +109,14 @@ int director_step(unsigned ms) {
     if (!d.say) return 0;
     if (!hook_look(d.game, d.data, &d.h)) return hook_alive(d.game) ? 1 : 0;
     d.age += ms; d.clock += ms;
-    if (d.state > LOOK && d.state < OVER && (d.h.sets != d.sets || !d.h.first)) { say("the game set up its pictures anew"); go(LOOK); d.usual = 0; d.stage = 0; d.alike = 0; }
+    if (d.state > LOOK && d.state < OVER && (d.h.sets != d.sets || !d.h.first)) { say("the game set up its pictures anew"); go(LOOK); d.usual = 0; d.stage = 0; d.alike = 0; d.said_wait = 0; }
     switch (d.state) {
     case LOOK:
         if (d.free) { if (door(DOOR_CALL, d.h.fn_rate, NULL, 0, d.h.handle, own())) d.free = 0; return 1; }     /* (the game's own pace, until ours are there again) */
-        if (!d.h.sets || !d.h.flips || d.h.registers != d.h.entered) return 1;
+        if (!d.h.sets || !d.h.flips || d.h.registers != d.h.entered) {
+            if (d.age > 8000 && !d.said_wait) { d.said_wait = 1; say("still in the first look after 8 s: sets %u, flips %u, registered %u/%u, mode %u, %u buffers", d.h.sets, d.h.flips, d.h.registers, d.h.entered, d.h.mode, d.h.count); }
+            return 1;
+        }
         if (d.h.old) {                              /* a PS4 game: by which call does it show its pictures? */
             if (d.h.flips < 128) return 1;
             if (d.h.fn_neo && !d.neo) { if (!door(DOOR_CALL, d.h.fn_neo, NULL, 0, 0, 0)) return 1; d.neo = d.h.door.said == 1 ? 2 : 1; say("%s", d.neo > 1 ? "it runs as on a PS4 Pro" : "it runs as on a PS4"); }
@@ -121,7 +124,7 @@ int director_step(unsigned ms) {
             if (d.h.ways[2] > d.h.ways[0] + d.h.ways[1]) { d.sets = d.h.sets; over("this PS4 game shows its pictures without the chip's help: an old screen is not for it yet", (long)d.h.ways[2]); return 1; }
         }
         d.sets = d.h.sets;
-        say("memory: %s; block %llx (%08x), 120 Hz offered %d set %08x, our pictures %08x from %u", d.h.block_why < BLOCK_TAKEN ? why[d.h.block_why] : "taken", (unsigned long long)d.h.block, (unsigned)d.h.block_said, d.h.offers, (unsigned)d.h.configured, (unsigned)d.h.joined, d.h.first);
+        say("memory: %s%s; block %llx (%08x), 120 Hz offered %d set %08x, our pictures %08x from %u", d.h.block_why < BLOCK_TAKEN ? why[d.h.block_why] : "taken", d.h.flex ? " of the other kind" : "", (unsigned long long)d.h.block, (unsigned)d.h.block_said, d.h.offers, (unsigned)d.h.configured, (unsigned)d.h.joined, d.h.first);
         if (!d.look && d.h.block && !d.h.fn_rate) { over("the console has no pace to give", 0); return 1; }
         if (!d.h.block || !d.h.first) { over(d.look ? "an old screen is not for this game yet" : "frame generation is not for this game yet", d.h.block ? d.h.joined : (long)d.h.block_why); return 1; }
         if (kernel_get_vmem_protection(d.game, (intptr_t)d.h.data[0], 16) < 0 || !(kernel_get_vmem_protection(d.game, (intptr_t)d.h.data[0], 16) & PROT_READ)) { over("its pictures cannot be read", kernel_get_vmem_protection(d.game, (intptr_t)d.h.data[0], 16)); return 1; }
@@ -172,7 +175,7 @@ int director_step(unsigned ms) {
         if (!d.asked && !d.part && d.age < 1000) return 1;
         if (!door(DOOR_GET, sample(d.h.data[0], d.part, width(), height()), NULL, HOOK_CHUNK, 0, 0)) return 1;
         memcpy((unsigned char *)pixels + d.part * HOOK_CHUNK, came, HOOK_CHUNK); if (++d.part < SAMPLES) return 1;
-        { const int bits = frames_bits(pixels, SAMPLES * HOOK_CHUNK / 4); if (!bits) { if (++d.tries >= LOOKS) over("its pictures do not tell how they are stored", (long)pixels[0]); else { d.part = 0; d.age = 0; } return 1; }
+        { const int bits = frames_bits(pixels, SAMPLES * HOOK_CHUNK / 4); if (!bits) { if (++d.tries == 15) say("its pictures are dark or of one colour so far (%08x)", pixels[0]); if (d.tries >= LOOKS) over("its pictures do not tell how they are stored", (long)pixels[0]); else { d.part = 0; d.age = 0; } return 1; }
           d.ten = bits == 10; say("%d bits a colour (%08x %08x), after %d looks", bits, pixels[0], pixels[SAMPLES * HOOK_CHUNK / 4 - 1], d.tries + 1); }
         { const int e = d.look ? frames_crt(d.look, width(), height(), d.h.block, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, d.ten, NULL, made, &d.frames) : frames_build(width(), height(), d.h.block, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, d.ten, NULL, made, &d.frames); if (e) { over("the work could not be laid out", e); return 1; } }
         say("the work: %zu bytes, %u commands", d.frames.size, d.frames.run[0].words_all); go(SEND); d.own_flips = d.h.flips; d.own_ms = 0; return 1;
@@ -282,3 +285,5 @@ int director_step(unsigned ms) {
         return 0;
     }
 }
+/* the game has shown nothing yet, for 15 looks or more */
+int director_dark(void) { return d.state == BITS && d.tries >= 15; }

@@ -31,6 +31,7 @@ __attribute__((section("vey_shell"), noinline, used)) static uint64_t shell_info
 /* the call, by what is around it */
 struct pattern { const char *text; uint32_t call, fourth, expected, words; };
 static const struct pattern patterns[] = {
+    { "49 8b 57 10 48 8b bd ? ? ? ? 4c 8d 73 10 48 8d 75 ? 4c 89 f1 e8 ? ? ? ? 41 89 c7", 22, 1, 0x214, 40 },         /* 14.40 to 14.42 (illusionyy/ps-patch-system #55, kildahldev; one match on a retail 14.42) */
     { "49 8b 55 10 48 8b bd ? ? ? ? 48 8b 8d ? ? ? ? 48 8d 75 ? e8 ? ? ? ? 41 89 c6", 22, 1, 0x214, 30 },         /* from 12.00 on */
     { "49 8b 55 10 48 8b bd ? ? ? ? 48 8d 75 ? 4c 89 e1 e8 ? ? ? ? 41 89 c6", 18, 1, 0x1f4, 30 },                 /* 11 */
     { "48 8b 85 ? ? ? ? 48 8d 75 ? 4c 89 ef 4c 89 ? 48 8b 50 10 e8 ? ? ? ? 41 89", 21, 1, 0x26c, 48 },            /* 9.00 to 10.60 */

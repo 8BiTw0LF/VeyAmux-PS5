@@ -10,3 +10,4 @@
 typedef void (*director_say)(const char *text);
 void director_begin(pid_t game, uint64_t data, int look, director_say say);     /* the hook is in; data: where its notes are; look: 0 frame generation, else which old screen */
 int director_step(unsigned ms);                     /* 1: call again soon; 2: again within a second; 0: it is over, for this game */
+int director_dark(void);                            /* 1: it still waits for a first picture that is more than one colour, and has for 20 seconds or so */

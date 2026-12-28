@@ -141,6 +141,11 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
      opstart, og så fejler konsollens alderstjek (som Malice Menu beskriver). Nu holdes et spil aldrig stille. CRT-Geom blev vist i Tōkon, men i forkerte farver: spillet lader gennemsigtigheden stå
      med tilfældigt indhold, så 10 bit blev taget for 8. Nu afgør glatheden det. Silksong viste 1718 af vores billeder, men laver selv 120, så der var intet at vinde; det siges nu. CRT i spil med
      komprimerede billeder tegnes i vores egne, som vises i stedet. Hele hjælperens log kommer nu med i `veyamux.log`.
+   - **Anden prøve samme aften (…77339):** CRT-Geom er rigtig i Tōkon (10 bit) og i Silksong (komprimeret). GTA VI er stadig sort, også uden at blive holdt stille. Forklaringen, der passer på tallene: spillet
+     har 6388 MiB fri ved registreringen, tager selv 6236 MiB til sin pulje og meget af resten, og FGNG har målt cirka 1 MiB tilbage. Vores 2,75 MiB er for meget. CRT tager derfor sin hukommelse som
+     "flexible" i spil med over 1 GiB fri ved registreringen. Frame generation skal bruge direkte hukommelse (64 MiB til skærmbilleder); ViceTuner og FGNG sænker puljen i spillets kode, og den er låst i
+     butiksudgaven. Bliver et spil mørkt med frame generation, skrives det i `/data/veyamux/full_memory.txt` og startes uden næste gang.
+   - **120 Hz på 14.40 til 14.42:** mønstret er kildahldevs (ps-patch-system #55, ét sted på en 14.42). Vores gamle mønstre fandt intet, men shellens kode kunne læses. Stedet for bitsene (0x214) kontrolleres stadig.
    - **Næste:** PS4-spil, men først når CRT-vejen i dem er set virke på konsollen, for det er samme indgang. Og 40 billeder i sekundet jævnt på VRR.
    - Prøvet på pc: `tests/frames_test.c` og `tests/director_test.c` med et opdigtet spil, en model af chippen og af skærmen, og 14 slags fejl.
    - **Ukendt på konsollen:** farten på base-PS5, hviletilstand mens det kører, HDR, og om spillet tåler to visninger pr. billede.

@@ -26,6 +26,9 @@
 #define HOOK_BUFFERS 6u
 #define HOOK_CHUNK 1024u
 #define HOOK_RESERVE 0x2000000ull                   /* graphics memory that must be left for the game: 32 MiB */
+/* A game that has more than this left when it registers its screen has not taken its own yet. Some take nearly everything then (GTA VI: about 1 MiB stays,
+ * as FGNG measured), so what an old screen needs comes from the other kind of memory there, which the game does not count */
+#define HOOK_VAST 0x40000000ull
 #define HOOK_RESERVE_CRT 0x800000ull                /* an old screen takes so little that 8 are enough */
 enum { DOOR_PUT = 1, DOOR_GET, DOOR_CALL };
 struct door {                                       /* one request at a time, answered by the game's own thread at its next picture */
@@ -47,10 +50,11 @@ struct hook {                                       /* in the game's memory. Sma
     volatile uint64_t attribute[7];                 /* its description: [0] tiling above, [1] width above, [2] height, [4] format, [6] compression */
     volatile uint64_t data[HOOK_BUFFERS], meta[HOOK_BUFFERS];   /* its first buffers, and where their compression is noted */
     /* frame generation (frames.h): the console's functions, 0 when it is not wanted or not there */
-    uint64_t fn_take, fn_map, fn_room, fn_offers, fn_configure, fn_rate, fn_neo;
+    uint64_t fn_take, fn_map, fn_room, fn_offers, fn_configure, fn_rate, fn_neo, fn_flex;
     volatile uint64_t block;                        /* our memory in the game; 0: none (block_said, block_why) */
     volatile int32_t block_said, offers, configured, joined;    /* the console's answers: the memory; a screen of 120 Hz, and the wish for it; our pictures beside the game's */
     volatile uint32_t block_why, first;             /* first: the number of our first picture on the screen, 0: they are not there */
+    uint32_t flex;                                  /* 1: the block is of that other kind */
     volatile uint32_t run;                          /* 0 nothing, 1 the work without showing it, 2 shown */
     uint32_t old;                                   /* a PS4 game */
     uint32_t crt, tight;                            /* tight: the pictures are compressed; their keys are at meta, ours at keys (all "not compressed") */

@@ -30,7 +30,7 @@ typedef uint64_t (*register_fn)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t
 typedef int64_t (*size_fn)(void);
 typedef int32_t (*free_fn)(int64_t, int64_t, uint64_t, int64_t *, uint64_t *);
 typedef int32_t (*take_fn)(int64_t, int64_t, uint64_t, uint64_t, int32_t, int64_t *);
-typedef int32_t (*map_fn)(void **, uint64_t, int32_t, int32_t, int64_t, uint64_t);
+typedef int32_t (*flex_fn)(void **, uint64_t, int32_t, int32_t); typedef int32_t (*map_fn)(void **, uint64_t, int32_t, int32_t, int64_t, uint64_t);
 typedef int32_t (*output_fn)(int32_t, uint32_t, const void *, const void *, const void *);
 typedef int32_t (*rate_fn)(int32_t, int32_t);
 struct commands { uint32_t *bottom, *top, *up, *down; };       /* the head of the game's list of commands: it grows from up towards down */
@@ -97,11 +97,18 @@ static inline __attribute__((always_inline)) uint32_t take(struct hook *s, int32
     fresh(head, 512); s->block = (uint64_t)there;
     return BLOCK_TAKEN;
 }
+/* the other kind of memory (sceKernelMapFlexibleMemory; the graphics chip may use it too) */
+static inline __attribute__((always_inline)) uint32_t take_flex(struct hook *s) {
+    void *there = (void *)0x200000000ull; s->block_said = ((flex_fn)s->fn_flex)(&there, s->bytes + 0x10000ull, 0x33, 0); if (s->block_said || !there) return BLOCK_REFUSED;
+    const uint64_t at = ((uint64_t)there + 0xffff) & ~0xffffull; if (at >> 32 != 2 || (at + s->bytes) >> 32 != 2) return BLOCK_PLACE;
+    volatile uint64_t *const head = (volatile uint64_t *)at; for (uint32_t i = 0; i < 64; ++i) head[i] = 0;
+    fresh(head, 512); s->flex = 1; s->block = at; return BLOCK_TAKEN;
+}
 /* the first registration: can this game have it, and is there memory for it? */
 THERE static uint32_t hook_take(struct hook *s, const volatile uint64_t *all, uint32_t count, const volatile uint64_t *about) {
     if (!s->fn_take || !s->fn_map || !s->fn_room) return BLOCK_NOT_ASKED;
     const uint32_t kind = hook_kind(s, all, count, about); if (kind != BLOCK_TAKEN) return kind;
-    if (s->crt && !about[6]) return take(s, 12, 0);
+    if (s->crt && !about[6]) return !s->free_said && s->free > HOOK_VAST && s->fn_flex ? take_flex(s) : take(s, 12, 0);
     const uint32_t width = (uint32_t)(about[1] >> 32), height = (uint32_t)about[2], work = s->crt ? FRAMES_CRT_BYTES + count * frames_picture(width, height) : frames_bytes(width, height, count), keys = about[6] ? count * frames_keys(width, height) : 0;
     s->tight = keys != 0; s->bytes = work + keys; s->room = count;
     const uint32_t said = take(s, 12, 0); if (said != BLOCK_TAKEN || !keys) return said;
@@ -365,6 +372,7 @@ int hook_enter(pid_t game, const struct hook_place *at, uint64_t *data, int *det
         s.fn_size = function(game, kernel, "sceKernelGetDirectMemorySize"); s.fn_free = function(game, kernel, "sceKernelAvailableDirectMemorySize");     /* (only to know; it goes without) */
         if (at->kind && s.fn_size && s.fn_free) {
             s.fn_take = function(game, kernel, "sceKernelAllocateDirectMemory"); s.fn_map = function(game, kernel, "sceKernelMapDirectMemory");
+            if (s.crt && !old) s.fn_flex = function(game, kernel, "sceKernelMapFlexibleMemory");
             if (old) s.fn_neo = function(game, kernel, "sceKernelIsNeoMode"); else s.fn_room = function(game, agc, "sceAgcCbNop");
             if (!s.crt) { s.fn_offers = function(game, video, "sceVideoOutIsOutputSupported"); s.fn_configure = function(game, video, "sceVideoOutConfigureOutput"); s.fn_rate = function(game, video, "sceVideoOutSetFlipRate"); }
         }

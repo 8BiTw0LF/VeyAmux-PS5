@@ -98,7 +98,7 @@ static pid_t process(const char *id) {              /* the game with this title 
     free(all); return found;
 }
 enum { FG_OFF, FG_START, FG_LINK, FG_SET, FG_RUNS };
-static struct { char id[VEYD_TITLE + 1]; int look_of, state, tries, waits, said; unsigned ms, age, next, look; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; int busy; } fg;
+static struct { char id[VEYD_TITLE + 1]; int vast, look_of, state, tries, waits, said; unsigned ms, age, next, look; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; int busy; } fg;
 static int room_of(const char *id, const char *file, uint64_t base, struct hook_place *at, int *codes, int *datas) {     /* from the head of the file */
     static const char *const places[] = { "/mnt/sandbox/%s_000/app0/%s", "/mnt/sandbox/%s_001/app0/%s", "/system_ex/app/%s/%s", "/user/app/%s/%s" };
     int said = -9;
@@ -117,7 +117,12 @@ static int room_of(const char *id, const char *file, uint64_t base, struct hook_
 }
 static void fg_end(const char *why, int number) { record("fg: %s (%d)", why, number); fg.state = FG_OFF; }
 static const char *const looks[] = { "frame generation", "CRT-Geom", "CRT-Lottes", "CRT-Easymode", "zfast-CRT", "LCD" };
+/* Games that need all of the memory themselves: they stayed dark when frame generation took some of it before them. The next time they are left alone */
+#define FULL "/data/veyamux/full_memory.txt"
+static int is_full(const char *id) { char line[32]; int found = 0; FILE *f = fopen(FULL, "r"); while (f && fgets(line, sizeof(line), f)) found |= strncmp(line, id, VEYD_TITLE) == 0; if (f) fclose(f); return found; }
+static void set_full(const char *id) { if (is_full(id)) return; FILE *f = fopen(FULL, "a"); if (!f) return; fprintf(f, "%s\n", id); fclose(f); chmod(FULL, 0666); }
 static void fg_begin(const char *id, int how) { char name[256]; memset(&fg, 0, sizeof(fg)); fg.look_of = how - 1; fg.at.kind = id[0] == 'C' ? HOOK_OLD : how > 1 ? HOOK_CRT : HOOK_FRAMES; snprintf(fg.id, sizeof(fg.id), "%s", id); fg.state = FG_START; game_name(id, name, sizeof(name)); record("---- %s (%s), firmware %08x: %s; attribute3 %llx", id, name, kernel_get_fw_version(), looks[fg.look_of], (unsigned long long)game_screen(id)); }
+static int fg_full(const char *id) { if (!is_full(id)) return 0; record("---- %s: it needs all of the memory itself, so it starts without frame generation (%s)", id, FULL); return 1; }
 static int fg_quick(void) { return fg.state == FG_START || fg.state == FG_LINK || (fg.state != FG_OFF && fg.busy == 1); }
 static void fg_told(const char *text) { record("%s", text); }
 /* the pointers among `all` that this kind of game needs. 2: all there and linked, 1: not linked yet, 0: they are not all there */
@@ -209,10 +214,14 @@ static void fg_step(unsigned ms) {
     if (fg.busy) { const unsigned gone = fg.ms; fg.ms = 0; fg.busy = director_step(gone); fg.look += gone; } else fg.look = fg.ms;
     if (fg.look < 1000) return;
     fg.look = fg.ms = 0;
-    if (!hook_alive(fg.game)) { record("fg: %s has ended after %u s", fg.id, fg.age / 1000); fg.state = FG_OFF; return; }
+    if (!hook_alive(fg.game)) {
+        record("fg: %s has ended after %u s", fg.id, fg.age / 1000); fg.state = FG_OFF;
+        if (!fg.look_of && fg.vast && director_dark()) { set_full(fg.id); record("fg: it stayed dark: it seems to need all of the memory itself. From now on it starts without frame generation (%s)", FULL); }
+        return;
+    }
     if (!hook_look(fg.game, fg.data, &h)) return;
     if (fg.state == FG_SET) {
-        if (h.registers && h.flips) { gate_look(); fg_say("the first pictures", &h); fg_buffers(&h); fg.state = FG_RUNS; fg.age = 0; fg.flips = h.flips; }
+        if (h.registers && h.flips) { fg.vast = h.block && !h.flex && h.free > HOOK_VAST; gate_look(); fg_say("the first pictures", &h); fg_buffers(&h); fg.state = FG_RUNS; fg.age = 0; fg.flips = h.flips; }
         else if (fg.age > 30000 && !fg.said) { fg.said = 1; fg_say("nothing shown in 30 s", &h); }
         return;
     }
@@ -222,6 +231,7 @@ static void fg_step(unsigned ms) {
 #else
 static void fg_begin(const char *id, int how) { note("%s in %s", how > 1 ? "an old screen" : "frame generation", id); }
 static int fg_quick(void) { return 0; }
+static int fg_full(const char *id) { (void)id; return 0; }
 static void gate_open(const char *id) { note("120 Hz for %s", id); }
 static void gate_shut(void) { }
 static void fg_step(unsigned ms) { (void)ms; }
@@ -457,6 +467,7 @@ int main(int argc, char **argv) {
         if (pending[0]) {                           /* wait until nothing runs in front, at most 20 s */
             char id[32];
             if (!running(id, sizeof(id)) && ++pending_ticks >= 2) {
+                if (pending_fg == 1 && fg_full(pending)) pending_fg = 0;
                 if (pending_fg == 1) gate_open(pending);
                 const int said = launch(pending); note("start %s: 0x%08x", pending, (unsigned)said);
                 if (pending_fg && said >= 0) fg_begin(pending, pending_fg);
