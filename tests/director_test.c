@@ -20,7 +20,7 @@
 
 enum { PAGE = 0x4000, TILES = 0x1fe0000 };
 /* what the console does this time. compressed: 1 in a way that is not known, 2 with the keys as the drawing half lays them, 3 plainly, 4 it is nothing but noise */
-struct how { int look, buffers, compressed, taken, few, no_memory, refuse_ours, no120, eight, dark, no_room, slow_gpu, cost, late, odd, elsewhere, again, thirty, own, later60, no_grant, knows, film, loose, already, vast, no_flex; uint64_t format; };
+struct how { int look, buffers, compressed, taken, few, no_memory, refuse_ours, no120, eight, dark, no_room, slow_gpu, cost, late, odd, elsewhere, again, thirty, own, later60, no_grant, knows, film, loose, already, nags, vast, no_flex; uint64_t format; };
 static struct shared {
     volatile uint32_t turn, done, wrong, rate, hz, shown, order_bad, uneven, commands, flips_ours, drawn, smalls, made_small, stopped; volatile uint64_t vblank, us; volatile uint32_t registrations; char what[80]; struct how how;
 } *c;
@@ -134,6 +134,7 @@ static void game(void) {                            /* each turn is one picture 
         if (c->how.thirty && at == 2) ((int32_t (*)(int, int))((volatile uint64_t *)slots)[701])(5, 1);
         if (c->how.knows && c->hz == 120) { ((int32_t (*)(int, int))((volatile uint64_t *)slots)[701])(5, c->how.knows); c->how.knows = 0; }
         if (c->how.film && (at == (uint32_t)c->how.film || at == (uint32_t)c->how.film + 900)) ((int32_t (*)(int, int))((volatile uint64_t *)slots)[701])(5, at == (uint32_t)c->how.film);
+        if (c->how.nags) ((int32_t (*)(int, int))((volatile uint64_t *)slots)[701])(5, c->how.nags - 1);
         const uint32_t n = (uint32_t)c->how.buffers;
         const uint32_t now = at % (uint32_t)c->how.buffers; list.bottom = list.up = dcb; list.top = list.down = dcb + 16384; *list.up++ = 0xffff1000u; queued = 0;
         if (((flip)((volatile uint64_t *)slots)[3])((uint64_t)&list, 5, now, 1, 1000 + at, 9) != 0x1234) wrong("the game's flip was answered wrongly");
@@ -160,6 +161,7 @@ static void play(const char *name, struct how how, int seconds) {
     for (int i = 0; i < seconds * 60 && !c->wrong; ++i) {      /* a picture, then what the helper does meanwhile */
         ++c->turn; int k = 0; for (; k < 250000 && c->done != c->turn; ++k) usleep(20);
         if (c->done != c->turn) { wrong("the game stands still"); break; }
+        if (c->how.nags && c->turn % 3) continue;   /* (on the console some pictures go by between two looks) */
         const unsigned ms = (unsigned)((c->us - seen) / 1000); seen += (uint64_t)ms * 1000; if (!ended) for (unsigned left = ms ? ms : 1; left;) { const unsigned n = left > 9 ? 9 : left; left -= n; if (!director_step(n)) { ended = 1; break; } }
         if (c->shown != shown && !first) { first = c->turn; v = c->us; fps_without = (double)c->turn * 1e6 / (double)(c->us ? c->us : 1); }
         shown = c->shown;
@@ -193,6 +195,7 @@ int main(int argc, char **argv) {
     for (int k = 0; k < 2; ++k) { play("anything", (struct how){ .look = 1, .loose = 1, .eight = k }, 25); const int ok = quiet() && !ended && c->drawn > 500 && strstr(told, k ? "8 bits a colour" : "10 bits a colour"); check(ok, k ? "8 bits a colour, and anything for how solid it is" : "the same with 10 (MARVEL Tokon)"); if (!ok) printf("     %u drawn\n%s", c->drawn, told); }
     play("vast", (struct how){ .look = 1, .vast = 1 }, 25); { const int ok = quiet() && !ended && c->drawn > 500 && strstr(told, "other kind"); check(ok, "a game that wants all of the memory (GTA VI): the other kind is taken, and the old screen is there"); if (!ok) printf("     %u drawn\n%s", c->drawn, told); }
     play("vast, refused", (struct how){ .look = 1, .vast = 1, .no_flex = 1 }, 4); check(quiet() && ended && !c->drawn, "and if that is refused: nothing is taken, the game goes on");
+    for (int k = 1; k < 3; ++k) { play("nags", (struct how){ .nags = k }, 40); const int ok = quiet() && !ended && c->shown > 500 && c->rate == (uint32_t)k - 1 && fps_with > (k == 1 ? 59 : 29) && fps_with < (k == 1 ? 61 : 31); check(ok, k == 1 ? "a game that asks for its pace at every picture (Phantom Blade Zero): ours holds" : "the same with 30"); if (!ok) printf("     %u shown, %.1f, rate %u\n%s", c->shown, fps_with, c->rate, told); }
     play("already", (struct how){ .already = 1 }, 25); check(ended && !c->shown && strstr(told, "by itself"), "a game that makes 120 itself: left alone");
     play("noise", (struct how){ .compressed = 4 }, 160); check(plain("do not tell how they are compressed"), "compressed in a way that no reading makes a picture of: left alone");
     play("compressed", (struct how){ .compressed = 1 }, 4); check(plain("compressed"), "keys in a strange place: left alone");

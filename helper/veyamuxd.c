@@ -158,7 +158,7 @@ static void fg_link(void) {
     }
     const int e = hook_enter(fg.game, &fg.at, &fg.data, &detail);
     if (e == HOOK_BUSY) return;                     /* (another tool holds the game: after it) */
-    if (e == HOOK_WAIT) { if (!fg.waits++) record("fg: waiting for the game's pages: %s", hook_seen()); fg.next = fg.age + 200; if (fg.waits >= 5) fg_end("this game's code is locked, and nowhere is there room enough", fg.waits); return; }
+    if (e == HOOK_WAIT) { if (!fg.waits++) record("fg: waiting for the game's pages: %s", hook_seen()); fg.next = fg.age + 50; if (fg.waits >= 20) fg_end("there is no way in: no room that can be used", detail); return; }
     if (e == HOOK_FUNCTIONS && ++fg.tries < 10) return;             /* (not yet) */
     record("fg: process %d, %u ms after it was seen: step %d, %x, %d waits; %s", (int)fg.game, fg.age, e, (unsigned)detail, fg.waits, hook_seen());
     if (e != HOOK_IN) { fg_end("the game runs without it", e); return; }

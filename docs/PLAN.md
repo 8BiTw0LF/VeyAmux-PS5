@@ -146,6 +146,9 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
      "flexible" i spil med over 1 GiB fri ved registreringen. Frame generation skal bruge direkte hukommelse (64 MiB til skærmbilleder); ViceTuner og FGNG sænker puljen i spillets kode, og den er låst i
      butiksudgaven. Bliver et spil mørkt med frame generation, skrives det i `/data/veyamux/full_memory.txt` og startes uden næste gang.
    - **120 Hz på 14.40 til 14.42:** mønstret er kildahldevs (ps-patch-system #55, ét sted på en 14.42). Vores gamle mønstre fandt intet, men shellens kode kunne læses. Stedet for bitsene (0x214) kontrolleres stadig.
+   - **Tredje prøve (…80268): frame generation virker på konsollen.** Tōkon: `attribute3 400000 became 440040, at word 21` (0x214 passer på 14.42), konsollen sagde ja til 120 Hz, 60 blev til 120 (301 af vores på
+     fem sekunder, ingen udeladt). Phantom Blade Zero faldt til 15: det beder om sin takt ved hvert billede og nåede at sætte 3 mellem vores takt og vores første billede. Nu vises vores først, så dens ønske holdes
+     tilbage. GTA VI med CRT nåede ikke ind, da konsollen endnu ikke svarede om siden; nu ventes der på det.
    - **Næste:** PS4-spil, men først når CRT-vejen i dem er set virke på konsollen, for det er samme indgang. Og 40 billeder i sekundet jævnt på VRR.
    - Prøvet på pc: `tests/frames_test.c` og `tests/director_test.c` med et opdigtet spil, en model af chippen og af skærmen, og 14 slags fejl.
    - **Ukendt på konsollen:** farten på base-PS5, hviletilstand mens det kører, HDR, og om spillet tåler to visninger pr. billede.

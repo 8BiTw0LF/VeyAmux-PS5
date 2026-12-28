@@ -241,8 +241,11 @@ int director_step(unsigned ms) {
                 const uint32_t knows = 2; if (hook_send(d.game, d.data, offsetof(struct hook, twice), &knows, sizeof(knows)) != 0) { over("it could not be shown", 0); return 1; }
                 say("the game knows of the 120 Hz, and wants pace %d there", d.h.wish); return 1;
             }
-            d.wish = d.h.wish; d.pace = (uint32_t)shared(); if (!door(DOOR_CALL, d.h.fn_rate, NULL, 0, d.h.handle, d.pace)) return 1;
-            d.free = 1; if ((int32_t)d.h.door.said < 0) { over("the console refused the pace", (long)(int32_t)d.h.door.said); return 1; }
+            /* first ours, then the pace: some games ask for theirs at every picture, and only while ours are shown is that kept from the console */
+            if (!d.asked && d.h.run != 2) { if (run(2) != 0) over("it could not be shown", 0); return 1; }
+            if (!d.asked) { d.wish = d.h.wish; d.pace = (uint32_t)shared(); }
+            if (!door(DOOR_CALL, d.h.fn_rate, NULL, 0, d.h.handle, d.pace)) return 1;
+            d.free = 1; if ((int32_t)d.h.door.said < 0) { run(0); over("the console refused the pace", (long)(int32_t)d.h.door.said); return 1; }
             if (!d.seconds) say("%d Hz, the game wants pace %d and makes %.1f; every picture stays %u refreshes", d.h.twice ? 120 : 60, d.wish, (double)d.usual, d.pace + 1);
         }
         if (run(2) != 0) { over("it could not be shown", 0); return 1; }

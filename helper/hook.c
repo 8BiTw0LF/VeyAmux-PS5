@@ -336,7 +336,9 @@ static uint64_t among(pid_t game, const struct hook_room *rooms, int right, size
 /* Where the game's own code is locked, ours goes behind its data instead, and that part may be run from then on (as ps5debug's "protect" does).
  * was: what it could do before */
 static int unlock(pid_t game, uint64_t at, size_t size, int may, int *was) {
-    const uint64_t page = at & ~0x3fffull; const size_t all = (size_t)(((at + size + 0x3fff) & ~0x3fffull) - page); *was = kernel_get_vmem_protection(game, (intptr_t)page, all);
+    const uint64_t page = at & ~0x3fffull; const size_t all = (size_t)(((at + size + 0x3fff) & ~0x3fffull) - page);
+    /* (the console is still laying out the game: for a moment there may be no answer) */
+    for (int i = 0; (*was = kernel_get_vmem_protection(game, (intptr_t)page, all)) < 0 && i < 50; ++i) usleep(2000);
     return *was >= 0 && ((*was & may) == may || (kernel_mprotect(game, (intptr_t)page, all, *was | may) == 0 && (kernel_get_vmem_protection(game, (intptr_t)page, all) & may) == may)) ? 0 : -1;
 }
 static void lock(pid_t game, uint64_t at, size_t size, int was) { const uint64_t page = at & ~0x3fffull; if (at && was >= 0) kernel_mprotect(game, (intptr_t)page, (size_t)(((at + size + 0x3fff) & ~0x3fffull) - page), was); }
@@ -379,12 +381,12 @@ int hook_enter(pid_t game, const struct hook_place *at, uint64_t *data, int *det
         there = among(game, at->code, PROT_EXEC, size, 1, &step, detail);
         if (!there) {                               /* its code has no room, or is locked */
             const int why = step, what = *detail; there = among(game, at->open, PROT_READ, size, 1, &step, detail); if (!there) { if (!at->open[0].size) *detail = what; step = why; break; }
-            opened = 1; if (unlock(game, there, size, PROT_READ | PROT_WRITE | PROT_EXEC, &was) != 0) { step = HOOK_CODE; *detail = 0x100 | was; opened = 0; break; }
+            opened = 1; if (unlock(game, there, size, PROT_READ | PROT_WRITE | PROT_EXEC, &was) != 0) { step = was < 0 ? HOOK_WAIT : HOOK_CODE; *detail = 0x100 | was; opened = 0; break; }
         }
         ours_too.from = there - 64; ours_too.to = there + size + 64;
         notes = among(game, at->data, PROT_WRITE, sizeof(s), 0, &step, detail);
         if (!notes) { const int why = step, what = *detail; notes = among(game, at->open, PROT_READ, sizeof(s), 0, &step, detail); if (!notes) { if (!at->open[0].size) *detail = what; step = why; break; }
-            if (unlock(game, notes, sizeof(s), PROT_READ | PROT_WRITE, &wrote) != 0) { step = HOOK_DATA; *detail = 0x100 | wrote; wrote = -1; break; } }
+            if (unlock(game, notes, sizeof(s), PROT_READ | PROT_WRITE, &wrote) != 0) { step = wrote < 0 ? HOOK_WAIT : HOOK_DATA; *detail = 0x100 | wrote; wrote = -1; break; } }
         memcpy(code, from, size);
         for (size_t b = 0; b + 8 <= size; ++b) { uint64_t v; memcpy(&v, code + b, 8); if (v == PLACEHOLDER) { memcpy(code + b, &notes, 8); ++marks; } }
         step = HOOK_BIG; *detail = marks; if (marks != 4) break;
