@@ -112,7 +112,7 @@ enum { FG_OFF, FG_START, FG_LINK, FG_SET, FG_RUNS, FG_SIGHT };
 static struct { char id[VEYD_TITLE + 1]; int look_of, state, tries, waits, said; unsigned ms, age, next, look; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; int busy; } fg;
 static void fg_end(const char *why, int number) { record("fg: %s (%d)", why, number); fg.state = FG_OFF; }
 static const char *const looks[] = { "frame generation", "CRT-Geom", "CRT-Lottes", "CRT-Easymode", "zfast-CRT", "LCD" };
-static void fg_begin(const char *id, int how) { char name[256]; memset(&fg, 0, sizeof(fg)); fg.look_of = how - 1; fg.at.frames = how > 1 ? 2 : 1; snprintf(fg.id, sizeof(fg.id), "%s", id); fg.state = FG_START; game_name(id, name, sizeof(name)); record("---- %s (%s), firmware %08x: frame generation; attribute3 %llx", id, name, kernel_get_fw_version(), (unsigned long long)game_screen(id)); }
+static void fg_begin(const char *id, int how) { char name[256]; memset(&fg, 0, sizeof(fg)); fg.look_of = how - 1; fg.at.frames = how > 1 ? 2 : 1; snprintf(fg.id, sizeof(fg.id), "%s", id); fg.state = FG_START; game_name(id, name, sizeof(name)); record("---- %s (%s), firmware %08x: %s; attribute3 %llx", id, name, kernel_get_fw_version(), id[0] == 'C' ? "a look at how it shows its picture" : looks[fg.look_of], (unsigned long long)game_screen(id)); }
 static int fg_quick(void) { return fg.state == FG_START || fg.state == FG_LINK || (fg.state != FG_OFF && fg.busy == 1); }
 static void fg_told(const char *text) { record("%s", text); }
 /* a PS4 game: its way of showing a picture is only looked at (hook.h) */
