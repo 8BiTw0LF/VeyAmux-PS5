@@ -89,7 +89,7 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
    - Spil, der viser billedet med `sceVideoOutSubmitFlip` fra processoren, kan ikke få det endnu; loggen siger det.
 3d. **Én indgang til alle PS5-spil** (28. december 2026). Krogen leder nu både efter funktionerne og efter plads i spillets egne moduler (`imports_own`, `struct hook_place`), ikke kun i
    `eboot.bin`. GTA VI's egen kode kan ikke læses, men dens `libc.prx` og lignende kan muligvis (ViceTuner bruger den plads på 14.42). Sidetabellerne røres ikke (`HOOK_BY_TABLES` = 0). **Ikke
-   prøvet på en konsol.** Hvert modul, plads og grund står i loggen (`fg:`). Tilbage: komprimerede buffere, frame generation med 3+ buffere, spil der viser billedet fra processoren.
+   prøvet på en konsol.** Hvert modul, plads og grund står i loggen (`fg:`). Tilbage: spil der viser billedet fra processoren.
 4. **Ind i spillet** (`helper/hook.c`, `imports.c`, `room.c`). Krogen går ind og måler; billederne er trin 5.
    - Bekræftet på 14.42: GTA VI, Phantom Blade Zero, Marvel's Wolverine og ACE COMBAT 8 bruger alle `sceAgcDcbSetFlip` og
      `sceVideoOutRegisterBuffers2` direkte fra spillet. VeyAmux finder dem ud fra navnet. PS4-spil (The Order: 1886) bruger
@@ -130,6 +130,10 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
      rækkefølge. Kan koden ikke læses, får dens sider lov, så længe det varer (`kernel_mprotect`, som de andre værktøjer). Loggen: `120 Hz:`. **Ikke prøvet på en konsol.**
    - **2, 3 og 4 buffere, og 30 til 60** (samme dag). Lige så mange af vores som af spillets; med tre er der seks lister. Skærmen bedes først om 120 Hz, når der er noget at vise. `sceVideoOutSetFlipRate` og
      `sceVideoOutGetFlipStatus` går gennem krogen: spillets ønske om takt huskes, og det får aldrig vores billeder at se. Uden 120 Hz vises 30 som 60 på 60 Hz. Kan 40 billeder i sekundet vises jævnt? Ikke endnu.
+   - **Komprimerede billeder** (Silksong, `208`; samme dag). Chippen læser dem med deres nøgler (ord 6 og 7 i billedets beskrivelse, som i GTA VI's egne ord hos FGNG). Ingen kan læse dem udefra, så
+     `PEEK` lader chippen gøre billedet lille på fire måder (8 eller 10 bit, nøglerne lagt på to måder), og den glatte vinder; ellers røres intet. Vores egne billeder får nøgler, der alle er
+     `ff` (ikke komprimeret). CRT i de spil afvises stadig: det tegner i spillets eget billede. **Ikke prøvet på en konsol.**
+   - **Næste:** PS4-spil, men først når CRT-vejen i dem er set virke på konsollen, for det er samme indgang. Og 40 billeder i sekundet jævnt på VRR.
    - Prøvet på pc: `tests/frames_test.c` og `tests/director_test.c` med et opdigtet spil, en model af chippen og af skærmen, og 14 slags fejl.
    - **Ukendt på konsollen:** farten på base-PS5, hviletilstand mens det kører, HDR, og om spillet tåler to visninger pr. billede.
    - Plads: noterne fylder nu 1,8 KB, så i GTA VI ved siden af Leonida er der ikke plads til begge.

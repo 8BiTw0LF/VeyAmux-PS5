@@ -81,10 +81,10 @@ THERE static uint64_t hook_flip(uint64_t a, uint64_t b, uint64_t c, uint64_t d, 
 
 /* are these pictures of the kind it can work on? BLOCK_TAKEN: yes */
 THERE static uint32_t hook_kind(const struct hook *s, const volatile uint64_t *all, uint32_t count, const volatile uint64_t *about) {
-    const uint32_t width = (uint32_t)(about[1] >> 32), height = (uint32_t)about[2], format = (uint32_t)(about[4] >> 56); uint64_t meta = about[6];
+    const uint32_t width = (uint32_t)(about[1] >> 32), height = (uint32_t)about[2], format = (uint32_t)(about[4] >> 56); uint64_t meta = about[6]; uint32_t tight = 0;
     if ((s->crt ? !count || count > HOOK_BUFFERS : count < 2 || count > 4) || about[0] >> 32 || width < 1280 || width > 3840 || height < 720 || height > 2160 || (format != 0x80 && format != 0x81)) return BLOCK_KIND;
-    for (uint32_t i = 0; i < count; ++i) meta |= all[i * 4 + 1];
-    return meta ? BLOCK_COMPRESSED : BLOCK_TAKEN;
+    for (uint32_t i = 0; i < count; ++i) { const uint64_t keys = all[i * 4 + 1]; meta |= keys; tight += keys && !(keys & 255); }
+    return !meta || (!s->crt && s->fn_take && tight == count && (uint32_t)about[6]) ? BLOCK_TAKEN : BLOCK_COMPRESSED;
 }
 /* memory for it, if the game leaves enough. The shaders' tables have to lie in the third 4 GiB: `near` asks for a place there */
 static inline __attribute__((always_inline)) uint32_t take(struct hook *s, int32_t type, uint64_t near) {
@@ -100,8 +100,12 @@ static inline __attribute__((always_inline)) uint32_t take(struct hook *s, int32
 THERE static uint32_t hook_take(struct hook *s, const volatile uint64_t *all, uint32_t count, const volatile uint64_t *about) {
     if (!s->fn_take || !s->fn_map || !s->fn_room) return BLOCK_NOT_ASKED;
     const uint32_t kind = hook_kind(s, all, count, about); if (kind != BLOCK_TAKEN) return kind;
-    if (!s->crt) { s->bytes = frames_bytes((uint32_t)(about[1] >> 32), (uint32_t)about[2], count); s->room = count; }
-    return take(s, 12, 0);
+    if (s->crt) return take(s, 12, 0);
+    const uint32_t width = (uint32_t)(about[1] >> 32), height = (uint32_t)about[2], work = frames_bytes(width, height, count), keys = about[6] ? count * frames_keys(width, height) : 0;
+    s->tight = keys != 0; s->bytes = work + keys; s->room = count;
+    const uint32_t said = take(s, 12, 0); if (said != BLOCK_TAKEN || !keys) return said;
+    volatile uint64_t *const all_ones = (volatile uint64_t *)(s->block + work); for (uint32_t i = 0; i < keys / 8; ++i) all_ones[i] = ~0ull;
+    fresh(all_ones, keys); s->keys = (uint64_t)all_ones; return said;
 }
 
 THERE static uint64_t hook_register(uint64_t handle, uint64_t set, uint64_t start, uint64_t buffers, uint64_t count, uint64_t attribute, uint64_t a7, uint64_t a8) {
@@ -112,9 +116,9 @@ THERE static uint64_t hook_register(uint64_t handle, uint64_t set, uint64_t star
         if (buffers && attribute) s->block_why = hook_take(s, all, (uint32_t)count, about);
         if (s->block && s->fn_offers && s->fn_configure && s->fn_rate) s->offers = ((output_fn)s->fn_offers)((int32_t)handle, 15, 0, 0, 0);       /* (only asked: the screen changes when there is something to show) */
     }
-    const int fits = s->block && buffers && attribute && hook_kind(s, all, (uint32_t)count, about) == BLOCK_TAKEN && (s->crt || ((uint32_t)count <= s->room && frames_bytes((uint32_t)(about[1] >> 32), (uint32_t)about[2], (uint32_t)count) <= s->bytes));
+    const int fits = s->block && buffers && attribute && hook_kind(s, all, (uint32_t)count, about) == BLOCK_TAKEN && (s->crt || ((uint32_t)count <= s->room && frames_bytes((uint32_t)(about[1] >> 32), (uint32_t)about[2], (uint32_t)count) <= s->bytes && s->tight == ((uint32_t)about[6] != 0) && (!s->tight || (uint32_t)count == s->room)));
     if (fits && !s->crt) {      /* with as many of ours behind the game's: its first one's record, at our places */
-        const uint32_t n = (uint32_t)count * 4, one = frames_picture((uint32_t)(about[1] >> 32), (uint32_t)about[2]); for (uint32_t i = 0; i < n * 2; ++i) list[i] = i < n ? all[i] : i & 3 ? all[i & 3] : s->block + FRAMES_HEAD + (uint64_t)((i - n) >> 2) * one;
+        const uint32_t n = (uint32_t)count * 4, one = frames_picture((uint32_t)(about[1] >> 32), (uint32_t)about[2]), key = frames_keys((uint32_t)(about[1] >> 32), (uint32_t)about[2]); for (uint32_t i = 0; i < n * 2; ++i) list[i] = i < n ? all[i] : (i & 3) == 1 ? s->tight ? s->keys + (uint64_t)((i - n) >> 2) * key : 0 : i & 3 ? all[i & 3] : s->block + FRAMES_HEAD + (uint64_t)((i - n) >> 2) * one;
         said = ((register_fn)s->fn_register)(handle, set, start, (uint64_t)list, count * 2, attribute, a7, a8); s->joined = (int32_t)said; ours_too = (int32_t)said >= 0;
     }
     if (!ours_too) said = ((register_fn)s->fn_register)(handle, set, start, buffers, count, attribute, a7, a8);
@@ -122,6 +126,7 @@ THERE static uint64_t hook_register(uint64_t handle, uint64_t set, uint64_t star
     if ((int32_t)said >= 0 && buffers && attribute) {
         s->count = 0; s->handle = (uint32_t)handle; s->set = (uint32_t)set; s->start = (uint32_t)start;
         for (uint32_t i = 0; i < 7; ++i) s->attribute[i] = about[i];
+        s->clear = about[7];
         for (uint32_t i = 0; i < HOOK_BUFFERS; ++i) { const int there = i < (uint32_t)count; s->data[i] = there ? all[i * 4] : 0; s->meta[i] = there ? all[i * 4 + 1] : 0; }
         s->count = (uint32_t)count; if (ours_too) s->first = (uint32_t)start + (uint32_t)count; else if (fits && s->crt) s->first = 1; ++s->sets;
     }

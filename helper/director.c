@@ -10,7 +10,7 @@
 #include "frames.h"
 #include "hook.h"
 
-enum { LOOK, BITS, LAYOUT, SEND, CHECK, WORK, CLOCK, COMPARE, SHOW, WATCH, ASIDE, OVER };
+enum { LOOK, PEEK, BITS, LAYOUT, SEND, CHECK, WORK, CLOCK, COMPARE, SHOW, WATCH, ASIDE, OVER };
 #ifndef LOOKS
 #define LOOKS 900                                   /* a second or so each: a game can be dark for long while it starts */
 #endif
@@ -18,7 +18,7 @@ enum { PLACES = 32 };                               /* where an old screen's sma
 enum { SAMPLES = 16, TRIES = 90, PICTURES = 120 };
 static struct {
     pid_t game; uint64_t data; director_say say; int look, state, asked, tries, free, ten, strikes, slow, fast; uint32_t ask, part, sets, flips, made, ending, own_flips; unsigned own_ms;
-    unsigned age, clock, seconds; float usual, sum[2][3], far, light, rough[2]; float beside[2][2][3]; int neo, screen, wish, before, probe; uint32_t pace; struct frames_old as; struct frames frames; struct hook h;
+    unsigned age, clock, seconds; float usual, sum[2][3], far, light, rough[2]; float beside[2][2][3]; int neo, screen, wish, before, probe, way, same, stage, alike; float ways[4][2]; uint32_t pace; struct frames_old as; struct frames frames; struct hook h;
 } d;
 static unsigned char made[FRAMES_HEAD - FRAMES_MADE], came[HOOK_CHUNK]; static uint32_t pixels[SAMPLES * HOOK_CHUNK / 4];
 
@@ -41,6 +41,19 @@ static int door(uint32_t kind, uint64_t at, const void *bytes, uint32_t size, ui
     d.asked = 0; if (kind == DOOR_GET) memcpy(came, (const void *)(uintptr_t)d.h.door.bytes, size);
     return 1;
 }
+/* Only what the chip does not have yet is sent, a piece at a time, and read back. 1: all of it is there */
+static unsigned char sent[FRAMES_HEAD - FRAMES_MADE];
+static int deliver(void) {
+    for (;;) {
+        const size_t at = (size_t)(d.part / 2) * HOOK_CHUNK; if (at >= d.frames.size) return 1;
+        const size_t left = d.frames.size - at; const uint32_t n = left < HOOK_CHUNK ? (uint32_t)left : HOOK_CHUNK;
+        if (!(d.part & 1) && !d.asked && d.same && !memcmp(sent + at, made + at, n)) { d.part += 2; continue; }
+        if (!door(d.part & 1 ? DOOR_GET : DOOR_PUT, d.h.block + FRAMES_MADE + at, d.part & 1 ? NULL : made + at, n, 0, 0)) return 0;
+        if (d.part & 1 && memcmp(came, made + at, n) != 0) return -1;
+        memcpy(sent + at, made + at, n); ++d.part; if (d.part / 2 * HOOK_CHUNK >= d.frames.size) return 1;
+        return 0;
+    }
+}
 static int run(uint32_t how) { return hook_send(d.game, d.data, offsetof(struct hook, run), &how, 4); }
 static void over(const char *why, long number) { run(0); say("%s (%ld); the game runs on without it", why, number); go(OVER); d.ending = d.free; }     /* (then the game's own pace again) */
 
@@ -53,6 +66,11 @@ static void add(float sum[3], const unsigned char *at) {
 static uint32_t width(void) { return (uint32_t)(d.h.attribute[1] >> 32); }
 static uint32_t height(void) { return (uint32_t)d.h.attribute[2]; }
 
+static struct frames_tight tight(int way) { return (struct frames_tight){ (const uint64_t *)(uintptr_t)d.h.meta, (uint32_t)d.h.attribute[6], !(way & 2) }; }
+/* how unlike each other neighbours are, and how bright they are, in a row of n pixels: a picture is smooth, one that is read the wrong way is not */
+static void rough_of(const unsigned char *at, uint32_t n, int ten, float *rough, float *light) {
+    float before[3] = { 0 }; for (uint32_t p = 0; p < n; ++p) { uint32_t v; memcpy(&v, at + p * 4, 4); for (int k = 0; k < 3; ++k) { const float now = ten ? (float)(v >> (10 * k) & 1023) / 1023.f : (float)(v >> (8 * k) & 255) / 255.f; if (p) *rough += (now > before[k] ? now - before[k] : before[k] - now) / (3.f * (float)(n - 1)); *light += now / (3.f * (float)n); before[k] = now; } }
+}
 /* the same place in a picture of the game, wherever it lies: 8 x 8 pixels, or 8 of a row; *count: how many there are */
 static uint64_t place(uint32_t x, uint32_t y, uint32_t *count) { *count = d.h.old && !d.as.tiled ? 8 : 64; return d.h.data[0] + (d.h.old ? frames_old_at(&d.as, x, y) : ng_tiled_offset(width(), x, y)); }
 static void average(float sum[3], uint32_t n) { sum[0] = sum[1] = sum[2] = 0; for (uint32_t p = 0; p < n; ++p) { uint32_t v; memcpy(&v, came + p * 4, 4); for (int k = 0; k < 3; ++k) sum[k] += (d.ten ? (float)(v >> (10 * k) & 1023) / 1023.f : (float)(v >> (8 * k) & 255) / 255.f) / (float)n; } }
@@ -91,7 +109,7 @@ int director_step(unsigned ms) {
     if (!d.say) return 0;
     if (!hook_look(d.game, d.data, &d.h)) return hook_alive(d.game) ? 1 : 0;
     d.age += ms; d.clock += ms;
-    if (d.state > LOOK && d.state < OVER && (d.h.sets != d.sets || !d.h.first)) { say("the game set up its pictures anew"); go(LOOK); d.usual = 0; }
+    if (d.state > LOOK && d.state < OVER && (d.h.sets != d.sets || !d.h.first)) { say("the game set up its pictures anew"); go(LOOK); d.usual = 0; d.stage = 0; d.alike = 0; }
     switch (d.state) {
     case LOOK:
         if (d.free) { if (door(DOOR_CALL, d.h.fn_rate, NULL, 0, d.h.handle, own())) d.free = 0; return 1; }     /* (the game's own pace, until ours are there again) */
@@ -107,8 +125,37 @@ int director_step(unsigned ms) {
         if (!d.look && d.h.block && !d.h.fn_rate) { over("the console has no pace to give", 0); return 1; }
         if (!d.h.block || !d.h.first) { over(d.look ? "an old screen is not for this game yet" : "frame generation is not for this game yet", d.h.block ? d.h.joined : (long)d.h.block_why); return 1; }
         if (kernel_get_vmem_protection(d.game, (intptr_t)d.h.data[0], 16) < 0 || !(kernel_get_vmem_protection(d.game, (intptr_t)d.h.data[0], 16) & PROT_READ)) { over("its pictures cannot be read", kernel_get_vmem_protection(d.game, (intptr_t)d.h.data[0], 16)); return 1; }
-        d.tries = 0; if (!d.h.old) { go(BITS); return 1; }
+        d.tries = 0; if (!d.look && d.h.tight) { d.way = 0; d.same = 0; memset(d.ways, 0, sizeof(d.ways)); say("its pictures are compressed (%x; the first at %llx, its keys at %llx; %llx)", (unsigned)d.h.attribute[6], (unsigned long long)d.h.data[0], (unsigned long long)d.h.meta[0], (unsigned long long)d.h.clear); go(PEEK); return 1; }
+        if (!d.h.old) { go(BITS); return 1; }
         d.ten = (uint32_t)(d.h.attribute[4] >> 32) >> 24 == 0x88; d.as = (struct frames_old){ width(), height(), (uint32_t)d.h.attribute[1], !(d.h.attribute[0] >> 32), 0, d.ten }; go(LAYOUT); return 1;
+    case PEEK: {                                    /* compressed pictures cannot be read from here, so the chip makes them small in each way they may lie: 8 or 10 bits, and two for the keys. One of them looks like a picture */
+        enum { ROWS = 24, LONG = 64 };
+        if (!d.stage) {
+            if (!d.asked && !d.part && d.age < (d.way || d.tries ? 0u : 1000u)) return 1;
+            if (!d.part && !d.asked) { const struct frames_tight t = tight(d.way); const int e = frames_peek(width(), height(), d.h.block, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, d.way & 1, &t, made, &d.frames); if (e) { over("the work could not be laid out", e); return 1; } }
+            const int there = deliver(); if (there < 0) { over("what was sent did not arrive whole", d.part); return 1; }
+            if (!there) return 1;
+            d.same = 1; if (hook_send(d.game, d.data, offsetof(struct hook, program), d.frames.run, sizeof(d.frames.run)) != 0 || run(1) != 0) { over("it could not be started", 0); return 1; }
+            go(PEEK); d.stage = 1; d.made = d.h.made; return 1;
+        }
+        if (d.stage == 1) {
+            if (d.h.full) { over("the game has no room for our commands", (long)d.h.made); return 1; }
+            if (d.h.made - d.made < 8) { if (d.age > 15000) over("the chip does not keep up", (long)d.h.late); return 1; }
+            run(0); go(PEEK); d.stage = 2; d.made = d.h.flips; return 1;
+        }
+        if (d.stage == 2) { if (d.h.flips - d.made < 6) return 1; go(PEEK); d.stage = 3; return 1; }        /* (nothing of it is at work any more) */
+        const uint32_t i = d.part; if (!door(DOOR_GET, d.frames.image[0] + ((uint64_t)((480 * i + 240) / ROWS) * d.frames.pitch + 40 + (i * 7 + 3) % ROWS * 48) * 4, NULL, LONG * 4, 0, 0)) return 1;
+        rough_of(came, LONG, d.way & 1, &d.ways[d.way][0], &d.ways[d.way][1]); if (++d.part < ROWS) return 1;
+        d.ways[d.way][0] /= ROWS; d.ways[d.way][1] /= ROWS; d.stage = 0; if (++d.way < 4) { go(PEEK); return 1; }
+        int best = 0; for (int k = 1; k < 4; ++k) if (d.ways[k][0] < d.ways[best][0] * .98f) best = k;
+        const float smooth = d.ways[best][0], bits = d.ways[best ^ 1][0], keys = d.ways[best ^ 2][0]; const int bright = d.ways[best][1] > .06f && smooth > .0001f && smooth < .12f, sure = bright && bits > 1.6f * smooth;
+        if (d.tries % 10 == 0 || sure) say("read in four ways, %.4f %.4f %.4f %.4f rough, %.3f bright", (double)d.ways[0][0], (double)d.ways[1][0], (double)d.ways[2][0], (double)d.ways[3][0], (double)d.ways[best][1]);
+        d.alike = sure && keys <= 1.6f * smooth ? d.alike + 1 : 0;      /* (both ways for the keys the same: then nothing is compressed right now) */
+        if (!sure || (keys <= 1.6f * smooth && d.alike < 6)) { d.way = 0; memset(d.ways, 0, sizeof(d.ways)); if (++d.tries >= LOOKS / 2) over("its pictures do not tell how they are compressed", (long)(smooth * 10000)); else go(PEEK); return 1; }
+        if (keys <= 1.6f * smooth) best &= 1;
+        d.ten = best & 1; d.way = best; d.rough[0] = smooth; say("%d bits a colour, the keys %s, after %d looks", d.ten ? 10 : 8, best & 2 ? "plainly" : "as the drawing half lays them", d.tries + 1);
+        const struct frames_tight t = tight(best); const int e = frames_build(width(), height(), d.h.block, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, d.ten, &t, made, &d.frames); if (e) { over("the work could not be laid out", e); return 1; }
+        d.tries = 0; say("the work: %zu bytes, %u commands", d.frames.size, d.frames.run[0].words_all); go(SEND); d.own_flips = d.h.flips; d.own_ms = 0; return 1; }
     case LAYOUT:
         if (!d.asked && !d.part && d.age < 1000) return 1;
         if (d.as.tiled) {
@@ -127,7 +174,7 @@ int director_step(unsigned ms) {
         memcpy((unsigned char *)pixels + d.part * HOOK_CHUNK, came, HOOK_CHUNK); if (++d.part < SAMPLES) return 1;
         { const int bits = frames_bits(pixels, SAMPLES * HOOK_CHUNK / 4); if (!bits) { if (++d.tries >= LOOKS) over("its pictures do not tell how they are stored", (long)pixels[0]); else { d.part = 0; d.age = 0; } return 1; }
           d.ten = bits == 10; say("%d bits a colour (%08x %08x), after %d looks", bits, pixels[0], pixels[SAMPLES * HOOK_CHUNK / 4 - 1], d.tries + 1); }
-        { const int e = d.look ? frames_crt(d.look, width(), height(), d.h.block, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, d.ten, made, &d.frames) : frames_build(width(), height(), d.h.block, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, d.ten, made, &d.frames); if (e) { over("the work could not be laid out", e); return 1; } }
+        { const int e = d.look ? frames_crt(d.look, width(), height(), d.h.block, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, d.ten, made, &d.frames) : frames_build(width(), height(), d.h.block, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, d.ten, NULL, made, &d.frames); if (e) { over("the work could not be laid out", e); return 1; } }
         say("the work: %zu bytes, %u commands", d.frames.size, d.frames.run[0].words_all); go(SEND); d.own_flips = d.h.flips; d.own_ms = 0; return 1;
     case SEND: case CHECK: {                        /* (meanwhile: how many pictures the game makes on its own) */
         d.own_ms += ms;
@@ -156,6 +203,14 @@ int director_step(unsigned ms) {
         float far, light; if (!alike(&far, &light)) return 1;
         if (d.tries % 15 == 0) say("the small picture against the game's: %.3f apart, brightness %.3f", (double)far, (double)light);
         if (light < .06f || far > .1f) { if (++d.tries > TRIES) { over("the small picture is not the game's", (long)(far * 1000)); return 1; } go(COMPARE); return 1; }      /* (dark, or it moves fast: once more) */
+        go(SHOW); return 1;
+    } else if (d.h.tight) {                         /* the game's cannot be read here: ours has to look like a picture, as the small one did */
+        if (!door(DOOR_GET, sample(d.frames.image[FG_OURS], d.part, width(), height()), NULL, HOOK_CHUNK, 0, 0)) return 1;
+        if (!d.part) d.far = d.light = 0;
+        for (uint32_t i = 0; i < HOOK_CHUNK / 64; ++i) for (uint32_t y = 0; y < 4; ++y) rough_of(came + i * 64 + y * 16, 4, d.ten, &d.far, &d.light);     /* (4 x 4 pixels lie together) */
+        if (++d.part < SAMPLES) return 1;
+        const float n = SAMPLES * HOOK_CHUNK / 16; d.far /= n; d.light /= n; if (d.tries % 15 == 0) say("our picture is %.4f rough, %.3f bright", (double)d.far, (double)d.light);
+        if (d.light < .06f || d.far > .02f + 1.5f * d.rough[0]) { if (++d.tries > TRIES) { over("our picture is not like the game's", (long)(d.far * 1000)); return 1; } go(COMPARE); return 1; }
         go(SHOW); return 1;
     } else {                                        /* the same places in the game's picture and in ours */
         const uint32_t ours = d.part & 1; if (!door(DOOR_GET, sample(ours ? d.frames.image[FG_OURS] : d.h.data[0], d.part / 2, width(), height()), NULL, HOOK_CHUNK, 0, 0)) return 1;

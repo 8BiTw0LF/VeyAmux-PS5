@@ -53,13 +53,15 @@ struct hook {                                       /* in the game's memory. Sma
     volatile uint32_t block_why, first;             /* first: the number of our first picture on the screen, 0: they are not there */
     volatile uint32_t run;                          /* 0 nothing, 1 the work without showing it, 2 shown */
     uint32_t old;                                   /* a PS4 game */
-    uint32_t crt, bytes, room;                      /* 1: an old screen, not frame generation; how much memory it takes, and for how many of the game's pictures that is */
+    uint32_t crt, tight;                            /* tight: the pictures are compressed; their keys are at meta, ours at keys (all "not compressed") */
+    uint32_t bytes, room;                      /* 1: an old screen, not frame generation; how much memory it takes, and for how many of the game's pictures that is */
     volatile uint32_t value, last, made, shown, late, full;     /* the counter; the buffer before; pictures worked on, shown, left out as the chip was behind; no room for commands */
     /* a PS4 game: how it shows its pictures (by each of three calls), and how the last list of commands of one of them looked: how many lists, its words, where
      * the console's place in it begins (0: not found), the words there and at its end; odd: pictures left alone as that was not found */
     volatile uint32_t ways[3], lists, words, place, ends[8], odd;
     /* a PS5 game: the pace it asked for (at 60 Hz: 0 every refresh, 1 every second one); twice: 1 when the screen runs at 120 Hz now, so its wish counts double, 2 when the game saw that and asked anew; what it gave its last picture */
     volatile int32_t wish; volatile uint32_t twice, half, unused; volatile uint64_t arg;
+    volatile uint64_t keys, clear;                  /* clear: the attribute's eighth word: a colour some blocks may stand for */
     struct frames_run program[FRAMES_PROGRAMS];
     struct door door;
 };
