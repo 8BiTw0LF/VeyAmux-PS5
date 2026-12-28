@@ -1,6 +1,6 @@
 // The frame generation films get (app/between, finer, with MihawkGen's network and the guard), measured on a PC as it runs in VeyAmux: of a clip
 // only every other picture is given, and the one made between two of them is compared with the real one.
-//   tools/film-quality.sh CLIP.rgba WIDTH HEIGHT [PICTURES] [OUT.ppm]      FG_FINE=0: at a quarter; FG_NET=0: without the network
+//   tools/film-quality.sh CLIP.rgba WIDTH HEIGHT [PICTURES] [OUT.ppm]      FG_FINE=0: at a quarter; FG_NET=0: without the network; FG_CALM=0: without anti-flicker
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -20,13 +20,15 @@ int main(int argc, char **argv) {
     volkLoadDevice(dev.logicalDevice); VkQueue queue; vkGetDeviceQueue(dev.logicalDevice, dev.queueFamilyIndices.graphics, 0, &queue); vey::Gpu g; g.open(&dev, queue);
     vey::Between between; std::string error; if (!between.open(&dev, root + "/shaders/glsl/veyamux/fg-", W, H, 2, error, !off("FG_FINE"), off("FG_NET") ? "" : root + "/title/assets/network.fgw")) { std::puts(error.c_str()); return 1; }
     if (!error.empty()) std::puts(error.c_str());
-    vey::Picture out, given[3]; g.make(out, W, H, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT); vks::Buffer back; const size_t bytes = size_t(W) * H * 4;
+    vey::Picture out, given[3], calmed[3]; g.make(out, W, H, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT); vks::Buffer back; const size_t bytes = size_t(W) * H * 4;
     dev.createBuffer(VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &back, bytes); back.map();
+    for (vey::Picture &p : calmed) g.make(p, W, H, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT); const bool calm = !off("FG_CALM") && !off("FG_FINE");
     std::ifstream clip(argv[2], std::ios::binary); std::vector<uint8_t> a(bytes), r(bytes), b(bytes); if (!clip.read(reinterpret_cast<char *>(a.data()), std::streamsize(bytes))) return 1;
     g.upload(given[0], a.data(), W, H, 4); double sum = 0, count = 0, sumMove = 0, moved = 0; int made = 0;
     while (made < most && clip.read(reinterpret_cast<char *>(r.data()), std::streamsize(bytes)) && clip.read(reinterpret_cast<char *>(b.data()), std::streamsize(bytes))) {
         ++made; g.destroy(given[made % 3]); g.upload(given[made % 3], b.data(), W, H, 4); const VkCommandBuffer cmd = dev.createCommandBuffer(VK_COMMAND_BUFFER_LEVEL_PRIMARY, true);
-        vey::Gpu::to(cmd, out, VK_IMAGE_LAYOUT_GENERAL, true); between.record(cmd, uint32_t(made & 1), made, given[(made - 1) % 3].view, given[made % 3].view, .5f, out.view); vey::Gpu::to(cmd, out, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        vey::Gpu::to(cmd, out, VK_IMAGE_LAYOUT_GENERAL, true); const vey::Between::Calm c3{ given[(made - 1) % 3].view, given[made > 1 ? (made + 1) % 3 : 0].view, made > 1, &calmed[made % 3] };
+        between.record(cmd, uint32_t(made & 1), made, calm && made > 1 ? calmed[(made - 1) % 3].view : given[(made - 1) % 3].view, given[made % 3].view, .5f, out.view, calm ? &c3 : nullptr); vey::Gpu::to(cmd, out, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         VkBufferImageCopy c{}; c.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }; c.imageExtent = { W, H, 1 }; vkCmdCopyImageToBuffer(cmd, out.image, out.layout, back.buffer, 1, &c); dev.flushCommandBuffer(cmd, queue);
         const uint8_t *o = static_cast<const uint8_t *>(back.mapped);
         if (made == most / 2 && argc > 6) { FILE *p = std::fopen(argv[6], "wb"); std::fprintf(p, "P6\n%u %u\n255\n", W, H); for (size_t i = 0; i < bytes; i += 4) std::fwrite(o + i, 1, 3, p); std::fclose(p); }

@@ -69,6 +69,16 @@ int main(int argc, char **argv) {
         std::printf("-- %s\n", name); Player p; if (chip) p.room = &room; p.open(dir + "/" + name, {}, 0); check(until(p, Player::State::Playing, 20) && !p.info().chip, "a rarer kind opens"); if (p.state() != Player::State::Playing) continue;
         Run r{ p }; r.rate = p.info().rate; r.go(3); check(r.moments > 200 && r.worst < (name[0] == 'o' ? 1.1 : .1) && !r.jumps, "with the right pictures", r.worst); check(std::fabs(r.beep - 2) < .08, "and its sound", r.beep);
     }
+    // an even pace: a picture every four refreshes (five at 24), though the file rounds its times and the sound's clock is not the screen's
+    for (const char *name : { "vp9.webm", "h264.mkv" }) {
+        Player p; if (chip) p.room = &room; p.open(dir + "/" + name, {}, 0); check(until(p, Player::State::Playing, 20), name); const int want = int(std::lround(120 / p.info().rate)); int64_t number = 0; int held = 0, odd = 0, seen = 0; double samples = 0, part = -1; int uneven = 0;
+        auto next = std::chrono::steady_clock::now(); for (int i = 0; i < 960; ++i) {
+            next += std::chrono::nanoseconds(8341667); std::this_thread::sleep_until(next); Player::Moment m; const bool there = p.moment(1 / 119.88, m, 120); for (; samples < i * 400.4; samples += 256) { int16_t s[512] = {}; p.audio(s, 256); }
+            if (!there || p.waiting()) continue;
+            if (m.number != number) { if (++seen > 3) odd += held != want; number = m.number; held = 0; part = -1; } if (m.to) { uneven += m.part <= part; part = m.part; } ++held;
+        }
+        check(seen > 150 && odd <= 4 && uneven <= 2, "each picture stays as long as the others", seen * 100 + odd * 10 + uneven);
+    }
     // surround: each speaker of the film is heard where it stands, in the console's order (front left, right, middle, low, side left, right, back left, right)
     for (const char *name : { "wide.mkv", "six.mkv" }) for (const int way : { 0, 1, 2 }) {          // 0 eight speakers, 1 two, 2 headphones
         const bool wide = name[0] == 'w'; const int of = way == 0 ? 8 : 2, n = wide ? 8 : 6; Player p; if (chip) p.room = &room; p.open((web.empty() ? dir : web) + "/" + name, {}, 0); if (!until(p, Player::State::Playing, 20)) { check(false, "it opens"); continue; }

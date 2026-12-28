@@ -79,11 +79,12 @@ void Player::begin(const Reel &reel, const std::string &path) {
     av_log_set_level(AV_LOG_FATAL); reel_ = reel;
     stop_ = false; paused_ = false; waiting_ = true; seekTo_ = -1; clock_ = reel.start; duration_ = reel.duration; error_.clear(); info_ = {}; bytes_ = 0; read_ = 0; numbered_ = 0; serial_ = counted_ = 0; heardOn_ = false; from_ = 0; videoEnd_ = allRead_ = false;
     heardAt_ = 0; heard_.clear(); heardOf_ = 2; heardWide_ = false; head_.clear(); stretch_.clear(); speed_ = 1; rolling_ = false; silent_ = true; soundStreams_.clear(); soundNames_.clear(); words_.clear(); sound_ = 0; wantedSound_ = -1; subtitle_ = -1; state_ = State::Opening;
-    reader_ = std::thread([this, reel, path] { read(reel, path); });
+    ++epoch_; dry_ = 0; moved_ = 0; paced_ = false; sounding_ = false; pump_ = std::thread([this] { pump(); }); reader_ = std::thread([this, reel, path] { read(reel, path); });
 }
 void Player::close() {
     { std::lock_guard l(m_); stop_ = true; } for (const auto &x : { reel_.picture, reel_.sound }) if (x) x->stop(); cv_.notify_all();
     if (reader_.joinable()) reader_.join();
+    if (pump_.joinable()) { pump_.join(); if (dry_ || moved_) logLine("film: the sound ran dry %d times, the pictures were moved by a refresh %d times", dry_.load(), moved_); }
     if (decoder_.joinable()) {
         while (decoding_ && !(chip_ && chip_->stuck())) std::this_thread::sleep_for(std::chrono::milliseconds(2));
         if (decoding_) { chip_->leave(); decoder_.detach(); decoding_ = false; } else decoder_.join();
@@ -94,7 +95,7 @@ void Player::close() {
 }
 void Player::clear() {
     for (Piece &p : pieces_) av_packet_free(&p.packet);
-    pieces_.clear(); bytes_ = 0; heard_.clear(); heardAt_ = 0; stretch_.clear(); rolling_ = false; videoEnd_ = allRead_ = false; ++serial_;
+    pieces_.clear(); bytes_ = 0; heard_.clear(); heardAt_ = 0; stretch_.clear(); rolling_ = false; videoEnd_ = allRead_ = false; ++serial_; ++epoch_;
 }
 
 bool Player::sounding(AVFormatContext *f, int stream) {
@@ -259,12 +260,12 @@ struct Plain {
 };
 }  // namespace
 void Player::decode() {
-    Plain plain;
+    Plain plain; double steady = -1;
     AVFrame *f = av_frame_alloc(); int serial = 0; bool ended = false, skip = false; int bad = 0; const std::shared_ptr<ChipDecoder> chip = chip_;       // skip: what comes belongs to the chip still
     while (!stop_) {
         Piece piece{};
         { std::unique_lock l(m_); cv_.wait(l, [&] { return stop_ || !pieces_.empty() || serial != serial_; }); if (stop_) break;
-          if (serial != serial_) { serial = serial_; l.unlock(); ended = skip = false; if (!chip_) avcodec_flush_buffers(video_); else if (!chip->again()) { if (chip->left()) return; software("the chip did not start again"); skip = true; } continue; }
+          if (serial != serial_) { serial = serial_; l.unlock(); ended = skip = false; steady = -1; if (!chip_) avcodec_flush_buffers(video_); else if (!chip->again()) { if (chip->left()) return; software("the chip did not start again"); skip = true; } continue; }
           piece = pieces_.front(); pieces_.pop_front(); if (piece.packet) bytes_ -= size_t(piece.packet->size); }
         cv_.notify_all();
         if (skip) { av_packet_free(&piece.packet); continue; }
@@ -273,9 +274,11 @@ void Player::decode() {
         ended = !piece.packet; av_packet_free(&piece.packet);
         if (e < 0 && e != AVERROR_EOF && ++bad <= 5) logLine("film: a picture could not be read: %s", why(e).c_str());
         while ((chip_ ? chip->receive(f) : avcodec_receive_frame(video_, f)) >= 0) {
-            const double at = f->best_effort_timestamp == AV_NOPTS_VALUE ? -1 : double(f->best_effort_timestamp) * videoBase_ - begin_; if (!chip_) plain.make(f);
+            double at = f->best_effort_timestamp == AV_NOPTS_VALUE ? -1 : double(f->best_effort_timestamp) * videoBase_ - begin_; if (!chip_) plain.make(f);
             std::unique_lock l(m_); cv_.wait(l, [&] { return stop_ || serial != serial_ || shown_.size() < kPictures; });
             if (stop_ || serial != serial_) { av_frame_unref(f); break; }
+            // (many files round their times to whole milliseconds: at a steady rate they are put right again)
+            if (info_.rate > 0 && at >= 0) { if (const double next = steady + 1 / info_.rate; steady >= 0 && std::fabs(at - next) < .0012) at = next + (at - next) * .02; steady = at; }
             const double step = info_.rate > 0 ? 1 / info_.rate : .04, when = at >= 0 ? at : shown_.empty() ? from_ : shown_.back().at + step;
             if (when + step * .5 < from_) { av_frame_unref(f); continue; }              // (on the way to where it was asked to go)
             AVFrame *keep = av_frame_alloc(); av_frame_move_ref(keep, f); if (counted_ != serial) { counted_ = serial; ++numbered_; }     // (nothing lies between this one and the one before the seek)
@@ -287,7 +290,14 @@ void Player::decode() {
     av_frame_free(&f); decoding_ = false;
 }
 
-bool Player::moment(double dt, Moment &out) {
+double Player::pace(double t, double dt, double refresh) {
+    const double each = speed_ / refresh, step = info_.rate > 0 ? 1 / info_.rate : 0, times = std::round(step / each); const bool even = times >= 1 && std::fabs(step / each - times) < .04 && !shown_.empty(); const double unit = even ? step / times : each;
+    if (!paced_ || std::fabs(t - seen_) > 4 * unit) { paced_ = true; seen_ = t; }
+    else { seen_ += std::max(1., std::round(dt * refresh)) * unit; if (std::fabs(t - seen_) > 1.1 * unit) { seen_ += std::copysign(unit, t - seen_); ++moved_; } }
+    if (even) { const double first = shown_.front().at; seen_ = first + (std::floor((seen_ - first) / unit) + .5) * unit; }      // (in the middle of a refresh's time: no rounding tips it over)
+    return seen_;
+}
+bool Player::moment(double dt, Moment &out, double refresh) {
     std::unique_lock l(m_); const State s = state_; if (s != State::Playing && s != State::Ended) return false;
     // after a seek the old picture stays until the first new one is there
     for (size_t i = shown_.size(); i-- > 1;) if (shown_[i].serial != serial_) { av_frame_free(&shown_[i].frame); shown_.erase(shown_.begin() + std::ptrdiff_t(i)); }
@@ -296,37 +306,57 @@ bool Player::moment(double dt, Moment &out) {
         const bool go = seekTo_ < 0 && ((ready >= std::min<size_t>(3, kPictures - 1 - old) && (silent_ || sound > .15 || allRead_)) || (videoEnd_ && allRead_));
         waiting_ = !go; if (go && !rolling_) { rolling_ = true; if (ready) clock_ = std::max(shown_[old].at, from_); }
         if (go && stale && ready) { av_frame_free(&shown_.front().frame); shown_.pop_front(); }
-        if (!go) { l.unlock(); cv_.notify_all(); l.lock(); if (shown_.empty()) return false; out = { shown_.front().frame, nullptr, shown_.front().number, 0, 0 }; return true; }
+        paced_ = false; if (!go) { l.unlock(); cv_.notify_all(); l.lock(); if (shown_.empty()) return false; out = { shown_.front().frame, nullptr, shown_.front().number, 0, 0 }; return true; }
     }
+    double see = refresh > 0 && paced_ ? seen_ : clock_.load();
     if (!paused_ && s == State::Playing) {
-        double t = clock_ + dt * speed_; const double heard = heardTime_ - 2 * 256. / kRate;
+        double t = clock_ + dt * speed_; const double heard = heardTime_ - (2 * 256. + ready_ * speed_) / kRate;
         if (!silent_ && heard_.size() > heardAt_ && heardOn_) { const double off = heard - t; t += std::fabs(off) > .2 ? off : std::fabs(off) > .015 ? off * .03 : off * .002; }
         const double last = shown_.empty() ? t : shown_.back().at;
         if (shown_.size() < 2 && !videoEnd_ && t > last + .1) { t = last; rolling_ = false; waiting_ = true; }     // the network is too slow: wait for more
-        clock_ = t;
+        clock_ = t; see = refresh > 0 ? pace(t, dt, refresh) : t;
         if (videoEnd_ && shown_.size() < 2 && t > last + .1 && (silent_ || heard_.size() == heardAt_)) state_ = State::Ended;
     }
-    while (shown_.size() > 1 && shown_[1].at <= clock_) { av_frame_free(&shown_.front().frame); shown_.pop_front(); }
+    while (shown_.size() > 1 && shown_[1].at <= see) { av_frame_free(&shown_.front().frame); shown_.pop_front(); }
     if (shown_.empty()) return false;
     out = { shown_[0].frame, nullptr, shown_[0].number, 0, 0 };
-    if (shown_.size() > 1 && shown_[1].number == shown_[0].number + 1) { const double step = shown_[1].at - shown_[0].at; if (step > .004 && step < .11) { out.to = shown_[1].frame; out.step = step; out.part = std::clamp((clock_ - shown_[0].at) / step, 0., 1.); } }
+    if (shown_.size() > 1 && shown_[1].number == shown_[0].number + 1) { const double step = shown_[1].at - shown_[0].at; if (step > .004 && step < .11) { out.to = shown_[1].frame; out.step = step; out.part = std::clamp((see - shown_[0].at) / step, 0., 1.); } }
     l.unlock(); cv_.notify_all(); return true;
 }
 
-void Player::audio(int16_t *to, int count, int channels, bool head) {
-    // (whoever has it is done in a moment; a round left out would be heard as a crack)
-    std::unique_lock l(m_, std::try_to_lock); for (int i = 0; i < 40 && !l; ++i) { std::this_thread::sleep_for(std::chrono::microseconds(50)); (void)l.try_lock(); }
-    if (!l || state_ != State::Playing) return;
-    heardOn_ = rolling_ && !paused_ && !silent_; if (!heardOn_) return;
+int Player::mix(int16_t *to, int count, int channels, bool head) {
+    std::unique_lock l(m_); heardOn_ = state_ == State::Playing && rolling_ && !paused_ && !silent_; sounding_ = heardOn_ && !waiting_; if (!heardOn_) return 0;
     const size_t of = size_t(heardOf_); size_t have = heardCount(); const double off = heardTime_ - clock_;
     if (off < -.2 && have) { const size_t skip = std::min(have, size_t(-off * kRate)); heardAt_ += skip * of; heardTime_ += double(skip) / kRate; have -= skip; }    // it is behind (after a pause in the network)
-    else if (off > .2) return;                         // it is not its time yet
+    else if (off > .2) return 0;                       // it is not its time yet
+    int made;
     if (const double speed = speed_; std::fabs(speed - 1) > .01) {
-        stretched_.resize(size_t(count) * of); size_t made = 0; const size_t used = stretch_.pull(heard_.data() + heardAt_, have, of, speed, stretched_.data(), size_t(count), made);
-        speakers(stretched_.data(), int(made), heardOf_, to, channels, head ? &head_ : nullptr); heardAt_ += used * of; heardTime_ += double(used) / kRate; l.unlock(); cv_.notify_all(); return;
+        stretched_.resize(size_t(count) * of); size_t n = 0; const size_t used = stretch_.pull(heard_.data() + heardAt_, have, of, speed, stretched_.data(), size_t(count), n);
+        speakers(stretched_.data(), int(n), heardOf_, to, channels, head ? &head_ : nullptr); heardAt_ += used * of; heardTime_ += double(used) / kRate; made = int(n);
+    } else { made = int(std::min(have, size_t(count))); speakers(heard_.data() + heardAt_, made, heardOf_, to, channels, head ? &head_ : nullptr); heardAt_ += size_t(made) * of; heardTime_ += double(made) / kRate; }
+    ready_ += made; block_[put_ % kBlocks].epoch = epoch_; l.unlock(); cv_.notify_all(); return made;
+}
+void Player::pump() {
+    while (!stop_) {
+        const unsigned at = put_; int made = 0; Block &b = block_[at % kBlocks];
+        if (at - got_.load(std::memory_order_acquire) < unsigned(kReady)) { b.channels = channels_; std::memset(b.s, 0, sizeof(b.s)); made = b.count = mix(b.s, kBlock, b.channels, forHead_); if (made) put_.store(at + 1, std::memory_order_release); }
+        if (!made) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    const size_t n = std::min(have, size_t(count)); speakers(heard_.data() + heardAt_, int(n), heardOf_, to, channels, head ? &head_ : nullptr);
-    heardAt_ += n * of; heardTime_ += double(n) / kRate; l.unlock(); cv_.notify_all();
+}
+void Player::audio(int16_t *to, int count, int channels, bool head) {      // no lock in here: this one must never wait
+    channels_ = channels; forHead_ = head; int n = 0;
+    while (n < count) {
+        const unsigned at = got_; if (at == put_.load(std::memory_order_acquire)) break;
+        const Block &b = block_[at % kBlocks]; const int left = b.count - blockAt_;
+        if (b.epoch == epoch_ && b.channels == channels && left > 0) {
+            const int k = std::min(left, count - n);
+            for (int i = 0; i < k; ++i) { const float up = rise_ < 96 ? float(rise_++) / 96 : 1; for (int c = 0; c < channels; ++c) { const int16_t v = b.s[(blockAt_ + i) * channels + c]; int16_t &x = to[(n + i) * channels + c]; x = int16_t(std::clamp(int(x) + int(float(v) * up), -32768, 32767)); last_[c] = v; } }
+            n += k; blockAt_ += k; ready_ -= k; if (blockAt_ < b.count) break; blockAt_ = 0; got_.store(at + 1, std::memory_order_release);
+        } else { ready_ -= std::max(0, left); blockAt_ = 0; got_.store(at + 1, std::memory_order_release); }
+    }
+    // it stops here: it dies away and comes back softly, as a sudden edge is heard as a crack
+    if (n < count) { if (heardLast_) { if (sounding_ && epoch_ == heardEpoch_) ++dry_; for (int i = n; i < count; ++i) for (int c = 0; c < channels; ++c) { int16_t &x = to[i * channels + c]; x = int16_t(std::clamp(int(x) + int(float(last_[c]) * std::exp(-float(i - n) / 24)), -32768, 32767)); } } rise_ = 0; }
+    heardLast_ = n == count; if (n) heardEpoch_ = epoch_;
 }
 
 // ---- subtitles

@@ -520,7 +520,7 @@ private:
     void film(VkCommandBuffer cmd) {
         if (app_.filmStarted) { app_.filmStarted = false; app_.filmPicture = false; film_.begin(); }
         const double refresh = demoRate_, dt = app_.test ? 1 / refresh : std::max(1., std::round(std::min(double(frameTimer), .25) * refresh)) / refresh; Player::Moment m;
-        if (!app_.player.moment(dt, m)) return;
+        if (!app_.player.moment(dt, m, refresh)) return;
         if (app_.player.paused()) m.to = nullptr;
         Picture *p = film_.draw(cmd, currentBuffer, m, app_.set.smooth, refresh, true); app_.filmPicture = p != nullptr; app_.filmGenerating = film_.generating(); if (!p) return;
         app_.filmAspect = float(std::clamp(app_.player.info().aspect, .3, 5.)); write(uiSet_[currentBuffer], 6, *p, smooth_);

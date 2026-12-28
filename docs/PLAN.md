@@ -39,6 +39,8 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
      - **Live med lyden for sig:** lydlisten kan være ren AAC, hvor kun et ID3-mærke siger tiden (`Hls::unwrap`, `Player::shift_`).
      - **Hardware-afkodning** (`chip.cpp`, `sceVideodec2`): H.264, HEVC og VP9; chippen skriver direkte i Vulkans hukommelse. AV1 går på processoren.
        Siger chippen nej, fortsætter FFmpeg samme sted. Svarer den slet ikke, bruges den ikke igen, før VeyAmux genstartes. Loggen: `film: decoded by`.
+     - **Lyden:** konsollen læser et stykke lyd, efter at kaldet er vendt tilbage, så `platform.c` skifter mellem fire buffere (én gav knas). Filmens lyd
+       laves af sin egen tråd 32 ms forud (`Player::pump`); konsollens lydtråd venter aldrig på nogen. Loggen: `film: the sound ran dry`.
      - **Surround:** otte kanaler til konsollen (format 2; for, midte, bas, side, bag) eller virtuel surround til hovedtelefoner (`head.cpp`, KEMAR-målinger).
        Valget ligger i Indstillinger og på op/ned under filmen. Afviser konsollen otte kanaler, bliver det stereo. Loggen: `audio: 8 channels`.
      - Prøvet på pc med en opdigtet chip (`tests/videodec2_fake.cpp`), også når den fejler eller hænger. **Ikke prøvet på konsollen.**
@@ -67,7 +69,9 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
    - **`app/between`** er den fælles vej: den kører listen af trin fra `framegen/veyamux/plan.c` i titlens Vulkan, på to billeder i enhver størrelse fra
      512 x 384. Testen og retro-spillene bruger den nu; video og streams skal også. **Film og streams** får fra 28. december MihawkGens netværk ved siden af, som Linux
      har haft som standard siden 2.5.1, og en vagt (`doubt.hlsl`, `guard.hlsl`): hvor ingen bevægelse passer, bliver filmens eget billede stående, så der ikke
-     kommer ghosting. `tools/film-quality.sh` måler den. Er den for dyr på konsollen, slår den netværket fra selv (loggen: `film: ... ms for each added picture`).
+     kommer ghosting. `tools/film-quality.sh` måler den. Først dæmpes flimmer (`calm.hlsl`, Linux'
+     LxDeflicker), og takten er jævn (`Player::pace`): tider afrundet til millisekunder rettes, og hvert billede står lige mange opdateringer. Målt på
+     PS5 Pro: 4,3-4,7 ms i 4K, 3,1 i 1440p, 2,3 i 1080p. Er den for dyr på konsollen, slår den netværket fra selv (loggen: `film: ... ms for each added picture`).
      Til retro-spil og testen er MihawkGen ikke med: på samme klip i 720p gav den 33,02 dB mod
      34,94 dB for vores egen. På tegnet pixelgrafik (256 x 224 forstørret 4 gange) giver vores 35,1 dB. Farten på konsollen er ikke målt.
 3b. **Frame generation vælges i spillisten**, før spillet starter (27. december 2026). Der er ingen menu i selve spillet: et vindue ovenpå kan

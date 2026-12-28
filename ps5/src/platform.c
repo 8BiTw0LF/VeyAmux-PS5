@@ -403,8 +403,11 @@ static void *
 audio_main(void *unused)
 {
    (void)unused;
-   static int16_t grain[AUDIO_GRAIN * 8] __attribute__((aligned(64)));
-   unsigned errors = 0;
+   /* The console reads a grain after the call that hands it over has come back
+    * (until the next one has): so they take turns, and none is written into
+    * while it is heard. */
+   static int16_t grains[4][AUDIO_GRAIN * 8] __attribute__((aligned(64)));
+   unsigned errors = 0, turn = 0;
    while (atomic_load(&audio_running)) {
       const int wanted = atomic_load(&audio_wanted);
       if (wanted != audio_now) {
@@ -420,6 +423,7 @@ audio_main(void *unused)
             atomic_store(&audio_wanted, 2);
          }
       }
+      int16_t *const grain = grains[turn++ & 3];
       memset(grain, 0, sizeof(int16_t) * AUDIO_GRAIN * (size_t)audio_now);
       audio_fill(grain, AUDIO_GRAIN, audio_now, audio_user);
       /* Blocks for one grain: this is what paces the thread. An output that

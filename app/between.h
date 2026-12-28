@@ -21,15 +21,19 @@ public:
     // One picture between two: at t (0 the earlier, 1 the later). All three have the size it was opened with; the two are ready for sampling,
     // `out` is in the general layout. number: the later one's, counted up by one for every picture there is, so that work on the earlier one is
     // not done again, nor taken for that of another. The same two again with another t costs little.
-    void record(VkCommandBuffer cmd, uint32_t slot, int64_t number, VkImageView before, VkImageView after, float t, VkImageView out);
+    // calm: anti-flicker for the later one first (only when opened `fine`): the earlier one and the one before it as they were, whether that is there,
+    // and where the calmed picture goes (it is ready for sampling then, and should be `before` the next time)
+    struct Calm { VkImageView earlier, first; bool history; Picture *out; };
+    void record(VkCommandBuffer cmd, uint32_t slot, int64_t number, VkImageView before, VkImageView after, float t, VkImageView out, const Calm *calm = nullptr);
     ~Between() { close(); }
 private:
-    enum { kSets = 2 * FG_PASSES + 2, kMixed = FG_SHADERS, kDoubt, kGuard, kShaders };      // (the last three only with the network)
+    enum { kSets = 2 * FG_PASSES + 3, kMixed = FG_SHADERS, kDoubt, kGuard, kCalm, kShaders };      // (kMixed to kGuard only with the network, kCalm only when fine)
     void run(VkCommandBuffer cmd, uint32_t slot, int side, int from, int to);
     vks::VulkanDevice *device_ = nullptr;
     fg_plan plan_{};
     Picture image_[FG_IMAGES]; VkImageView now_[FG_WORK] = {}; bool fresh_ = true;
     VkSampler sampler_ = VK_NULL_HANDLE; VkDescriptorPool pool_ = VK_NULL_HANDLE; VkDescriptorSetLayout layout_[kShaders] = {}; VkPipelineLayout pipeLayout_[kShaders] = {}; VkPipeline pipe_[kShaders] = {};
+    Picture aligned_[2]; int turn_ = 0; int64_t calmed_ = -1; void calm(VkCommandBuffer cmd, uint32_t slot, int64_t number, int field, VkImageView after, const Calm &c);
     Picture mixed_, doubt_;                            // with the network: the picture before the last word (framegen/veyamux/guard.hlsl)
     fg_context *net_ = nullptr; VkImageView field_[2] = {}; int kind(const fg_pass &p) const { return net_ && p.shader == FG_BETWEEN ? int(kMixed) : p.shader; }
     std::vector<VkDescriptorSet> sets_; vks::Buffer numbers_; uint32_t slots_ = 0;
