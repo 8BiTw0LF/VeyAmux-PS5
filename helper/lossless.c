@@ -25,7 +25,7 @@ int lossless_open_memory(void *from, size_t bytes, struct lossless *out) {
     if ((state = ng_graph_open(&graph, file, bytes, h->frame_w, h->frame_h, 2, LOSSLESS_PROGRAMS, 0x10000)) != 0) return state;
     uint32_t most[NGP_LIST_KINDS] = { 0, 0 }; for (uint32_t i = 0; i < h->list_count; ++i) { const uint32_t n = ng_graph_list_words(&graph, i, 0); uint32_t *const of = &most[graph.lists[i].kind]; if (n > *of) *of = n; }
     if (most[NGP_REAL] + 2 * most[NGP_ADDED_LIST] + 256 > PROGRAM_WORDS) return state = TOO_BIG;
-    const uint64_t reach = UP(FIXED + UP(graph.fixed_bytes, 0x1000) + LOSSLESS_PROGRAMS * PROGRAM_BYTES, 0x10000); if (reach > 0x4000000 || graph.images_bytes > 0x60000000ull) return state = TOO_BIG;
+    const uint64_t reach = UP(FIXED + UP(graph.fixed_bytes, 0x1000) + FRAMES_PANEL + LOSSLESS_PROGRAMS * PROGRAM_BYTES, 0x10000); if (reach > 0x4000000 || graph.images_bytes > 0x60000000ull) return state = TOO_BIG;
     as.width = h->frame_w; as.height = h->frame_h; as.reach = reach < FRAMES_CRT_BYTES ? FRAMES_CRT_BYTES : (uint32_t)reach; as.images = UP(graph.images_bytes, 0x10000) + 4ull * LOSSLESS_ROOM; if (out) *out = as;
     return state = 0;
 }
@@ -70,6 +70,7 @@ int lossless_build(uint64_t base, uint64_t far, const uint64_t *picture, uint32_
     memset(made, 0, as.reach - FRAMES_MADE); if (ng_graph_place(&graph, cpu, fixed, images) != 0) return FRAMES_PLACE;
     *lists = images + UP(graph.images_bytes, 0x10000); out->image[FG_OURS] = far; out->image[FG_GAME] = picture[0]; out->size = FIXED - FRAMES_MADE + (size_t)UP(graph.fixed_bytes, 0x1000);
     struct ng_image one; if (ng_image_tiled(&one, ten ? NG_FMT_RGB10A2 : NG_FMT_RGBA8, as.width, as.height) || one.bytes > whole) return FRAMES_SIZE;
+    const size_t panel = FIXED - FRAMES_MADE + (size_t)UP(graph.fixed_bytes, 0x1000); const uint64_t over = base + FRAMES_MADE + panel; if (frames_panel_wanted()) { if (frames_panel_lay(base, over, made + panel, as.height, ten)) return FRAMES_SHADER; out->panel = over + 0x410; }
     const uint32_t programs = count & 1 ? count * 2 : count; static uint32_t words[PROGRAM_WORDS], marks[PROGRAM_MARKS];
     for (uint32_t r = 0; r < programs; ++r) {       /* (hook.c takes them in turn: r, and with three pictures r + 3 every second time) */
         const uint32_t now = r % count, half = count & 1 ? r / count : r & 1; struct ng_image newer = one, older = one, ours[2] = { one, one }; const float phase[2] = { .5f, 2.f / 3.f };
@@ -86,10 +87,11 @@ int lossless_build(uint64_t base, uint64_t far, const uint64_t *picture, uint32_
             if (graph.barrier_no != before) { ++m.count; const uint64_t fence = base + FRAMES_FENCE; at[3] = at[10] = (uint32_t)fence; at[4] = at[11] = (uint32_t)(fence >> 32); mark(&m, at + 5); mark(&m, at + 12); }     /* (its barriers count as ours do) */
             if (i + 1 == graph.frame_real) barrier(&m);
             if (!added || (i + 1 - graph.frame_real) % graph.frame_added) continue;
+            if (out->panel) { barrier(&m); if (frames_panel_draw(&m.w, over, made + panel, r * 3 + (added > 1 ? 1 : 0), &ours[added - 1], NULL, 0) || (added == 1 && frames_panel_draw(&m.w, over, made + panel, r * 3 + 2, &newer, NULL, 0))) return FRAMES_ROOM; }
             ng_emit_stamp(&m.w, base + FRAMES_CLOCK + 8); finish(&m); run->words_more = (uint32_t)(m.w.at - words); run->marks_more = m.marked; if (added == 1) { run->words_all = run->words_more; run->marks_all = run->marks_more; }
         }
         run->raise = m.count; if (m.w.overflow || !run->words_all) return FRAMES_ROOM;
-        const size_t used = FIXED - FRAMES_MADE + (size_t)UP(graph.fixed_bytes, 0x1000) + r * PROGRAM_BYTES; memcpy(made + used, words, run->words_more * 4u); memcpy(made + used + PROGRAM_WORDS * 4u, marks, m.marked * 4u);
+        const size_t used = FIXED - FRAMES_MADE + (size_t)UP(graph.fixed_bytes, 0x1000) + FRAMES_PANEL + r * PROGRAM_BYTES; memcpy(made + used, words, run->words_more * 4u); memcpy(made + used + PROGRAM_WORDS * 4u, marks, m.marked * 4u);
         run->words = base + FRAMES_MADE + used; run->marks = run->words + PROGRAM_WORDS * 4u; out->size = used + PROGRAM_BYTES;
     }
     return out->size <= as.reach - FRAMES_MADE ? FRAMES_OK : FRAMES_ROOM;

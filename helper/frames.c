@@ -8,7 +8,7 @@ enum { MOST_WORDS = 8192, MOST_MARKS = 160 };
 
 /* A shader reaches its table by 32 bits of the address; the upper half stands in its code, in one place (s_mov_b32 s3, 2: tests/frames_test.c holds that against all of
  * them). So it can be made for any 4 GiB up to the 64th: what a game leaves free is not always in the third */
-enum { HEADS = FG_SHADERS + FRAMES_LOOKS };
+enum { HEADS = FG_SHADERS + FRAMES_LOOKS + 1, PANEL_HEAD = HEADS - 1 };
 static union { struct ngs_header head; unsigned char bytes[512]; } heads[HEADS];
 static const struct ngs_header *reach(int at, const unsigned char *file, const unsigned char *end, uint64_t base) {
     const struct ngs_header *const s = (const void *)file; const uint32_t hi = (uint32_t)(base >> 32); int places = 0;
@@ -37,6 +37,25 @@ static void finish(struct making *m) {              /* the results are in memory
     at = m->w.at; ng_emit_wait(&m->w, m->base + FRAMES_DONE, 0); if (!m->w.overflow) mark(m, at + 4);
 }
 
+/* the panel: its code, its numbers and dots, then a table for each picture it goes over */
+enum { PANEL_NUMBERS = 0x400, PANEL_TABLES = 0x900, PANEL_TABLE = 64, PANEL_SLOTS = (FRAMES_PANEL - PANEL_TABLES) / PANEL_TABLE, PANEL_X = 128, PANEL_Y = 32 };
+static int panel_on;
+void frames_panel(int wanted) { panel_on = wanted; }
+int frames_panel_wanted(void) { return panel_on; }
+int frames_panel_lay(uint64_t base, uint64_t at, unsigned char *here, uint32_t height, int ten) {
+    const struct ngs_header *const s = reach(PANEL_HEAD, frames_panel_shader, frames_panel_shader_end, base); const uint32_t scale = height < 1080 ? 2 : height / 540; const struct { uint32_t left, top, scale; float light; } number = { scale * 16, scale * 16, scale, ten ? .58f : .9f };      /* (10 bits may be HDR, where the whole of it is far too bright) */
+    if (!s || s->code_bytes + 256 > PANEL_NUMBERS || s->table_bytes > PANEL_TABLE || s->binding_count != 2 || (at & 255)) return FRAMES_SHADER;
+    memset(here, 0, FRAMES_PANEL); put_code(here, frames_panel_shader, base); memcpy(here + PANEL_NUMBERS, &number, sizeof(number)); return FRAMES_OK;
+}
+int frames_panel_draw(struct ng_words *w, uint64_t at, unsigned char *here, uint32_t slot, const struct ng_image *to, const struct frames_tight *tight, uint64_t keys) {
+    const struct ngs_header *const s = shader(PANEL_HEAD); const struct ngs_binding *const n = ng_shader_binding(s, 0), *const out = ng_shader_binding(s, 16); uint32_t entry[12]; const uint32_t table = PANEL_TABLES + slot * PANEL_TABLE, scale = to->height < 1080 ? 2 : to->height / 540;
+    if (slot >= PANEL_SLOTS) return FRAMES_ROOM;
+    if (!n || !out || n->type != NGS_UNIFORM_BUFFER || out->type != NGS_STORAGE_IMAGE) return FRAMES_SHADER;
+    ng_desc_uniform_buffer(entry, at + PANEL_NUMBERS, 1040); memcpy(here + table + n->offset, entry, 16);
+    ng_desc_storage_image(entry, to); if (tight) { tighten(entry, tight, keys); entry[6] |= 1u << 20; } memcpy(here + table + out->offset, entry, 32);       /* (bit 20: written compressed too, AMD's GFX10.3 registers as Mesa has them) */
+    return ng_emit_dispatch_ex(w, s, at, at + table, ng_groups(PANEL_X * scale, 8), ng_groups(PANEL_Y * scale, 8), 1) ? FRAMES_ROOM : FRAMES_OK;
+}
+
 int frames_build(uint32_t width, uint32_t height, uint64_t base, uint64_t far, const uint64_t *picture, uint32_t count, uint32_t each, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out) {
     uint64_t keys[2];
     static struct fg_plan plan; static struct ng_image image[FG_IMAGES]; uint64_t code[FG_SHADERS];
@@ -63,6 +82,7 @@ int frames_build(uint32_t width, uint32_t height, uint64_t base, uint64_t far, c
         used = UP(used, 256); if (used + s->code_bytes + 256 > room) return FRAMES_ROOM;
         put_code(made + used, frames_shader[i], base); code[i] = here + used; used += s->code_bytes + 256;    /* (the chip reads a little ahead) */
     }
+    const size_t panel = UP(used, 256); if (panel_on) { used = panel + FRAMES_PANEL; if (used > room) return FRAMES_ROOM; if (frames_panel_lay(base, here + panel, made + panel, height, ten)) return FRAMES_SHADER; out->panel = here + panel + PANEL_NUMBERS + 16; }
     for (uint32_t r = 0; r < (count & 1 ? count * 2 : count); ++r) {
         const uint32_t now = r % count, c = count & 1 ? r / count : r & 1; image[FG_GAME + c].address = picture[now]; image[FG_GAME + (c ^ 1)].address = picture[(now + count - 1) % count]; image[FG_OURS + c].address = ours + (uint64_t)now * whole;
         if (tight) { keys[c] = tight->keys[now]; keys[c ^ 1] = tight->keys[(now + count - 1) % count]; }
@@ -81,6 +101,11 @@ int frames_build(uint32_t width, uint32_t height, uint64_t base, uint64_t far, c
             if (p->alone && i + 1 < plan.passes[c] && i + 1 != plan.first[c]) barrier(&m);
             if (i + 1 == plan.first[c]) barrier(&m);
             if (i + 1 < plan.passes[c]) continue;
+            if (panel_on) {
+                struct ng_image to = image[FG_OURS + c]; if (more) to.address += (uint64_t)count * whole;
+                barrier(&m); if (frames_panel_draw(&m.w, here + panel, made + panel, r * 3 + (more ? 1 : 0), &to, NULL, 0) || (!more && frames_panel_draw(&m.w, here + panel, made + panel, r * 3 + 2, &image[FG_GAME + c], tight, tight ? keys[c] : 0))) return FRAMES_ROOM;
+                if (tight) barrier(&m);             /* (the keys too) */
+            }
             ng_emit_stamp(&m.w, base + FRAMES_CLOCK + 8); finish(&m);
             run->words_more = (uint32_t)(m.w.at - words); run->marks_more = m.marked; if (!more) { run->words_all = run->words_more; run->marks_all = run->marks_more; }
         }
@@ -119,6 +144,7 @@ static int smaller(int look, uint32_t width, uint32_t height, uint64_t base, uin
         used = UP(used, 256); if (used + s->code_bytes + 256 > FRAMES_HEAD - FRAMES_MADE) return FRAMES_ROOM;
         put_code(made + used, frames_look[k], base); code[i] = here + used; used += s->code_bytes + 256;
     }
+    const size_t panel = UP(used, 256); const int over = panel_on && !peek; if (over) { used = panel + FRAMES_PANEL; if (used > FRAMES_HEAD - FRAMES_MADE) return FRAMES_ROOM; if (frames_panel_lay(base, here + panel, made + panel, height, ten)) return FRAMES_SHADER; out->panel = here + panel + PANEL_NUMBERS + 16; }
     for (uint32_t c = 0; c < count; ++c) {
         static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, tight != NULL }; struct frames_run *const run = &out->run[c]; int e;
         whole.address = picture[c]; keys_out(&m); barrier(&m); ng_emit_stamp(&m.w, base + FRAMES_CLOCK);          /* the game's own drawing is finished */
@@ -127,6 +153,7 @@ static int smaller(int look, uint32_t width, uint32_t height, uint64_t base, uin
         if (!peek) {
             if (tight) whole.address = far + (uint64_t)c * frames_picture(width, height);
             barrier(&m); if ((e = pass(&m, look, code[1], &small, &whole, NULL, 0, made, &used))) return e;
+            if (over) { barrier(&m); if (frames_panel_draw(&m.w, here + panel, made + panel, c, &whole, NULL, 0)) return FRAMES_ROOM; }
             ng_emit_stamp(&m.w, base + FRAMES_CLOCK + 8); finish(&m);
         }
         run->words_all = (uint32_t)(m.w.at - words); run->marks_all = m.marked; run->words_more = run->words_all; run->marks_more = run->marks_all; run->raise = m.count;

@@ -29,7 +29,7 @@ namespace vey {
 
 enum class Page { Start, GameList, RetroList, Remote, Stream, Play, Demo, Settings, Update, Media, Film, Moon, Live, Tube };
 
-struct Settings { int theme = Vice, language = 0, volume = 5, crt = 0; bool music = true, moving = true, smooth = true, smoothGames = true, tests = false; std::map<std::string, std::string> core; std::map<std::string, int> ways; std::string server, host; int speakers = 1, liveHeight = 1080, liveRate = 60, liveSpeed = 0; bool liveNumbers = false; int tubeHeight = 2160, tubeSkip = 1; bool tubeTitles = true, tubeShorts = false, tubeUnseen = false; };   // server, host: the addresses typed last; speakers: a film's sound: 0 stereo, 1 7.1, 2 made for headphones; core: the one picked for a system; frames: the PS5 games with frame generation
+struct Settings { int theme = Vice, language = 0, volume = 5, crt = 0; bool music = true, moving = true, smooth = true, smoothGames = true, tests = false, fps = false; std::map<std::string, std::string> core; std::map<std::string, int> ways; std::string server, host; int speakers = 1, liveHeight = 1080, liveRate = 60, liveSpeed = 0; bool liveNumbers = false; int tubeHeight = 2160, tubeSkip = 1; bool tubeTitles = true, tubeShorts = false, tubeUnseen = false; };   // server, host: the addresses typed last; speakers: a film's sound: 0 stereo, 1 7.1, 2 made for headphones; core: the one picked for a system; frames: the PS5 games with frame generation
 
 struct Demo {
     int look = 0;                                      // an old screen (crt.h) instead of frame generation: one or the other

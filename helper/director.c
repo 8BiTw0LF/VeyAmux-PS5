@@ -11,6 +11,7 @@
 #include "frames.h"
 #include "hook.h"
 #include "lossless.h"
+#include "panel.h"
 
 enum { LOOK, PEEK, BITS, LAYOUT, SEND, CHECK, WORK, CLOCK, COMPARE, SHOW, WATCH, ASIDE, THIRDS, ONLY, LOAD, INSTEAD, OVER };
 #ifndef LOOKS
@@ -20,7 +21,7 @@ enum { PLACES = 32 };                               /* where an old screen's sma
 enum { SAMPLES = 16, TRIES = 90, PICTURES = 120 };
 static struct {
     pid_t game; uint64_t data; director_say say; int look, state, asked, tries, free, ten, strikes, slow, fast; uint32_t ask, part, sets, flips, made, ending, own_flips; unsigned own_ms;
-    unsigned age, clock, seconds; float usual, slow_at, sum[2][3], far, light, rough[2]; float beside[2][2][3]; int even, three, blind, poor; unsigned hold, held; uint32_t few; int no_room, pack, stage_of; uint64_t v2, zeroed; director_put put; uint64_t lists; int sure, learned, quick, again, gauge, doubt, own_only; unsigned gauge_ms; uint64_t gauge_at; int neo, screen, wish, before, probe, way, same, stage, alike, said_wait; float ways[4][2]; uint32_t pace; struct frames_old as; struct frames frames; struct hook h;
+    unsigned age, clock, seconds; float usual, slow_at, sum[2][3], far, light, rough[2]; float beside[2][2][3]; int even, three, blind, poor; unsigned hold, held; uint32_t few; int no_room, pack, stage_of; uint64_t v2, zeroed; director_put put; uint64_t lists; int sure, learned, quick, again, gauge, doubt, own_only, panel, panel_busy; unsigned panel_ms; uint32_t seen; unsigned gauge_ms; uint64_t gauge_at; int neo, screen, wish, before, probe, way, same, stage, alike, said_wait; float ways[4][2]; uint32_t pace; struct frames_old as; struct frames frames; struct hook h;
 } d;
 static unsigned char made[FRAMES_HEAD - FRAMES_MADE], came[HOOK_CHUNK]; static uint32_t pixels[SAMPLES * HOOK_CHUNK / 4];
 
@@ -44,7 +45,8 @@ static int door(uint32_t kind, uint64_t at, const void *bytes, uint32_t size, ui
     return 1;
 }
 /* Only what the chip does not have yet is sent, a piece at a time, and read back. 1: all of it is there */
-static unsigned char sent[FRAMES_HEAD - FRAMES_MADE], *large; static struct { int way; float rough; unsigned long long mark; } known;       /* large: a pack, laid out */
+static unsigned char sent[FRAMES_HEAD - FRAMES_MADE], *large; static struct panel panel; static uint32_t dots[PANEL_WORDS]; static struct panel_says says; static unsigned says_ms;
+static struct { int way; float rough; unsigned long long mark; } known;       /* large: a pack, laid out */
 static int deliver(void) {
     for (;;) {
         const size_t at = (size_t)(d.part / 2) * HOOK_CHUNK; if (at >= d.frames.size) return 1;
@@ -161,12 +163,31 @@ static int counts_as(uint32_t twice) {
     if (hook_send(d.game, d.data, offsetof(struct hook, twice), &twice, sizeof(twice)) != 0) return 0;
     d.h.twice = twice; d.screen = twice ? 2 : 1; say(twice ? "the screen has 120 Hz after all" : "the screen stays at 60 Hz, whatever the console says"); d.again = twice ? 9 : 2; return 1;
 }
-int director_step(unsigned ms) {
+void director_panel(int wanted) { d.panel = wanted; frames_panel(wanted); memset(&panel, 0, sizeof(panel)); says_ms = 0; }
+/* the panel says how it goes now: ten times a second, its numbers four times. 1: its dots are on their way, and nothing else is until they are there */
+static int panel_step(unsigned ms) {
+    if (!d.panel || !d.frames.panel || !d.h.fn_look) return 0;
+    if (!d.h.gauge) { const uint32_t yes = 1; hook_send(d.game, d.data, offsetof(struct hook, gauge), &yes, sizeof(yes)); d.seen = d.h.seen_at; return 0; }
+    if (d.h.seen_at - d.seen > 31) d.seen = d.h.seen_at - 31;
+    for (; d.seen != d.h.seen_at; ++d.seen) panel_add(&panel, d.h.seen[d.seen & 31][0], d.h.seen[d.seen & 31][1]);
+    d.panel_ms += ms; says_ms += ms;
+    if (!d.panel_busy) {
+        if (d.state != WATCH || d.asked || d.panel_ms < 100 || d.gauge == 1 || d.probe) return 0;
+        if (says_ms >= 250) { says = panel_reads(&panel); says_ms = 0; }
+        panel_draw(&panel, &says, dots); d.panel_busy = 1; d.panel_ms = 0;
+    }
+    if (!door(DOOR_PUT, d.frames.panel, dots, sizeof(dots), 0, 0)) return 1;
+    d.panel_busy = 0; return 0;
+}
+static int step(unsigned ms);
+int director_step(unsigned ms) { const int more = step(ms); return more == 2 && d.panel ? 1 : more; }
+static int step(unsigned ms) {
     static const char *const why[] = { "this console lacks something it takes", "its pictures are of another kind (how many, or another format)", "its pictures are compressed", "it leaves too little memory", "the console gave no memory", "the console gave no place for the memory", "" };
     if (!d.say) return 0;
     if (!hook_look(d.game, d.data, &d.h)) return hook_alive(d.game) ? 1 : 0;
     d.age += ms; d.clock += ms;
-    if (d.state > LOOK && d.state < OVER && (d.h.sets != d.sets || (!d.h.first && d.look >= 0))) { say("the game set up its pictures anew"); go(LOOK); if (d.h.three) { const uint32_t no = 0; hook_send(d.game, d.data, offsetof(struct hook, three), &no, sizeof(no)); } d.three = d.even = 0; d.usual = 0; d.stage = 0; d.alike = 0; d.said_wait = 0; }
+    if (d.state > LOOK && d.state < OVER && (d.h.sets != d.sets || (!d.h.first && d.look >= 0))) { say("the game set up its pictures anew"); go(LOOK); if (d.h.three) { const uint32_t no = 0; hook_send(d.game, d.data, offsetof(struct hook, three), &no, sizeof(no)); } d.three = d.even = 0; d.usual = 0; d.stage = 0; d.alike = 0; d.said_wait = 0; d.panel_busy = 0; }
+    if (d.state > LOOK && d.state < OVER && panel_step(ms)) return 1;
     switch (d.state) {
     case LOOK:
         if (d.free) { if (door(DOOR_CALL, d.h.fn_rate, NULL, 0, d.h.handle, own())) d.free = 0; return 1; }     /* (the game's own pace, until ours are there again) */

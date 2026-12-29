@@ -86,6 +86,7 @@ THERE static uint64_t hook_flip(uint64_t a, uint64_t b, uint64_t c, uint64_t d, 
     struct hook *const s = ours(); struct commands *const theirs = (struct commands *)a; volatile uint64_t list[8]; uint64_t packet = 0;
     s->index = (uint32_t)c; s->mode = (uint32_t)d; ++s->flips;
     if (s->door.ask != s->door.answered) hook_door(&s->door);
+    if (s->gauge) { volatile uint64_t about[32]; if ((int32_t)((flip_fn)s->fn_look)(b, (uint64_t)about, 0, 0, 0, 0) >= 0) { const uint32_t k = s->seen_at & 31; s->seen[k][0] = (uint32_t)about[0]; s->seen[k][1] = (uint32_t)about[1]; ++s->seen_at; } }
     if (s->laid - s->gone == 4) { if (s->queue[s->gone & 3].words) { ++s->missed; s->own = 0; } s->row = 0; send_mine(s, s->by, 0, 0, 0); }       /* (the list never came; the picture has to, all the same) */
     const uint32_t run = s->run, now = (uint32_t)c - s->start;
     if (run && s->first && now < s->count) {

@@ -38,7 +38,7 @@
 
 static const char *root = "";                       /* "" on the console */
 static char pending[VEYD_TITLE + 1];                /* the game to start when VeyAmux is gone */
-static int pending_ticks, pending_fg;                /* pending_fg: 1 with frame generation, 1 + n with old screen n */
+static int pending_ticks, pending_fg, pending_panel;                /* pending_fg: 1 with frame generation, 1 + n with old screen n */
 
 static void note(const char *format, ...) __attribute__((format(printf, 1, 2)));
 static void note(const char *format, ...) { va_list a; va_start(a, format); printf("[veyamuxd] "); vprintf(format, a); printf("\n"); va_end(a); fflush(stdout); }
@@ -184,7 +184,7 @@ static void fg_link(void) {
     if (e == HOOK_FUNCTIONS && ++fg.tries < 10) return;             /* (not yet) */
     record("fg: process %d, %u ms after it was seen: step %d, %x, %d waits; %s", (int)fg.game, fg.age, e, (unsigned)detail, fg.waits, hook_seen());
     if (e != HOOK_IN) { fg_end("the game runs without it", e); return; }
-    fg.state = FG_SET; fg.age = 0; fg.busy = 1; director_begin(fg.game, fg.data, fg.look_of, fg_told); director_files(fg_put); director_known(known_of(fg.id));
+    fg.state = FG_SET; fg.age = 0; fg.busy = 1; director_begin(fg.game, fg.data, fg.look_of, fg_told); director_files(fg_put); director_panel(pending_panel); director_known(known_of(fg.id));
 }
 static void fg_say(const char *when, const struct hook *h) {
     record("fg, %s: calls %u/%u (%08x), pictures %u, last %d mode %u; screen %x set %u, %u buffers from %u, %u x %u, format %llx, tiling %u, compression %llx; free %llu KiB (%08x)", when, h->entered, h->registers, h->register_said, h->flips, (int)h->index, h->mode,
@@ -441,6 +441,7 @@ static void serve(int client) {
     line[n] = 0; if (n && line[n - 1] == '\r') line[n - 1] = 0;
     if (strlen(line) + 1 < n) return;               /* (nothing hidden behind a zero) */
     char *id = strchr(line, ' '); if (id) *id++ = 0;
+    { const size_t l = id ? strlen(id) : 0; const int over = strcmp(line, "LAUNCH") == 0 && l > VEYD_TITLE + 1 && id[l - 1] == '+'; if (over) id[l - 1] = 0; if (strcmp(line, "LAUNCH") == 0) pending_panel = over; }
     if (strcmp(line, "HELLO") == 0) answer(client, "OK 0 veyamuxd " VEYD_VERSION "\n", NULL, 0);
     else if (strcmp(line, "LIST") == 0) list(client);
     else if (strcmp(line, "STOP") == 0) { answer(client, "OK 0\n", NULL, 0); stop = 1; }

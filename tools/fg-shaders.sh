@@ -5,7 +5,7 @@
 #   NGSC  FGNG's tools/ngsc.c, built with opengnm-psbc a92a1228 and the patch of ps5-opengl (sha256 790d9e2e...): see docs/PLAN.md
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd); in=$root/framegen/veyamux; out=$in/built; spv=$root/shaders/glsl/veyamux; mkdir -p "$out"
-for s in luma flow fill select still cut between; do
+for s in luma flow fill select still cut between panel; do
     LD_LIBRARY_PATH=$(dirname "${DXC:?}")/../lib "$DXC" -spirv -T cs_6_0 -E main -O3 -fspv-target-env=vulkan1.1 "$in/$s.hlsl" -Fo "$spv/fg-$s.spv"
     said=$("${NGSC:?}" "$spv/fg-$s.spv" "$out/$s.ngs" 2>&1) || { echo "$s: $said"; exit 1; }
     if grep -qi "unsupported" <<< "$said"; then echo "$s: $said"; exit 1; fi

@@ -32,7 +32,15 @@ struct frames_run {                                 /* read by the code inside t
     uint32_t words_first, words_all, marks_first, marks_all;     /* first: only the brightness of this picture, when there is none before it; an old screen: only the small picture, which nobody sees */
     uint32_t raise, words_more, marks_more, unused; /* the counters go up by this much; more: with the second of two pictures in between (each) */
 };
-struct frames { size_t size; uint64_t image[FG_IMAGES], when[FRAMES_PROGRAMS]; uint32_t width, height, pitch; struct frames_run run[FRAMES_PROGRAMS]; };     /* width, height, pitch: an old screen's small picture (image[0]) */
+struct frames { size_t size; uint64_t panel, image[FG_IMAGES], when[FRAMES_PROGRAMS]; uint32_t width, height, pitch; struct frames_run run[FRAMES_PROGRAMS]; };     /* width, height, pitch: an old screen's small picture (image[0]) */
+/* the small panel (panel.h) over every picture that is shown: wanted from now on, or not. frames.panel: where its dots go, 1024 bytes; 0: none. ours, and the game's own: a
+ * compressed one is written compressed (tight, its keys) */
+#define FRAMES_PANEL 0x2000u
+struct ng_words; struct ng_image;
+void frames_panel(int wanted);
+int frames_panel_wanted(void);
+int frames_panel_lay(uint64_t base, uint64_t at, unsigned char *made, uint32_t height, int ten);        /* FRAMES_PANEL bytes at `at`, a multiple of 256; made: the same place here */
+int frames_panel_draw(struct ng_words *words, uint64_t at, unsigned char *made, uint32_t slot, const struct ng_image *to, const struct frames_tight *tight, uint64_t keys);
 enum { FRAMES_OK, FRAMES_SIZE, FRAMES_PLACE, FRAMES_SHADER, FRAMES_ROOM };
 /* base: where the block is; far: where our pictures begin (base + FRAMES_HEAD, unless the rest lies elsewhere); picture: the game's 2 to 4, shown in turn. run[c]: for the picture in buffer c % count, after the one in the buffer before it;
  * with three of them c + 3 is the same with the other place for what is kept. each: how many of ours there is room for behind each of the game's, 1 or 2 (all the
@@ -48,5 +56,6 @@ int frames_crt_old(int look, const struct frames_old *as, uint64_t base, const u
 uint64_t frames_old_at(const struct frames_old *as, uint32_t x, uint32_t y);       /* where the 8 x 8 pixels from (x, y) on are in such a picture, if tiled; else the pixel */
 int frames_bits(const uint32_t *pixels, size_t count);     /* 8 or 10 bits a colour; 0: these do not tell */
 extern const unsigned char *const frames_shader[FG_SHADERS], *const frames_shader_end[FG_SHADERS];      /* shaders.c */
+extern const unsigned char *const frames_panel_shader, *const frames_panel_shader_end;
 extern const unsigned char *const frames_look[FRAMES_LOOKS], *const frames_look_end[FRAMES_LOOKS];             /* 0: the small picture */
 extern const unsigned char *const frames_old_look[FRAMES_LOOKS], *const frames_old_look_end[FRAMES_LOOKS];     /* the same for the older chip */

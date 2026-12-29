@@ -34,7 +34,7 @@ void Games::push(Job job, bool first) {
     cv_.notify_one();
 }
 void Games::refresh() { { std::lock_guard l(m_); if (state_ != State::Ready) state_ = State::Looking; } push({ 0, "" }, true); }
-void Games::start(const std::string &id, int way) { { std::lock_guard l(m_); launch_ = Launch::Asked; why_.clear(); } push({ 2, id, way }, true); }
+void Games::start(const std::string &id, int way, bool panel) { { std::lock_guard l(m_); launch_ = Launch::Asked; why_.clear(); } push({ 2, id, way, panel }, true); }
 void Games::want(const std::string &id) {
     { std::lock_guard l(m_);
       if (std::find(wanted_.begin(), wanted_.end(), id) != wanted_.end()) return;
@@ -158,7 +158,7 @@ void Games::run() {
             std::lock_guard l(m_);
             pictures_.push_back(std::move(p));
         } else {
-            const bool answered = ask("LAUNCH " + job.id + (job.way > 1 ? " CRT" + std::to_string(job.way - 1) : job.way ? " FG" : ""), head, nullptr);
+            const bool answered = ask("LAUNCH " + job.id + (job.way > 1 ? " CRT" + std::to_string(job.way - 1) : job.way ? " FG" : "") + (job.way && job.panel ? "+" : ""), head, nullptr);
             std::lock_guard l(m_);
             launch_ = answered && head.compare(0, 2, "OK") == 0 ? Launch::Accepted : Launch::Refused;
             why_ = answered && head.size() > 4 ? head.substr(4) : "";

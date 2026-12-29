@@ -98,6 +98,7 @@ T(theme, "Theme", "Tema", "Design", "Tema", "Thème", "Tema", "Tema", "Тема"
 T(language, "Language", "Sprog", "Sprache", "Idioma", "Langue", "Språk", "Språk", "Язык")
 T(music, "Start music", "Startmusik", "Startmusik", "Música de inicio", "Musique d'accueil", "Startmusik", "Startmusikk", "Музыка")
 T(volume, "Music volume", "Musikkens lydstyrke", "Musiklautstärke", "Volumen de la música", "Volume de la musique", "Musikvolym", "Musikkvolum", "Громкость музыки")
+T(fpsPanel, "FPS panel in games", "FPS-panel i spil", "FPS-Anzeige in Spielen", "Panel de FPS en juegos", "Affichage des FPS en jeu", "FPS-panel i spel", "FPS-panel i spill", "Счётчик FPS в играх")
 T(moving, "Moving background", "Levende baggrund", "Bewegter Hintergrund", "Fondo animado", "Fond animé", "Rörlig bakgrund", "Levende bakgrunn", "Живой фон")
 T(on, "On", "Til", "Ein", "Sí", "Oui", "På", "På", "Вкл.")
 T(off, "Off", "Fra", "Aus", "No", "Non", "Av", "Av", "Выкл.")

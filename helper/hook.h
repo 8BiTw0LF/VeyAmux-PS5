@@ -86,6 +86,8 @@ struct hook {                                       /* in the game's memory. Sma
     /* a game may set its screen itself, and back to 60 Hz: it stays at 120 (Prism5 guards it the same way). outputs: how often it did, output_mode: what it asked for last */
     uint64_t fn_output, fn_vblank, fn_resolution; volatile uint32_t outputs, output_mode;
     uint64_t fn_pending, fn_look; volatile uint32_t looked[2];                     /* how often the game asked what is on the screen, and how many wait */
+    /* for the small panel (panel.h), if it is wanted: at each of the game's pictures the console's count of all shown, and when the last one was */
+    volatile uint32_t gauge, seen_at, seen[32][2];
     struct frames_run program[FRAMES_PROGRAMS];
     struct door door;
 };

@@ -79,7 +79,7 @@ int main(int argc, char **argv) {
     records[0] = 0x210000000; records[1] = 0xaaa; records[4] = 0x220000000; about[0] = 0; about[1] = 3840ull << 32; about[2] = 2160; about[4] = 0x80ull << 56; about[6] = 3;
     const pid_t p = fork(); if (p == 0) game();
     /* (across a border of 4 KiB, where a write has to be cut in two) */
-    const struct hook_place at = PLACE((uint64_t)&slots[3], (uint64_t)&slots[700], (uint64_t)code + 0x1540, 0x1c00, (uint64_t)data + 0x1980, 0x1000, 0); int detail, st; uint64_t where = 0; struct hook h; usleep(50000); picture(p, before);
+    const struct hook_place at = PLACE((uint64_t)&slots[3], (uint64_t)&slots[700], (uint64_t)code + 0x1540, 0x1d00, (uint64_t)data + 0x1980, 0x1000, 0); int detail, st; uint64_t where = 0; struct hook h; usleep(50000); picture(p, before);
     int same = 1; const char *failed = "";
 #define KEEPS(want, what) do { const int e = hook_enter(p, &use, &where, &detail); picture(p, after); usleep(20000); const uint64_t w = c->work; usleep(20000); if (e != (want) || memcmp(before, after, sizeof(before)) || c->work == w) { same = 0; failed = what; printf("     %s: step %d %x\n", what, e, (unsigned)detail); } } while (0)
     struct hook_place use = at;
@@ -91,7 +91,7 @@ int main(int argc, char **argv) {
     use.code[0].at = (uint64_t)code + 0x1100; use.code[0].size = 0xf00; { absent = 1; const int e = hook_enter(p, &use, &where, &detail); absent = 0; away = 0; picture(p, after); same = e == HOOK_WAIT && !memcmp(before, after, sizeof(before)) && strstr(hook_seen(), "code 0: 3840 bytes unread") != NULL; }
     use = at; check(same, "a page that is not there yet: it waits, and the game is not touched"); if (!same) puts(hook_seen());
     same = 1; int total = 0;                          /* every single write fails once */
-    for (dead_at = 1; dead_at < 20; ++dead_at) { writes = 0; const int e = hook_enter(p, &at, &where, &detail); if (e == HOOK_IN) break; ++total; picture(p, after); same &= !memcmp(before[2], after[2], PAGE); const unsigned char none[0x1c00] = { 0 }; const int f1 = memory(p); same &= pwrite(f1, none, 0x1c00, (off_t)at.code[0].at) == 0x1c00 && pwrite(f1, none, 0x1000, (off_t)at.data[0].at) == 0x1000; close(f1); }
+    for (dead_at = 1; dead_at < 20; ++dead_at) { writes = 0; const int e = hook_enter(p, &at, &where, &detail); if (e == HOOK_IN) break; ++total; picture(p, after); same &= !memcmp(before[2], after[2], PAGE); const unsigned char none[0x1d00] = { 0 }; const int f1 = memory(p); same &= pwrite(f1, none, 0x1d00, (off_t)at.code[0].at) == 0x1d00 && pwrite(f1, none, 0x1000, (off_t)at.data[0].at) == 0x1000; close(f1); }
     dead_at = 0; if (total != 6 && total != 7) printf("     %d writes\n", total); check(same && (total == 6 || total == 7), "a write that fails: both pointers are the game's own again");
     check(hook_look(p, where, &h) && h.magic == HOOK_MAGIC && !h.flips, "then it goes in");
     picture(p, after); check(!memcmp(before[0], after[0], 0x1540) && !memcmp(before[1], after[1], 0x1980) && where >= at.data[0].at && where < at.data[0].at + at.data[0].size && kernel_get_vmem_protection(p, (intptr_t)slots, 8) == 1 && kernel_get_vmem_protection(p, (intptr_t)code, 8) == 5, "what was there is untouched, and so are the pages' locks");

@@ -16,5 +16,7 @@ void director_files(director_put put);
 /* what was found out about a game the last time, so that it need not be again; NULL: nothing. learned: the same for the next time, once it has been shown for a while; NULL: not yet, or nothing new */
 void director_known(const char *text);
 const char *director_learned(void);
+/* the small panel: how many pictures a second, over every picture that is shown */
+void director_panel(int wanted);
 int director_dark(void);
 int director_poor(void);                            /* the game left too little graphics memory for frame generation */                            /* 1: it still waits for a first picture that is more than one colour, and has for 20 seconds or so */
