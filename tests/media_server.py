@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw
 films, port, log = pathlib.Path(sys.argv[1]), int(sys.argv[2]), open(sys.argv[3], 'a', buffering=1); asked = {'quick': 0, 'pin': 0}; here = f'http://127.0.0.1:{port}'
 NAMES = ['Under the Reef', 'Night Signal', 'Paper Boats', 'The Long Tide', 'Copper Sky', 'Winter Radio', 'Glass Harbour', 'Ninth Orbit', 'Salt', 'Small Hours']
 def movie(i): return {'Id': f'm{i}', 'Name': NAMES[i % 10] + (f' {i // 10 + 1}' if i > 9 else ''), 'Type': 'Movie', 'ProductionYear': 2010 + i % 15, 'RunTimeTicks': 6 * 10**10 + i * 10**9, 'Overview': 'A keeper of a lighthouse finds a radio that answers from the sea. ' * 4, 'ImageTags': {'Primary': 'x'}, 'UserData': {'PlaybackPositionTicks': 6 * 10**7 * (i == 1), 'Played': i == 3}}
-def episode(i): return {'Id': f'e{i}', 'Name': f'Chapter {i}', 'Type': 'Episode', 'SeriesName': 'Harbour Lights', 'SeriesId': 's1', 'ParentIndexNumber': 1, 'IndexNumber': i, 'RunTimeTicks': 10**8, 'ImageTags': {'Primary': 'x'}, 'UserData': {}}
+def episode(i): return {'Id': f'e{i}', 'Name': f'Chapter {i}', 'Type': 'Episode', 'SeriesName': 'Harbour Lights', 'SeriesId': 's1', 'SeriesPrimaryImageTag': 'c', 'ParentIndexNumber': 1, 'IndexNumber': i, 'RunTimeTicks': 10**8, 'ImageTags': {'Primary': 'x'}, 'UserData': {}}
 def plex(i): return {'type': 'movie', 'ratingKey': str(i), 'key': f'/library/metadata/{i}', 'title': NAMES[i % 10], 'year': 2001 + i, 'duration': 10000, 'summary': 'Words.', 'thumb': f'/library/metadata/{i}/thumb/1', 'viewOffset': 6000 * (i == 2), 'Media': [{'Part': [{'key': f'/library/parts/{i}/file.mkv', 'Stream': [{'streamType': 3, 'key': '/library/streams/9', 'codec': 'srt', 'languageCode': 'dan'}] if i == 1 else []}]}]}
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
@@ -38,7 +38,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if p == '/identity': return self.send(200, {})
             box = lambda **k: self.send(200, {'MediaContainer': k})
             if p == '/library/sections': return box(Directory=[{'key': '1', 'type': 'movie', 'title': 'Films', 'agent': 'x', 'thumb': '/a/1'}, {'key': '2', 'type': 'artist', 'title': 'Music', 'agent': 'x'}])
-            if p in ('/library/sections/1/all', '/library/onDeck'): return box(Metadata=[plex(i) for i in range(1, 9 if 'all' in p else 3)])
+            if p in ('/library/sections/1/all', '/library/onDeck'): return box(Metadata=[plex(i) for i in range(1, 9 if 'all' in p else 3)]+([] if 'all' in p else [{**plex(7), 'type': 'episode', 'grandparentTitle': 'Harbour Lights', 'grandparentRatingKey': '70', 'grandparentThumb': '/library/metadata/70/thumb/1', 'parentIndex': 1, 'index': 2}]))
             if p == '/library/sections/1/genre': return box(Directory=[{'key': '5', 'title': 'Drama', 'type': 'genre'}])
             if p.startswith('/library/metadata/'): return box(Metadata=[{**plex(num), 'Marker': [{'type': 'intro', 'startTimeOffset': 1000, 'endTimeOffset': 3000}]}])
             if p == '/library/streams/9': return self.send(200, (films/'text.srt').read_bytes(), 'text/plain')
@@ -50,7 +50,7 @@ class H(http.server.BaseHTTPRequestHandler):
             items = lambda l: self.send(200, {'Items': l})
             if p == '/UserViews': return self.send(404)                  # an old server
             if p == '/Users/u1/Views': return items([{'Id': 'L1', 'Name': 'Films', 'Type': 'CollectionFolder', 'CollectionType': 'movies', 'ImageTags': {'Primary': 'x'}}, {'Id': 'L2', 'Name': 'Series', 'Type': 'CollectionFolder', 'CollectionType': 'tvshows'}, {'Id': 'L3', 'Name': 'Music', 'Type': 'CollectionFolder', 'CollectionType': 'music'}])
-            if p == '/UserItems/Resume': return items([movie(1)])
+            if p == '/UserItems/Resume': return items([movie(1), episode(2)])
             if p == '/Genres': return items([{'Id': 'g1', 'Name': 'Drama'}, {'Id': 'g2', 'Name': 'Sea'}])
             if p == '/Items' and q['ParentId'][0] == 'L1': return items([movie(i) for i in range(3 if 'GenreIds' in q else 0, 40)])
             if p == '/Items' and q['ParentId'][0] == 'L2': return items([{'Id': 's1', 'Name': 'Harbour Lights', 'Type': 'Series', 'ProductionYear': 2020}])

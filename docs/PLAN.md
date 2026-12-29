@@ -182,6 +182,13 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
        første besøg, for kun dér får de ende. Ingen proxyer: de ville sende alt gennem fremmede.
      - Passer det næste stykke ikke til det forrige (størrelse, hul, egen tid), slutter strømmen, og siden åbner den igen (`goesOn`).
      - Virker det ikke længere, siger loggen `twitch: ...`. Se efter nyt i Helli24/TwitchAdSolutions og Purple AdBlock og nye spørgsmål i Twispero.
+   - **0.32 (30. december 2026), efter loggen fra 29. december kl. 23:27:** Brugeren vælger VeyAmux' egen frame generation; Lossless Scaling er taget helt ud (den ligger i historikken til og med 09f6233).
+     - **FPS-panelet var uden tal:** skyggekoden slår prikkerne op én for én (`buffer_load offen`), og en buffer beskrevet i stykker på 16 bytes giver da kun nuller. Nu beskrives den i bytes.
+     - **Phantom Blade Zero uden frame generation ("no room for our commands (0)"):** panelet gjorde listen 2091 ord lang, og 1974 gik an. Formentlig giver spillet højst 2048 ord ad gangen.
+       `tidy` i `frames.c` fjerner indstillinger, chippen kender i forvejen: 1077 ord med panel.
+     - **Hukommelse:** et spil med tre billeder, der levner lidt, får to af vores i stedet for tre (`turns`): 89 MiB i stedet for 121. Kingdom Come havde 98 MiB i ét stykke, så nu er der plads til
+       at tage den først. Om spillet kan undvære dem, vides først på konsollen. Gamle linjer med " alone" i `tight_memory.txt` gælder ikke længere; den nye hedder " left".
+     - Billederne kan ikke gøres mindre med komprimering: chippens egen (DCC) sparer båndbredde, men skal have fuld plads og nøglerne oveni. Det næste, der kan spares, er `still` (8 MiB) og felterne.
    - **Næste:** PS4-spil, men først når CRT-vejen i dem er set virke på konsollen, for det er samme indgang. Og 40 billeder i sekundet jævnt på VRR.
    - Prøvet på pc: `tests/frames_test.c` og `tests/director_test.c` med et opdigtet spil, en model af chippen og af skærmen, og 14 slags fejl.
    - **Ukendt på konsollen:** farten på base-PS5, hviletilstand mens det kører, HDR, og om spillet tåler to visninger pr. billede.

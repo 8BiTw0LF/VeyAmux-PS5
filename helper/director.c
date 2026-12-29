@@ -10,10 +10,9 @@
 #include "fgng/gpu/ng_gpu.h"
 #include "frames.h"
 #include "hook.h"
-#include "lossless.h"
 #include "panel.h"
 
-enum { LOOK, PEEK, BITS, LAYOUT, SEND, CHECK, WORK, CLOCK, COMPARE, SHOW, WATCH, ASIDE, THIRDS, ONLY, LOAD, INSTEAD, OVER };
+enum { LOOK, PEEK, BITS, LAYOUT, SEND, CHECK, WORK, CLOCK, COMPARE, SHOW, WATCH, ASIDE, THIRDS, ONLY, LOAD, OVER };
 #ifndef LOOKS
 #define LOOKS 900                                   /* a second or so each: a game can be dark for long while it starts */
 #endif
@@ -21,7 +20,7 @@ enum { PLACES = 32 };                               /* where an old screen's sma
 enum { SAMPLES = 16, TRIES = 90, PICTURES = 120 };
 static struct {
     pid_t game; uint64_t data; director_say say; int look, state, asked, tries, free, ten, strikes, slow, fast; uint32_t ask, part, sets, flips, made, ending, own_flips; unsigned own_ms;
-    unsigned age, clock, seconds; float usual, slow_at, sum[2][3], far, light, rough[2]; float beside[2][2][3]; int even, three, blind, poor; unsigned hold, held; uint32_t few; int no_room, pack, stage_of; uint64_t v2, zeroed; director_put put; uint64_t lists; int sure, learned, quick, again, gauge, doubt, own_only, panel, panel_busy; unsigned panel_ms; uint32_t seen; unsigned gauge_ms; uint64_t gauge_at; int neo, screen, wish, before, probe, way, same, stage, alike, said_wait; float ways[4][2]; uint32_t pace; struct frames_old as; struct frames frames; struct hook h;
+    unsigned age, clock, seconds; float usual, slow_at, sum[2][3], far, light, rough[2]; float beside[2][2][3]; int even, three, blind, poor; unsigned hold, held; uint32_t few; int no_room, stage_of; uint64_t v2; director_put put; int sure, learned, quick, again, gauge, doubt, panel, panel_busy; unsigned panel_ms; uint32_t seen; unsigned gauge_ms; uint64_t gauge_at; int neo, screen, wish, before, probe, way, same, stage, alike, said_wait; float ways[4][2]; uint32_t pace; struct frames_old as; struct frames frames; struct hook h;
 } d;
 static unsigned char made[FRAMES_HEAD - FRAMES_MADE], came[HOOK_CHUNK]; static uint32_t pixels[SAMPLES * HOOK_CHUNK / 4];
 
@@ -45,8 +44,8 @@ static int door(uint32_t kind, uint64_t at, const void *bytes, uint32_t size, ui
     return 1;
 }
 /* Only what the chip does not have yet is sent, a piece at a time, and read back. 1: all of it is there */
-static unsigned char sent[FRAMES_HEAD - FRAMES_MADE], *large; static struct panel panel; static uint32_t dots[PANEL_WORDS]; static struct panel_says says; static unsigned says_ms;
-static struct { int way; float rough; unsigned long long mark; } known;       /* large: a pack, laid out */
+static unsigned char sent[FRAMES_HEAD - FRAMES_MADE]; static struct panel panel; static uint32_t dots[PANEL_WORDS]; static struct panel_says says; static unsigned says_ms;
+static struct { int way; float rough; unsigned long long mark; } known;
 static int deliver(void) {
     for (;;) {
         const size_t at = (size_t)(d.part / 2) * HOOK_CHUNK; if (at >= d.frames.size) return 1;
@@ -60,13 +59,12 @@ static int deliver(void) {
 }
 /* a list of our own, if the game's is too short (hook.h) */
 static void allow_own(void) {
-    const uint32_t own = !d.h.old && !d.h.missed && (d.pack || d.frames.size <= FRAMES_RING - FRAMES_MADE), room = d.pack ? LOSSLESS_ROOM : HOOK_OWN_ROOM; const uint64_t at = d.pack ? d.lists : d.h.block + FRAMES_RING;
+    const uint32_t own = !d.h.old && !d.h.missed && d.frames.size <= FRAMES_RING - FRAMES_MADE, room = HOOK_OWN_ROOM; const uint64_t at = d.h.block + FRAMES_RING;
     if (at != d.h.own_at || room != d.h.own_room) { const uint32_t no = 0; hook_send(d.game, d.data, offsetof(struct hook, own), &no, sizeof(no)); hook_send(d.game, d.data, offsetof(struct hook, own_at), &at, sizeof(at)); hook_send(d.game, d.data, offsetof(struct hook, own_room), &room, sizeof(room)); d.h.own = 0; }
     if (own != d.h.own) hook_send(d.game, d.data, offsetof(struct hook, own), &own, sizeof(own)); }
 static int run(uint32_t how) { return hook_send(d.game, d.data, offsetof(struct hook, run), &how, 4); }
 static void over(const char *why, long number) {
-    run(0); if (d.pack) { say("%s (%ld): our own frame generation instead of Lossless Scaling", why, number); d.pack = 0; d.own_only = 1; go(INSTEAD); return; }
-    say("%s (%ld); the game runs on without it", why, number); go(OVER); d.ending = d.free; }     /* (then the game's own pace again) */
+    run(0); say("%s (%ld); the game runs on without it", why, number); go(OVER); d.ending = d.free; }     /* (then the game's own pace again) */
 
 static uint64_t sample(uint64_t picture, uint32_t i, uint32_t width, uint32_t height) {    /* places spread over a picture */
     const uint64_t size = (uint64_t)((width + 127) / 128) * ((height + 127) / 128) * 0x10000; return picture + (size * (2 * i + 1) / (2 * SAMPLES) & ~(uint64_t)(HOOK_CHUNK - 1));
@@ -125,19 +123,10 @@ const char *director_learned(void) {
     d.learned = 2; const int way = d.blind ? d.way : d.ten; if (known.mark == mark_of() && known.way == way) return NULL;
     snprintf(text, sizeof(text), "%d %.4f %llx", way, (double)d.rough[0], mark_of()); return text;
 }
-/* Lossless Scaling's, if the block was taken for it. 0: our own */
-static int packed(void) {
-    d.pack = 0; if (d.own_only || !d.h.reach || d.h.tight || !d.put || d.look) return 0;
-    free(large); large = malloc(d.h.reach); const int e = large ? lossless_build(d.h.block, d.h.far, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, d.h.each, d.ten, large, &d.frames, &d.lists) : FRAMES_ROOM;
-    if (e) { say("the pack could not be laid out (%d): our own frame generation instead", e); return 0; }
-    say("Lossless Scaling: %zu bytes, %u commands, %u with two of them", d.frames.size, d.frames.run[0].words_all, d.frames.run[0].words_more);
-    d.pack = 1; d.zeroed = 0; d.stage_of = 0; go(LOAD); d.own_flips = d.h.flips; d.own_ms = 0; return 1;
-}
 /* the work is laid out and sent. what: how it is known what its pictures are like */
 static int lay_out(void) {
-    if (packed()) return 1;
     const struct frames_tight t = tight(d.way), *const keys = d.h.tight ? &t : NULL;
-    const int e = d.look ? frames_crt(d.look, width(), height(), d.h.block, d.h.far, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, d.ten, keys, made, &d.frames) : frames_build(width(), height(), d.h.block, d.h.far, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, d.h.each, d.ten, keys, made, &d.frames);
+    const int e = d.look ? frames_crt(d.look, width(), height(), d.h.block, d.h.far, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, d.ten, keys, made, &d.frames) : frames_build(width(), height(), d.h.block, d.h.far, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, d.h.ours, d.h.each, d.ten, keys, made, &d.frames);
     if (e) { over("the work could not be laid out", e); return 1; }
     d.tries = 0; d.stage_of = 0; say("the work: %zu bytes, %u commands", d.frames.size, d.frames.run[0].words_all); go(d.put ? LOAD : SEND); d.own_flips = d.h.flips; d.own_ms = 0; return 1;
 }
@@ -204,7 +193,7 @@ static int step(unsigned ms) {
         const int may = d.h.block && d.h.first ? kernel_get_vmem_protection(d.game, (intptr_t)d.h.data[0], 16) : 0; if (d.h.block && d.h.first && (may < 0 || !(may & PROT_READ)) && d.age < 5000 && !(known.mark && (d.blind = 1, known.mark == mark_of()))) return 1;     /* (a game that starts may not have laid them out yet) */
         d.sets = d.h.sets; if (d.look < 0) { say("nothing is drawn in this game: only a screen of 120 Hz (offered: %d)", d.h.offers); go(ONLY); return 1; }
         d.poor = d.h.block_why == BLOCK_FEW;
-        say("memory: %s%s; block %llx (%08x), 120 Hz offered %d set %08x, our pictures %08x from %u, %u for each%s", d.h.block_why < BLOCK_TAKEN ? why[d.h.block_why] : "taken", d.h.flex ? " of the other kind" : "", (unsigned long long)d.h.block, (unsigned)d.h.block_said, d.h.offers, (unsigned)d.h.configured, (unsigned)d.h.joined, d.h.first, d.h.each, d.h.reach ? ", with room for a pack" : "");
+        say("memory: %s%s; block %llx (%08x), 120 Hz offered %d set %08x, our pictures %08x from %u, %u for each%s", d.h.block_why < BLOCK_TAKEN ? why[d.h.block_why] : "taken", d.h.flex ? " of the other kind" : "", (unsigned long long)d.h.block, (unsigned)d.h.block_said, d.h.offers, (unsigned)d.h.configured, (unsigned)d.h.joined, d.h.first, d.h.each, d.h.turns ? ", two that take turns" : "");
         if (!d.look && d.h.block && !d.h.fn_rate) { over("the console has no pace to give", 0); return 1; }
         if (!d.h.block || !d.h.first) { over(d.look ? "an old screen is not for this game yet" : "frame generation is not for this game yet", d.h.block ? d.h.joined : (long)d.h.block_why); return 1; }
         /* pictures the processor may not read are looked at by the chip, as compressed ones are */
@@ -261,15 +250,8 @@ static int step(unsigned ms) {
         { const int bits = frames_bits(pixels, SAMPLES * HOOK_CHUNK / 4); if (!bits) { if (++d.tries == 15) say("its pictures are dark or of one colour so far (%08x)", pixels[0]); if (d.tries >= LOOKS) over("its pictures do not tell how they are stored", (long)pixels[0]); else { d.part = 0; d.age = 0; } return 1; }
           d.ten = bits == 10; say("%d bits a colour (%08x %08x), after %d looks", bits, pixels[0], pixels[SAMPLES * HOOK_CHUNK / 4 - 1], d.tries + 1); }
         return lay_out();
-    case INSTEAD:                                   /* what Lossless Scaling could not do: the game's own pace, the chip has a moment to end its work, and then ours */
-        if (d.age < 300) return 1;
-        if (!d.part) { if (d.free && !door(DOOR_CALL, d.h.fn_rate, NULL, 0, d.h.handle, own())) return 1; d.part = 1; return 1; }
-        if (!door(DOOR_GET, d.h.block + FRAMES_DONE, NULL, 16, 0, 0)) return 1;
-        { uint32_t done; memcpy(&done, came, 4); hook_send(d.game, d.data, offsetof(struct hook, value), &done, sizeof(done)); }     /* (a list that was lost never said that it was done: counted from where the chip is) */
-        if (d.three) { const uint32_t no = 0; hook_send(d.game, d.data, offsetof(struct hook, three), &no, sizeof(no)); d.three = 0; }
-        d.free = d.strikes = d.slow = d.no_room = d.even = d.part = 0; memset(d.sum, 0, sizeof(d.sum)); return lay_out();
-    case LOAD: {                                    /* a pack is too large for the door: the game reads it from a file, and adds it up; its images are cleared, a piece at a picture */
-        enum { PIECE = 8 << 20 }; const uint64_t to = d.h.block + FRAMES_MADE, all = d.h.far + (uint64_t)d.h.count * d.h.each * frames_picture(width(), height()), text = d.data + offsetof(struct hook, door) + offsetof(struct door, bytes); const uint32_t size = (uint32_t)d.frames.size; const unsigned char *const from = d.pack ? large : made; int32_t said;
+    case LOAD: {                                    /* the door is slow: the game reads the work from a file, and adds it up */
+        const uint64_t to = d.h.block + FRAMES_MADE, text = d.data + offsetof(struct hook, door) + offsetof(struct door, bytes); const uint32_t size = (uint32_t)d.frames.size; const unsigned char *const from = made; int32_t said;
         d.own_ms += ms; d.v2 = 0;
         if (d.age > 60000) { d.put(NULL, 0, 0); over("the work did not arrive", d.stage_of); return 1; }
         if (d.stage_of == 0) { const char *const path = d.h.fn_open && d.h.fn_read && d.h.fn_close ? d.put(from, size, 1) : NULL; if (!path) { say("no file the game could read: by the slow way"); d.stage_of = 5; d.part = 0; return 1; } snprintf((char *)came, sizeof(came), "%s", path); d.stage_of = 1; return 1; }
@@ -282,7 +264,6 @@ static int step(unsigned ms) {
             return 1;
         }
         if (d.stage_of == 6) { if (!door(DOOR_SUM, to, NULL, size, 0, 0)) return 1; if (d.h.door.said != door_sum((const volatile uint32_t *)(const void *)from, size)) { over("the work did not arrive whole", (long)size); return 1; } d.stage_of = 8; return 1; }
-        if (d.pack && d.zeroed < d.lists - all) { const uint64_t left = d.lists - all - d.zeroed; if (door(DOOR_ZERO, all + d.zeroed, NULL, left < PIECE ? (uint32_t)left : PIECE, 0, 0)) d.zeroed += PIECE; return 1; }
         if (d.own_ms < (d.sure ? 1000u : 2000u)) return 1;
         go(CHECK); d.part = (uint32_t)(size / HOOK_CHUNK); d.stage_of = 9; return 1; }
     case SEND: case CHECK: {                        /* (meanwhile: how many pictures the game makes on its own) */
@@ -308,7 +289,7 @@ static int step(unsigned ms) {
             if (!d.h.row || d.h.row >= HOOK_OWN_ROW) { over("the game's list of commands has too little room for ours: words free", (long)d.h.left); return 1; }
             d.few = d.h.few; d.made = d.h.made; return 1;      /* (its lists are being followed: soon ours can go behind them) */
         }
-        if (d.h.missed && !d.own_only) { over("the game's list of commands did not come as it was seen to", (long)d.h.mine); return 1; }
+        if (d.h.missed) { over("the game's list of commands did not come as it was seen to", (long)d.h.mine); return 1; }
         if (d.h.made - d.made < enough) { if (d.age > 30000) over("the chip does not keep up", (long)d.h.late); return 1; }
         d.sum[1][0] = (float)(d.h.flips - d.flips) * 1000.f / (float)(d.age ? d.age : 1); go(CLOCK); return 1;
     case CLOCK:
@@ -440,7 +421,7 @@ static int step(unsigned ms) {
         }
         ++d.seconds; if (d.seconds == 5 || d.seconds == 30 || d.seconds % 300 == 0) say("after %u s: the game %.1f a second, %u shown, %u left out, %u lists of our own", d.seconds, (double)now, d.h.shown, d.h.late, d.h.mine);
         if (d.seconds >= 5 && !d.learned) d.learned = 1;
-        if (d.h.missed && !d.own_only) { over("the game's list of commands did not come as it was seen to", (long)d.h.mine); return 1; }
+        if (d.h.missed) { over("the game's list of commands did not come as it was seen to", (long)d.h.mine); return 1; }
         if (!d.h.run) { over("the game has no room for our commands", (long)d.h.full); return 1; }
         if (d.pace == 1 && d.wish < 1 && (d.seconds == 5 || d.seconds % 30 == 0)) d.probe = 1;
         d.no_room = (float)(d.h.few - d.few) > now / 2.f ? d.no_room + 1 : 0; d.few = d.h.few; if (d.no_room >= 5) { over("the game's list of commands has too little room for ours: words free", (long)d.h.left); return 1; }

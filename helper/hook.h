@@ -31,7 +31,7 @@
 #define HOOK_VAST 0x40000000ull
 #define HOOK_ROOMY 0x4000000ull                     /* 64 MiB, if there are to be two of ours for one of the game's */
 #define HOOK_RESERVE_CRT 0x800000ull                /* an old screen takes so little that 8 are enough */
-enum { DOOR_PUT = 1, DOOR_GET, DOOR_CALL, DOOR_SUM, DOOR_ZERO };     /* SUM: `size` bytes at `at` go to memory, and are added up in `said` (door_sum); ZERO: they become 0 */
+enum { DOOR_PUT = 1, DOOR_GET, DOOR_CALL, DOOR_SUM };     /* SUM: `size` bytes at `at` go to memory, and are added up in `said` (door_sum) */
 static inline __attribute__((always_inline)) uint64_t door_sum(const volatile uint32_t *at, uint32_t size) { uint64_t a = 1, b = 0; for (uint32_t i = 0; i < size / 4; ++i) { a += at[i]; b += a; } return a ^ b << 24; }
 struct door {                                       /* one request at a time, answered by the game's own thread at its next picture */
     volatile uint32_t ask, answered;                /* a request is there when they differ */
@@ -66,7 +66,7 @@ struct hook {                                       /* in the game's memory. Sma
      * the console's place in it begins (0: not found), the words there and at its end; odd: pictures left alone as that was not found */
     volatile uint32_t ways[3], lists, words, place, ends[8], odd;
     /* a PS5 game: the pace it asked for (at 60 Hz: 0 every refresh, 1 every second one); twice: 1 when the screen runs at 120 Hz now, so its wish counts double, 2 when the game saw that and asked anew */
-    volatile int32_t wish; volatile uint32_t twice, half, three; uint32_t each; volatile uint32_t few, left, grows, spare;        /* few: pictures left alone as the game's list of commands had no room for ours, left: how many words it had. A list that has less than a change of picture takes (64 words) has to grow for the game itself, so it may be asked for more (`grows`, Phantom Blade Zero); any other never is: a game may end over that (Marvel's Wolverine). each: so many of ours for one of the game's are on the console's list, 1 or 2; three: both are shown, as the game makes 40 */
+    volatile int32_t wish; volatile uint32_t twice, half, three; uint32_t each; volatile uint32_t few, left, grows, turns;        /* few: pictures left alone as the game's list of commands had no room for ours, left: how many words it had. A list that has less than a change of picture takes (64 words) has to grow for the game itself, so it may be asked for more (`grows`, Phantom Blade Zero); any other never is: a game may end over that (Marvel's Wolverine). each: so many of ours for one of the game's are on the console's list, 1 or 2; three: both are shown, as the game makes 40 */
     volatile uint64_t keys, clear;                  /* clear: the attribute's eighth word: a colour some blocks may stand for */
     uint64_t far;                                   /* where our pictures begin: behind the block's head, or, if the third 4 GiB had no room for all of it, at another place */
     /* how the game hands its commands to the chip, only counted: by each of four calls (imports.h's FLIP_SENT), with what; how often the list with the change of picture
@@ -81,8 +81,10 @@ struct hook {                                       /* in the game's memory. Sma
      * fit below that line gets all of the memory after all). asked: how often it asked for the size, was held below the line, and was let above it */
     uint64_t fn_memory[4], cut; volatile uint32_t asked[3], early_asked; volatile uint64_t wish_of[4];        /* wish_of: how much was wanted, the last times something was */
     volatile uint64_t early, early_at, early_most; volatile int32_t early_said;     /* ours is taken from behind that line before the game takes anything, so the game may have all of the rest: early bytes, 0: none */
-    /* Lossless Scaling's (lossless.h): so many bytes have to lie where the shaders reach, and so many anywhere. reach 0: not wanted, or no memory for it: then our own */
-    uint32_t reach, reach_width, reach_height, own_room; uint64_t images, own_at, fn_open, fn_read, fn_close;
+    uint32_t own_room; uint64_t own_at, fn_open, fn_read, fn_close;
+    /* so many pictures are ours for each time round of the game's: as many as it has itself, or 2 in a game with 3 that leaves little memory (they take turns then: ours before the
+     * last is long gone from the screen when the game has drawn its next one). of: which of the game's pictures follows each of those two */
+    uint32_t ours; volatile uint32_t of[2];         /* (turns: 1 in such a game) */
     /* a game may set its screen itself, and back to 60 Hz: it stays at 120 (Prism5 guards it the same way). outputs: how often it did, output_mode: what it asked for last */
     uint64_t fn_output, fn_vblank, fn_resolution; volatile uint32_t outputs, output_mode;
     uint64_t fn_pending, fn_look; volatile uint32_t looked[2];                     /* how often the game asked what is on the screen, and how many wait */
@@ -102,7 +104,7 @@ enum { HOOK_COUNT, HOOK_FRAMES, HOOK_CRT, HOOK_OLD, HOOK_SCREEN };    /* only co
 struct hook_room { uint64_t at, size; };            /* size 0: the end of the list */
 /* slot: the pointers, by function (as struct hook's fn; then fn_sent and fn_memory, which may be left out; the last only with a cut; then fn_pending and fn_output), 0: the end; code, data: rooms, the first one with a free stretch that can be read is taken; open: rooms behind any part
  * that is not code, for a game whose code is locked (every one from the store, from firmware 14.42 on): the first with a stretch is allowed what it lacks */
-struct hook_place { int kind; uint64_t slot[14][HOOK_SLOTS], cut, early; struct hook_room code[HOOK_ROOMS], data[HOOK_ROOMS], open[HOOK_OPEN]; uint32_t reach, reach_width, reach_height; uint64_t images; };
+struct hook_place { int kind; uint64_t slot[14][HOOK_SLOTS], cut, early; struct hook_room code[HOOK_ROOMS], data[HOOK_ROOMS], open[HOOK_OPEN]; };
 enum { HOOK_IN, HOOK_BIG, HOOK_STOP, HOOK_READ, HOOK_FUNCTIONS, HOOK_CODE, HOOK_DATA, HOOK_WRITE, HOOK_SET, HOOK_FLIP, HOOK_BUSY, HOOK_WAIT };
 /* HOOK_FUNCTIONS: not linked yet, or another tool's; HOOK_BUSY: another tool holds the game right now; HOOK_WAIT: the room
  * cannot be read yet (a page of a big program is not there before it is used): try again. HOOK_IN: *data is where struct hook is */

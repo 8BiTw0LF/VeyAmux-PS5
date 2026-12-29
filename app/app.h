@@ -137,8 +137,7 @@ private:
     // what a game can start with: 0 as usual, 1 frame generation, 1 + n old screen n: one of them, never two. `by`: the next one it can have
     int way(const Game &g) const { const auto w = set.ways.find(g.id); return w == set.ways.end() || !wayFits(g, w->second) ? 0 : w->second; }
     static bool wayFits(const Game &g, int way) { return way != 1 || framesFit(g); }
-    bool pack_ = false; void findPack();     // is there a pack in /data/veyamux/lossless? Then frame generation is Lossless Scaling's
-    void nextWay(const Game &g, int by) { int w = way(g); do w = (w + by + CrtLooks + 1) % (CrtLooks + 1); while (!wayFits(g, w)); if (w) set.ways[g.id] = w; else set.ways.erase(g.id); findPack(); save(); }
+    void nextWay(const Game &g, int by) { int w = way(g); do w = (w + by + CrtLooks + 1) % (CrtLooks + 1); while (!wayFits(g, w)); if (w) set.ways[g.id] = w; else set.ways.erase(g.id); save(); }
     static bool framesFit(const Game &g) { return g.id.compare(0, 4, "PPSA") == 0; }    // (PS4 games show their picture another way)
     Games::State state_ = Games::State::Looking;
     // retro games

@@ -281,12 +281,7 @@ void App::leaveFor(float dt) {                         // the helper starts the 
 
 // ---- the games that were played last
 
-void App::findPack() {
-    std::error_code e; const std::filesystem::path at = dataFolder + "/lossless"; std::filesystem::create_directories(at, e); pack_ = false;
-    for (std::filesystem::directory_iterator i(at, e), end; !e && i != end; i.increment(e)) { std::string x = i->path().extension().string(); for (char &c : x) c = char(std::tolower(uint8_t(c))); pack_ |= x == ".ngp" && i->path().filename().string()[0] != '.'; }
-}
-
-void App::begin() { findPack(); recent.open(dataFolder + "/recent.txt"); games.refresh(); library.scan(); }
+void App::begin() { recent.open(dataFolder + "/recent.txt"); games.refresh(); library.scan(); }
 void App::recentUpdate(float dt) {
     if ((recentAt_ -= dt) <= 0) { recentAt_ = 1; recents_ = recent.newest(games.list(), games.state() == Games::State::Ready); if (row_ == 1) { if (recents_.empty()) row_ = 0; else col_ = std::min(col_, int(recents_.size()) - 1); } }
     for (const Played &p : recents_) if (p.kind == Played::Console) coversWanted.push_back(p.id); else if (!p.picture.empty()) coversWanted.push_back("file:" + p.picture);
@@ -547,9 +542,9 @@ void App::drawGames() {
 
 void App::drawChoice() {                               // before a game starts: as usual, with frame generation, or as an old screen shows it
     const Theme &c = th(); const int now = way(chosen_);
-    const char *const about = t(now > 1 ? tr::crtOn : now ? (pack_ ? tr::packOn : tr::framesOn) : tr::framesOff);
+    const char *const about = t(now > 1 ? tr::crtOn : now ? tr::framesOn : tr::framesOff);
     const Ui::Style s{ c.body, 22, c.label };
-    float text = 0; for (const Text *each : { &tr::crtOn, &tr::framesOn, &tr::framesOff, &tr::packOn }) text = std::max(text, ui.wrap(t(*each), 0, 0, 820, s, Align::Center, 0, true));   // (the panel keeps its size)
+    float text = 0; for (const Text *each : { &tr::crtOn, &tr::framesOn, &tr::framesOff }) text = std::max(text, ui.wrap(t(*each), 0, 0, 820, s, Align::Center, 0, true));   // (the panel keeps its size)
     const float w = 960, pic = 200, h = 500 + text, x = (W - w) / 2, y = (H - h) / 2 - 20, r = 22 * c.round;
     ui.fill(0, 0, W, H, rgb(0, .62f));
     ui.fill(x, y, w, h, c.surfaceDeep.alpha(.98f), r); ui.line(x, y, w, h, set.theme == Retro ? rgb(0) : c.accent.alpha(.5f), r, 1.8f);
@@ -562,7 +557,7 @@ void App::drawChoice() {                               // before a game starts: 
     const float ry = py + pic + 32;                    // the choice
     ui.fill(x + 48, ry, w - 96, 78, c.accent.alpha(.20f), 14 * c.round); ui.line(x + 48, ry, w - 96, 78, c.accent, 14 * c.round, 2.4f);
     ui.icon(now > 1 ? icon::tv : icon::sparkles, x + 72, ry + 22, 34, c.accent2); ui.fit(t(tr::frames), x + 126, ry + 24, 300, { c.strong, 26, c.text });
-    const float vx = x + w - 260; ui.fit(now > 1 ? kCrtNames[now - 1] : now ? pack_ ? "Lossless Scaling" : t(tr::framesName) : t(tr::off), vx, ry + 24, 300, { c.strong, 26, c.heading }, Align::Center);
+    const float vx = x + w - 260; ui.fit(now > 1 ? kCrtNames[now - 1] : now ? t(tr::framesName) : t(tr::off), vx, ry + 24, 300, { c.strong, 26, c.heading }, Align::Center);
     ui.text("‹", vx - 178, ry + 19, { Bold, 34, c.accent2 }); ui.text("›", vx + 166, ry + 19, { Bold, 34, c.accent2 });
     ui.wrap(about, W / 2, ry + 98, 820, s, Align::Center);
     primary(W / 2 - 170, y + h - 86, 340, 58, t(tr::start), true);

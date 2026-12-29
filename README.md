@@ -33,7 +33,7 @@ The CRT looks are ports of shaders from [libretro/slang-shaders](https://github.
 zfast-LCD by Greg Hogan (GPL-2.0-or-later), and CRT-Lottes by Timothy Lottes (public domain).
 The way into PS4 games follows what [VCFG](https://github.com/vcfg-labs/vcfg) (MIT) and [OpenGNM](https://github.com/PS4-OpenGNM/opengnm) (MIT) found out, and the room behind a game's own modules was found by
 [ViceTuner](https://github.com/HSgod/ViceTuner) (GPL-3.0). Sending our own list of commands behind a game's, and leaving room for frame generation in games that take all of the
-memory, and running a Lossless Scaling pack of the user's own (graph packs, `ng_graph`), follow [Prism5](https://github.com/HSgod/Prism5) by HSgod and [ps5-mvfg](https://github.com/Swordpdf/ps5-fgng) by Swordpdf (GPL-3.0).
+memory follow [Prism5](https://github.com/HSgod/Prism5) by HSgod and [ps5-mvfg](https://github.com/Swordpdf/ps5-fgng) by Swordpdf (GPL-3.0).
 
 <p align="center"><img src="docs/images/retro.jpg" width="860" alt="Retro games: the systems on the left, a system's games on the right"></p>
 

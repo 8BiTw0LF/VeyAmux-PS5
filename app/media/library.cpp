@@ -43,6 +43,7 @@ MediaItem jellyfinItem(const J &o) {
     m.level = type == "Series" ? "series" : m.extra == "movies" || m.extra == "tvshows" ? "library" : "items";
     m.wide = m.episode || type == "Video" || type == "CollectionFolder" || type == "UserView";
     if (const std::string tag = text(at(o, "ImageTags"), "Primary"); !tag.empty()) { m.picture = "/Items/" + m.key + "/Images/Primary?" + (m.wide ? "fillWidth=480" : "fillHeight=480") + "&quality=85&format=Jpg&tag=" + tag; m.pictureFile = m.key + "_" + tag; }
+    if (const std::string tag = text(o, "SeriesPrimaryImageTag"); m.episode && !tag.empty() && !m.series.empty()) { m.cover = "/Items/" + m.series + "/Images/Primary?fillHeight=480&quality=85&format=Jpg&tag=" + tag; m.coverFile = m.series + "_" + tag; }
     return m;
 }
 MediaItem plexItem(const J &o) {
@@ -54,6 +55,7 @@ MediaItem plexItem(const J &o) {
     else m.sub = join({ year, video && m.duration > 0 ? minutes(m.duration) : "" });
     m.part = text(first(at(first(at(o, "Media")), "Part")), "key"); m.wide = m.episode || type == "clip" || section;
     if (const std::string thumb = text(o, "thumb"); !thumb.empty()) { m.picture = std::string("/photo/:/transcode?width=") + (m.wide ? "480&height=270" : "320&height=480") + "&minSize=1&upscale=1&url=" + net::escape(thumb); m.pictureFile = hash(thumb); }
+    if (m.episode) { m.series = text(o, "grandparentRatingKey"); std::string thumb = text(o, "grandparentThumb"); if (thumb.empty()) thumb = text(o, "parentThumb"); if (!thumb.empty()) { m.cover = "/photo/:/transcode?width=320&height=480&minSize=1&upscale=1&url=" + net::escape(thumb); m.coverFile = hash(thumb) + "_cover"; } }
     return m;
 }
 MediaItem folder(const Text *name, const std::string &level, const std::string &key, const std::string &extra = "") { MediaItem m; m.name = name; m.level = level; m.key = key; m.extra = extra; m.wide = true; return m; }
@@ -204,6 +206,9 @@ void MediaLibrary::listing(Server s, Level l, int number) {
             if (const J &a = at(at(j, "MediaContainer"), "Directory"); a.is_array()) for (const J &o : a) { MediaItem m = folder(nullptr, "plex", section + "/all?genre=" + text(o, "key")); m.title = text(o, "title"); out.push_back(m); }
         } else fill(ask(l.id));
     }
+    // Inside a season each episode has its own picture. Anywhere else (what one is in the middle of, what is new) it stands among films and other series, and shows its series' poster
+    const bool season = l.kind != "resume" && l.id != "/library/onDeck" && !out.empty() && std::all_of(out.begin(), out.end(), [&](const MediaItem &m) { return m.episode && m.series == out[0].series; });
+    if (!season) for (MediaItem &m : out) if (m.episode && !m.cover.empty()) { m.picture = m.cover; m.pictureFile = m.coverFile; m.wide = false; }
     done(std::move(out), number, status == 200 ? nullptr : trouble(status));
 }
 

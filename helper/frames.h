@@ -14,7 +14,7 @@
 #define FRAMES_NOTE 0x100u                          /* 256 bytes for the console's answers */
 #define FRAMES_MADE 0x1000u                         /* what frames_build makes is to be put here */
 #define FRAMES_HEAD 0x40000u
-/* a picture as the screen wants it, 32 bits a pixel; and the whole block for frame generation in a game with `count` pictures: as many of ours, and what the work needs */
+/* a picture as the screen wants it, 32 bits a pixel; and the whole block for frame generation with `count` pictures of ours, and what the work needs */
 static inline __attribute__((always_inline)) uint32_t frames_picture(uint32_t width, uint32_t height) { return ((width + 127) & ~127u) * ((height + 127) & ~127u) * 4; }
 static inline __attribute__((always_inline)) uint32_t frames_bytes(uint32_t width, uint32_t height, uint32_t count) { return (FRAMES_HEAD + count * frames_picture(width, height) + width * height / 10 * 29 + 0x12ffff) & ~0xffffu; }
 /* compressed pictures: beside each lie its keys, a byte for 256 of the picture. So many bytes are enough for one; ours, all "not compressed" (0xff), lie behind the block's other parts */
@@ -43,9 +43,9 @@ int frames_panel_lay(uint64_t base, uint64_t at, unsigned char *made, uint32_t h
 int frames_panel_draw(struct ng_words *words, uint64_t at, unsigned char *made, uint32_t slot, const struct ng_image *to, const struct frames_tight *tight, uint64_t keys);
 enum { FRAMES_OK, FRAMES_SIZE, FRAMES_PLACE, FRAMES_SHADER, FRAMES_ROOM };
 /* base: where the block is; far: where our pictures begin (base + FRAMES_HEAD, unless the rest lies elsewhere); picture: the game's 2 to 4, shown in turn. run[c]: for the picture in buffer c % count, after the one in the buffer before it;
- * with three of them c + 3 is the same with the other place for what is kept. each: how many of ours there is room for behind each of the game's, 1 or 2 (all the
+ * with three of them c + 3 is the same with the other place for what is kept. own: how many are ours, `count`, or 2 for three of the game's (they take turns, as what is kept does). each: how many of ours there is room for behind each of the game's, 1 or 2 (all the
  * first ones, then all the second ones: at two thirds of the way). when[c]: where the time of the first one is noted, a float: a half, or a third when both are shown. ten: they have 10 bits a colour. made: FRAMES_HEAD - FRAMES_MADE bytes */
-int frames_build(uint32_t width, uint32_t height, uint64_t base, uint64_t far, const uint64_t *picture, uint32_t count, uint32_t each, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out);
+int frames_build(uint32_t width, uint32_t height, uint64_t base, uint64_t far, const uint64_t *picture, uint32_t count, uint32_t own, uint32_t each, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out);
 /* an old screen instead: each of the game's `count` pictures is made small, and drawn again into itself as that screen shows it */
 int frames_crt(int look, uint32_t width, uint32_t height, uint64_t base, uint64_t far, const uint64_t *picture, uint32_t count, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out);      /* tight, or NULL. With it the picture goes to ours, at `far` */
 /* only the small picture (as for an old screen, 1280 x 480 at image[0], rows of `pitch` pixels), of compressed pictures: to see whether they are read the right way. Its place is where ours will be later */

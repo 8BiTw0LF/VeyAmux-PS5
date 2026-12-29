@@ -25,6 +25,7 @@ struct MediaItem {
     Kind kind = Folder; const Text *name = nullptr;    // name: a text of VeyAmux's own, instead of the title
     std::string key, title, sub, level, extra, overview, picture, pictureFile;     // picture: its address on the server; pictureFile: where it lies here
     std::string rating, part, series, season;
+    std::string cover, coverFile;                       // an episode's: its series' poster, as picture and pictureFile
     bool wide = false, played = false, episode = false;
     double resume = 0, duration = 0;
     std::string label(int language) const { return name ? name->in[language] : title; }
