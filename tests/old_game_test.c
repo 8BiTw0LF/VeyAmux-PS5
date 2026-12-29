@@ -88,7 +88,7 @@ static char told[16384]; static void say(const char *text) { if (strlen(told) + 
 static int ended;
 static void play(const char *name, struct how how, uint32_t turns) {
     memset(c, 0, sizeof(*c)); c->how = how; told[0] = 0; ended = 0; torn = 0; const pid_t p = fork(); if (!p) game();
-    const struct hook_place at = { HOOK_OLD, { { (uint64_t)&slots[0] }, { (uint64_t)&slots[1] }, { (uint64_t)&slots[2] }, { (uint64_t)&slots[3] } }, 0, 0, { { (uint64_t)code + 0x40, 0x3f00 } }, { { (uint64_t)data + 0x40, 0x3000 } }, { { 0, 0 } } }; int detail; uint64_t where = 0;
+    const struct hook_place at = { HOOK_OLD, { { (uint64_t)&slots[0] }, { (uint64_t)&slots[1] }, { (uint64_t)&slots[2] }, { (uint64_t)&slots[3] } }, 0, 0, { { (uint64_t)code + 0x40, 0x3f00 } }, { { (uint64_t)data + 0x40, 0x3000 } }, { { 0, 0 } }, 0, 0, 0, 0 }; int detail; uint64_t where = 0;
     if (dead_at) {                                  /* every write fails once: the pointers are the console's own again */
         int total = 0, fine = 1; uint64_t now[4]; for (; dead_at < 30; ++dead_at) { writes = 0; if (hook_enter(p, &at, &where, &detail) == HOOK_IN) break; ++total; fine &= kernel_proc_copyout(p, (intptr_t)slots, now, 32) == 0 && !memcmp(now, slots, 32); const unsigned char none[0x3000] = { 0 }; const int m = memory(p); fine &= pwrite(m, none, 0x3000, (off_t)at.code[0].at) > 0 && pwrite(m, none, 0x3000, (off_t)at.data[0].at) > 0; close(m); }
         dead_at = 0; check(fine && total >= 6, "a PS4 game: whatever stops the way in, all its pointers are its own again"); if (hook_enter(p, &at, &where, &detail) != HOOK_FUNCTIONS) wrong("it goes in twice");

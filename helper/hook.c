@@ -127,8 +127,8 @@ THERE static uint32_t hook_kind(const struct hook *s, const volatile uint64_t *a
 }
 /* the shaders (frames.c) reach one 4 GiB, any up to the 64th */
 static inline __attribute__((always_inline)) int reached(uint64_t at, uint32_t size) { return at >> 32 && at >> 32 <= 64 && at >> 32 == (at + size - 1) >> 32; }
-/* memory for it, if the game leaves enough. The shaders' tables have to lie in the third 4 GiB: `near` asks for a place there */
-static inline __attribute__((always_inline)) uint32_t take(struct hook *s, int32_t type, uint64_t near) {
+/* memory for it, if the game leaves enough. `near` asks for a place where the shaders of a PS4 game reach */
+static inline __attribute__((always_inline)) uint32_t take_by(struct hook *s, int32_t type, uint64_t near) {
     int64_t at = 0; void *there = (void *)near;
     if (s->free_said || s->free < s->bytes + (s->crt && !s->tight ? HOOK_RESERVE_CRT : HOOK_RESERVE)) return BLOCK_FEW;
     s->block_said = ((take_fn)s->fn_take)(0, ((size_fn)s->fn_size)(), s->bytes, 0x20000, type, &at); if (s->block_said) return BLOCK_REFUSED;
@@ -141,6 +141,7 @@ static inline __attribute__((always_inline)) uint32_t take(struct hook *s, int32
     fresh(head, 512); s->block = (uint64_t)there;
     return BLOCK_TAKEN;
 }
+THERE static uint32_t take(struct hook *s) { return take_by(s, 12, 0); }      /* (once: a game may have little room for code) */
 /* the other kind of memory (sceKernelMapFlexibleMemory; the graphics chip may use it too) */
 static inline __attribute__((always_inline)) uint32_t take_flex(struct hook *s) {
     void *there = (void *)0x200000000ull; s->block_said = ((flex_fn)s->fn_flex)(&there, s->bytes + 0x10000ull, 0x33, 0); if (s->block_said || !there) return BLOCK_REFUSED;
@@ -152,16 +153,16 @@ static inline __attribute__((always_inline)) uint32_t take_flex(struct hook *s) 
 THERE static uint32_t hook_take(struct hook *s, const volatile uint64_t *all, uint32_t count, const volatile uint64_t *about) {
     if (!s->fn_take || !s->fn_map || !s->fn_room) return BLOCK_NOT_ASKED;
     const uint32_t kind = hook_kind(s, all, count, about); if (kind != BLOCK_TAKEN) return kind;
-    if (s->crt && !about[6]) return !s->free_said && s->free > HOOK_VAST && s->fn_flex ? take_flex(s) : take(s, 12, 0);
+    if (s->crt && !about[6]) return !s->free_said && s->free > HOOK_VAST && s->fn_flex ? take_flex(s) : take(s);
     const uint32_t width = (uint32_t)(about[1] >> 32), height = (uint32_t)about[2], work = s->crt ? FRAMES_CRT_BYTES + count * frames_picture(width, height) : frames_bytes(width, height, count), keys = about[6] ? count * frames_keys(width, height) : 0;
     if (s->reach) {                                 /* two of ours for each if there is room, one if not, and our own way if that is too much */
         const uint32_t one = count * frames_picture(width, height); const uint64_t most = s->reach + s->images + one * 2ull, least = most - one;
         if (keys || s->crt || width != s->reach_width || height != s->reach_height || s->free_said || s->free < least + HOOK_RESERVE || least >> 32) s->reach = 0;
-        else { s->each = s->free >= most + HOOK_ROOMY && !(most >> 32) ? 2 : 1; s->bytes = (uint32_t)(s->each == 2 ? most : least); s->room = count; return take(s, 12, 0); }
+        else { s->each = s->free >= most + HOOK_ROOMY && !(most >> 32) ? 2 : 1; s->bytes = (uint32_t)(s->each == 2 ? most : least); s->room = count; return take(s); }
     }
     s->tight = keys != 0; s->bytes = work + keys; s->room = count; s->each = 1; uint32_t all_keys = keys, before = work;
     if (!s->crt) { const uint32_t two = frames_bytes(width, height, count * 2); if (!s->free_said && s->free >= two + keys * 2ull + HOOK_ROOMY) { s->each = 2; s->bytes = two + keys * 2; before = two; all_keys = keys * 2; } }
-    const uint32_t said = take(s, 12, 0); if (said != BLOCK_TAKEN || !keys) return said;
+    const uint32_t said = take(s); if (said != BLOCK_TAKEN || !keys) return said;
     volatile uint64_t *const all_ones = (volatile uint64_t *)(s->far - (s->crt ? FRAMES_CRT_BYTES : FRAMES_HEAD) + before); for (uint32_t i = 0; i < all_keys / 8; ++i) all_ones[i] = ~0ull;
     fresh(all_ones, all_keys); s->keys = (uint64_t)all_ones; return said;
 }
@@ -320,7 +321,7 @@ OLD static uint64_t old_buffers(uint64_t handle, uint64_t start, uint64_t buffer
     s->run = 0; s->first = 0;
     if (++s->entered == 1 && s->fn_size && s->fn_free) {
         int64_t at = 0; uint64_t most = 0; s->free_said = ((free_fn)s->fn_free)(0, ((size_fn)s->fn_size)(), 0x10000, &at, &most); s->free = most;
-        s->block_why = kind == BLOCK_TAKEN ? take(s, 0, 0x280000000ull) : kind;
+        s->block_why = kind == BLOCK_TAKEN ? take_by(s, 0, 0x280000000ull) : kind;
     }
     const uint64_t said = ((flip_fn)s->fn_buffers)(handle, start, buffers, count, attribute, f); s->register_said = (uint32_t)said;
     if ((int32_t)said >= 0 && buffers && attribute) {
