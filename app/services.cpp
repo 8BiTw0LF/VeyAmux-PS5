@@ -18,7 +18,7 @@ const std::vector<Service> &remoteServices() {
 }
 const std::vector<Service> &streamServices() {
     static const std::vector<Service> all = {
-        { "Jellyfin", icon::folder, "", "", "own" }, { "Plex", icon::tv, "", "", "own" }, { "YouTube", icon::play, "", "", "own" },
+        { "Jellyfin", icon::folder, "", "", "own" }, { "Plex", icon::tv, "", "", "own" }, { "YouTube", icon::play, "", "", "own" }, { "Twitch", icon::waves, "", "", "own" },
     };
     return all;
 }

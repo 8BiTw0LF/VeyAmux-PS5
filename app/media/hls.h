@@ -26,6 +26,9 @@ public:
     void stop() override { stop_ = true; }
     void close() override { body_.clear(); }
 
+protected:
+    virtual void weed(std::string &) {}                 // what is not wanted in the list is taken out here
+
 private:
     struct Part { int64_t number; std::string url; double from, length; bool cut; };
     bool list(std::string &error); bool fill(); net::Reply get(const std::string &url); void unwrap();

@@ -37,7 +37,7 @@ void App::keysPress(uint32_t b, int dx, int dy) {
     case Typing::Host: set.host = typed_; save(); retro.join(typed_); netOpen_ = menu_ = false; waitRelease_ = true; break;
     case Typing::RaUser: raUser_ = typed_; type(Typing::RaPassword, ""); return;
     case Typing::RaPassword: ra.signIn(raUser_, typed_); break;
-    case Typing::Search: tubeHere_ = YouTube::Search; tubeWay_.clear(); tubeLine_ = tubeCol_ = 0; tubeScroll_ = 0; tubeMenu_ = false; tube.go(YouTube::Search, typed_); break;
+    case Typing::Search: tubeHere_ = YouTube::Search; tubeWay_.clear(); tubeLine_ = tubeCol_ = 0; tubeScroll_ = 0; tubeMenu_ = false; site_->go(YouTube::Search, typed_); break;
     case Typing::Nothing: break;
     }
     wipe(typed_);

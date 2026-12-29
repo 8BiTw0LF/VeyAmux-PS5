@@ -146,6 +146,25 @@ Reply fetch(const Request &r) {
     return out;
 }
 
+bool Talk::open(const std::string &server, const std::atomic<bool> *stop) {
+    close(); static const std::vector<std::string> none; Call *k = new Call(server, none, stop); call_ = k; if (!k->c) { close(); return false; }
+    curl_easy_setopt(k->c, CURLOPT_CONNECT_ONLY, 1L); curl_easy_setopt(k->c, CURLOPT_SSL_ENABLE_ALPN, 0L); curl_easy_setopt(k->c, CURLOPT_CONNECTTIMEOUT, 10L); curl_easy_setopt(k->c, CURLOPT_TCP_KEEPALIVE, 1L);
+    const CURLcode e = curl_easy_perform(k->c); if (e == CURLE_OK) return true;
+    if (!stop || !*stop) logLine("network: %s: %s", hostOf(server).c_str(), k->why(e).c_str());
+    close(); return false;
+}
+bool Talk::say(const std::string &text) {
+    Call *k = static_cast<Call *>(call_); size_t at = 0;
+    for (int i = 0; k && i < 200 && at < text.size(); ++i) { size_t n = 0; const CURLcode e = curl_easy_send(k->c, text.data() + at, text.size() - at, &n); if (e == CURLE_OK) at += n; else if (e == CURLE_AGAIN) std::this_thread::sleep_for(std::chrono::milliseconds(10)); else return false; }
+    return k && at == text.size();
+}
+int Talk::hear(std::string &out) {
+    Call *k = static_cast<Call *>(call_); char b[4096]; size_t n = 0; if (!k) return -1;
+    const CURLcode e = curl_easy_recv(k->c, b, sizeof(b), &n); if (e == CURLE_AGAIN) return 0; if (e != CURLE_OK || !n) return -1;
+    out.append(b, n); return int(n);
+}
+void Talk::close() { delete static_cast<Call *>(call_); call_ = nullptr; }
+
 std::vector<Found> findJellyfin(double seconds) {
     std::vector<Found> out; const int s = socket(AF_INET, SOCK_DGRAM, 0); if (s < 0) return out;
     const int on = 1; setsockopt(s, SOL_SOCKET, SO_BROADCAST, &on, sizeof(on)); const timeval wait = { 0, 200000 }; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof(wait));

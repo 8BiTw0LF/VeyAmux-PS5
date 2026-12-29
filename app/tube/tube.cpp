@@ -198,7 +198,7 @@ void YouTube::wants(const Wish &w, int language) { std::lock_guard l(m_); wish_ 
 YouTube::Wish YouTube::wishes() { std::lock_guard l(m_); return wish_; }
 bool YouTube::view(View &out, int &seen) { std::lock_guard l(m_); if (seen == changes_) return false; seen = changes_; out = view_; out.signedIn = !refresh_.empty(); if (!levels_.empty()) out.title = levels_.back().title; return true; }
 void YouTube::show(Level l, bool deeper) { const int number = ++number_; { std::lock_guard g(m_); ++changes_; if (!deeper) levels_.clear(); levels_.push_back(l); view_.rows.clear(); view_.message = nullptr; view_.busy = true; view_.code.clear(); ++view_.number; pageMore_.clear(); wanted_.clear(); } push(0, [this, l, number] { if (number == number_) list(l, number); }); }
-void YouTube::go(Place p, const std::string &words) { ++sign_; show({ p, "", "", words, words }, false); }
+void YouTube::go(int p, const std::string &words) { ++sign_; show({ Place(p), "", "", words, words }, false); }
 void YouTube::enter(const TubeItem &i) { if (i.kind != TubeItem::Video) show({ Places, i.id, i.params, "", i.title }, true); }
 bool YouTube::back() { Level l; { std::lock_guard g(m_); if (levels_.size() < 2) return false; levels_.pop_back(); l = levels_.back(); levels_.pop_back(); } show(l, true); return true; }
 void YouTube::again() { Level l; { std::lock_guard g(m_); if (levels_.empty()) return; l = levels_.back(); levels_.pop_back(); } show(l, true); }
@@ -262,7 +262,7 @@ void YouTube::picture() {
 // ---- the queue
 
 void YouTube::line(const TubeItem &i) { std::lock_guard l(m_); const auto at = std::find_if(queue_.begin(), queue_.end(), [&](const TubeItem &x) { return x.id == i.id; }); if (at != queue_.end()) queue_.erase(at); else if (i.kind == TubeItem::Video) queue_.push_back(i); keepSeen(); }
-bool YouTube::inLine(const std::string &id) { std::lock_guard l(m_); return std::any_of(queue_.begin(), queue_.end(), [&](const TubeItem &x) { return x.id == id; }); }
+bool YouTube::inLine(const TubeItem &item) { std::lock_guard l(m_); return std::any_of(queue_.begin(), queue_.end(), [&](const TubeItem &x) { return x.id == item.id; }); }
 
 // ---- a video
 

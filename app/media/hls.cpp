@@ -43,7 +43,8 @@ std::vector<Hls::Choice> Hls::choices(const std::string &list, const std::string
 
 net::Reply Hls::get(const std::string &url) { net::Request r; r.url = url; r.headers = headers_; r.seconds = 15; r.stop = &stop_; r.line = &line_; net::Reply a; for (int i = 0; i < 4 && !stop_; ++i) { a = net::fetch(r); if (a.status == 401 || a.status == 403) refused_ = true; if (a.status != 0 && a.status < 500) break; std::this_thread::sleep_for(std::chrono::milliseconds(250 * (i + 1))); } return a; }
 bool Hls::list(std::string &error) {
-    const net::Reply a = get(url_); if (!a.ok()) { error = a.status ? "the server answered " + std::to_string(a.status) : a.error; return false; }
+    net::Reply a = get(url_); if (!a.ok()) { error = a.status ? "the server answered " + std::to_string(a.status) : a.error; return false; }
+    weed(a.body);
     parts_.clear(); int64_t number = 0; double length = 0, at = 0; bool cut = false; whole_ = a.body.find("#EXT-X-ENDLIST") != std::string::npos;
     for (const std::string &l : lines(a.body)) {
         if (starts(l, "#EXT-X-TARGETDURATION:")) target_ = std::clamp(std::atof(l.c_str() + 22), 1., 30.);

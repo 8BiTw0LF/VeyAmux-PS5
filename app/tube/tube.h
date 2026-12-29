@@ -22,7 +22,7 @@ namespace vey {
 struct TubeItem {
     enum Kind { Video, Channel, List } kind = Video;
     std::string id, title, channel, channelId, detail, badge, picture, pictureFile, params, list;       // id: the video, or what is browsed; list: the playlist it was found in
-    int seen = 0; bool live = false, soon = false, tall = false;        // seen: percent; tall: a Short
+    int seen = 0; bool live = false, soon = false, tall = false, upright = false;        // seen: percent; tall: a Short; upright: its picture is
 };
 struct TubeRow { std::string title; const Text *name = nullptr; std::vector<TubeItem> items; std::string more; };
 struct TubePage { std::vector<TubeRow> rows; std::string more; };
@@ -43,34 +43,46 @@ bool television(const std::string &script, std::string &id, std::string &secret)
 std::vector<std::string> scripts(const std::string &page);                                           // where a page's or a script's further scripts lie: "/s/..."
 }  // namespace tube
 
-class YouTube {
+// What the pages want of a place with videos (tube/pages.cpp): YouTube, and Twitch (twitch/twitch.h).
+class Site {
 public:
-    enum Place { Search, Home, Subscriptions, History, Lists, Liked, Gaming, Music, News, LiveNow, Queue, Options, Account, Places };
     struct View {
         std::vector<TubeRow> rows; bool busy = false, signedIn = false; int number = 0;                // number: counts up when the rows are other ones
         std::string code, address, title; const Text *message = nullptr;
     };
+    enum class State { None, Looking, Ready, Failed };
+    virtual ~Site() = default;
+    virtual void open(const std::string &folder) = 0;
+    virtual bool view(View &out, int &seen) = 0;       // false: nothing is new since `seen`
+    virtual void go(int place, const std::string &words = "") = 0;       // words: for its search
+    virtual void enter(const TubeItem &item) = 0;      // a channel or a list
+    virtual bool back() = 0; virtual void again() = 0; virtual void more(int row) = 0;     // more: the row (or the page, -1) goes on
+    virtual void want(const TubeItem &item) = 0;       // its picture is on the screen
+    virtual void line(const TubeItem &item) = 0;       // what is kept: YouTube's queue, the channels that are followed on Twitch
+    virtual bool inLine(const TubeItem &item) = 0;
+    virtual void play(const TubeItem &item, double from) = 0;      // then state() says when reel() has it
+    virtual State state() = 0; virtual Reel reel() = 0; virtual const Text *why(std::string &more) = 0; virtual TubeItem now() = 0;
+    virtual void refused() {}                          // what reel() gave does not come: another way the next time
+    virtual bool goesOn() { return false; }            // the end was not the end: reel() is to be opened again
+    virtual void progress(double at, double duration, bool ended = false) = 0; virtual void stop() = 0;
+    virtual std::vector<TubeSkip> skips() { return {}; } virtual std::vector<std::pair<std::string, std::string>> takeSubtitles() { return {}; } virtual bool next(TubeItem &) { return false; }
+};
+
+class YouTube : public Site {
+public:
+    enum Place { Search, Home, Subscriptions, History, Lists, Liked, Gaming, Music, News, LiveNow, Queue, Options, Account, Places };
     struct Wish { int height = 2160; bool skip = true, all = false, titles = true, shorts = false, unseen = false; };           // all: intros and endings are skipped by themselves too
-    ~YouTube();
+    ~YouTube() override;
     void wants(const Wish &w, int language);
-    void open(const std::string &folder);
-    bool view(View &out, int &seen);                   // false: nothing is new since `seen`
-    void go(Place p, const std::string &words = "");   // words: for Search
-    void enter(const TubeItem &item);                  // a channel or a playlist
-    bool back(); void again(); void more(int row);     // more: the row (or the page, -1) goes on
-    void want(const TubeItem &item);                   // its picture is on the screen
+    void open(const std::string &folder) override; bool view(View &out, int &seen) override; void go(int place, const std::string &words = "") override; void enter(const TubeItem &item) override;
+    bool back() override; void again() override; void more(int row) override; void want(const TubeItem &item) override;
     void signIn(); void signOut();
 
-    void line(const TubeItem &item);                   // into the queue, or out of it
-    bool inLine(const std::string &id);
-
-    enum class State { None, Looking, Ready, Failed };
-    void play(const TubeItem &item, double from);      // then state() says when reel() has it
-    State state(); Reel reel(); const Text *why(std::string &more);
-    TubeItem now(); std::vector<TubeSkip> skips(); std::vector<std::pair<std::string, std::string>> takeSubtitles();
-    bool next(TubeItem &out);                          // the queue's first, else what YouTube suggests
-    void refused();                                    // what reel() gave does not come: another way the next time
-    void progress(double at, double duration, bool ended = false); void stop();
+    void line(const TubeItem &item) override; bool inLine(const TubeItem &item) override;       // the queue
+    void play(const TubeItem &item, double from) override; State state() override; Reel reel() override; const Text *why(std::string &more) override; TubeItem now() override;
+    std::vector<TubeSkip> skips() override; std::vector<std::pair<std::string, std::string>> takeSubtitles() override;
+    bool next(TubeItem &out) override;                 // the queue's first, else what YouTube suggests
+    void refused() override; void progress(double at, double duration, bool ended = false) override; void stop() override;
     void like(int which); void subscribe(bool on);     // 1 good, -1 bad, 0 neither
     int liked(); bool subscribed();
 

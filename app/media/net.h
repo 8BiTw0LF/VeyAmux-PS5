@@ -29,6 +29,19 @@ void dontWait(int socket);                            // calls on it come back a
 bool address(const std::string &host, int port, sockaddr_in &out);     // a name or an address
 std::string here();                                    // this console's address at home ("": unknown)
 
+// A line that stays open and is spoken on from both ends (the chat). One thread at a time.
+class Talk {
+public:
+    Talk() = default; ~Talk() { close(); } Talk(const Talk &) = delete; Talk &operator=(const Talk &) = delete;
+    bool open(const std::string &server, const std::atomic<bool> *stop);      // "https://name:port": with TLS, "http://": without
+    bool say(const std::string &text);
+    int hear(std::string &out);                        // how much came; 0: nothing right now; -1: it is gone
+    void close();
+
+private:
+    void *call_ = nullptr;
+};
+
 struct Found { std::string name, url; };
 std::vector<Found> findJellyfin(double seconds);       // the servers on the home network that answer
 
