@@ -1,4 +1,5 @@
 #include "games.h"
+#include "crt_looks.h"
 
 #include <algorithm>
 #include <cerrno>
