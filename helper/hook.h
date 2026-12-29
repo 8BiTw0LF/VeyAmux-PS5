@@ -31,7 +31,8 @@
 #define HOOK_VAST 0x40000000ull
 #define HOOK_ROOMY 0x4000000ull                     /* 64 MiB, if there are to be two of ours for one of the game's */
 #define HOOK_RESERVE_CRT 0x800000ull                /* an old screen takes so little that 8 are enough */
-enum { DOOR_PUT = 1, DOOR_GET, DOOR_CALL };
+enum { DOOR_PUT = 1, DOOR_GET, DOOR_CALL, DOOR_SUM, DOOR_ZERO };     /* SUM: `size` bytes at `at` go to memory, and are added up in `said` (door_sum); ZERO: they become 0 */
+static inline __attribute__((always_inline)) uint64_t door_sum(const volatile uint32_t *at, uint32_t size) { uint64_t a = 1, b = 0; for (uint32_t i = 0; i < size / 4; ++i) { a += at[i]; b += a; } return a ^ b << 24; }
 struct door {                                       /* one request at a time, answered by the game's own thread at its next picture */
     volatile uint32_t ask, answered;                /* a request is there when they differ */
     uint32_t kind, size;                            /* put `bytes` at `at`; get them from there; call the function at `at` with `value` */
@@ -78,6 +79,8 @@ struct hook {                                       /* in the game's memory. Sma
     /* a game that takes all of the graphics memory is told of `cut` bytes less, so that ours still fits (the idea is Swordpdf's, in ps5-mvfg; Prism5's care: what does not
      * fit below that line gets all of the memory after all). asked: how often it asked for the size, was held below the line, and was let above it */
     uint64_t fn_memory[4], cut; volatile uint32_t asked[3]; uint32_t firm; volatile uint64_t wish_of[4];        /* firm: nothing is let above the line; wish_of: how much was wanted, the last times something was */
+    /* Lossless Scaling's (lossless.h): so many bytes have to lie where the shaders reach, and so many anywhere. reach 0: not wanted, or no memory for it: then our own */
+    uint32_t reach, reach_width, reach_height, own_room; uint64_t images, own_at, fn_open, fn_read, fn_close;
     uint64_t fn_pending, fn_look; volatile uint32_t looked[2];                     /* how often the game asked what is on the screen, and how many wait */
     struct frames_run program[FRAMES_PROGRAMS];
     struct door door;
@@ -93,7 +96,7 @@ enum { HOOK_COUNT, HOOK_FRAMES, HOOK_CRT, HOOK_OLD, HOOK_SCREEN };    /* only co
 struct hook_room { uint64_t at, size; };            /* size 0: the end of the list */
 /* slot: the pointers, by function (as struct hook's fn; then fn_sent and fn_memory, which may be left out; the last only with a cut; and fn_pending), 0: the end; code, data: rooms, the first one with a free stretch that can be read is taken; open: rooms behind any part
  * that is not code, for a game whose code is locked (every one from the store, from firmware 14.42 on): the first with a stretch is allowed what it lacks */
-struct hook_place { int kind; uint64_t slot[13][HOOK_SLOTS], cut; uint32_t firm; struct hook_room code[HOOK_ROOMS], data[HOOK_ROOMS], open[HOOK_OPEN]; };
+struct hook_place { int kind; uint64_t slot[13][HOOK_SLOTS], cut; uint32_t firm; struct hook_room code[HOOK_ROOMS], data[HOOK_ROOMS], open[HOOK_OPEN]; uint32_t reach, reach_width, reach_height; uint64_t images; };
 enum { HOOK_IN, HOOK_BIG, HOOK_STOP, HOOK_READ, HOOK_FUNCTIONS, HOOK_CODE, HOOK_DATA, HOOK_WRITE, HOOK_SET, HOOK_FLIP, HOOK_BUSY, HOOK_WAIT };
 /* HOOK_FUNCTIONS: not linked yet, or another tool's; HOOK_BUSY: another tool holds the game right now; HOOK_WAIT: the room
  * cannot be read yet (a page of a big program is not there before it is used): try again. HOOK_IN: *data is where struct hook is */

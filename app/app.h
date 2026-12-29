@@ -132,10 +132,11 @@ private:
     bool servicePage() const { return page == Page::Remote || page == Page::Stream; }
     bool about_ = false;                               // where a missing one comes from is on the screen
     Game chosen_;                                      // the game whose choices are open (empty: none)
-    // what a game can start with: 0 as usual, 1 frame generation, 1 + n old screen n: one of them, never two. `by`: the next one it can have
+    // what a game can start with: 0 as usual, 1 frame generation, 1 + n old screen n, WayPack Lossless Scaling's frame generation (the user's own pack): one of them, never two. `by`: the next one it can have
     int way(const Game &g) const { const auto w = set.ways.find(g.id); return w == set.ways.end() || !wayFits(g, w->second) ? 0 : w->second; }
-    static bool wayFits(const Game &g, int way) { return way != 1 || framesFit(g); }
-    void nextWay(const Game &g, int by) { int w = way(g); do w = (w + by + CrtLooks + 1) % (CrtLooks + 1); while (!wayFits(g, w)); if (w) set.ways[g.id] = w; else set.ways.erase(g.id); save(); }
+    static bool wayFits(const Game &g, int way) { return (way != 1 && way != WayPack) || framesFit(g); }
+    enum { WayPack = CrtLooks + 1 }; bool pack_ = false; void findPack();     // is there a pack in /data/veyamux/lossless
+    void nextWay(const Game &g, int by) { int w = way(g); do w = (w + by + WayPack + 1) % (WayPack + 1); while (!wayFits(g, w)); if (w) set.ways[g.id] = w; else set.ways.erase(g.id); if (w == WayPack) findPack(); save(); }
     static bool framesFit(const Game &g) { return g.id.compare(0, 4, "PPSA") == 0; }    // (PS4 games show their picture another way)
     Games::State state_ = Games::State::Looking;
     // retro games
