@@ -71,15 +71,16 @@ struct hook {                                       /* in the game's memory. Sma
     uint64_t far;                                   /* where our pictures begin: behind the block's head, or, if the third 4 GiB had no room for all of it, at another place */
     /* how the game hands its commands to the chip, only counted: by each of four calls (imports.h's FLIP_SENT), with what; how often the list with the change of picture
      * was found in one, and how many others were sent before it */
-    uint64_t fn_sent[4]; volatile uint32_t sent[4]; volatile uint64_t with[4][4], turn_at; volatile uint32_t found, between;
+    uint64_t fn_sent[4]; volatile uint32_t sent[4]; volatile uint64_t with[4][4]; volatile uint32_t found, between;
     /* a list of our own for a game whose list is too short: our work and every change of picture go into it, and it is sent right behind the list they were meant for (as
-     * Prism5 does, HSgod, GPL-3.0). own: allowed (director.c); row: so many of the game's lists were found one after the other; waiting: ours is ready, to be sent by the
-     * same call; mine: how many were sent; missed: the game's list never came, so ours was sent without it, and that is the end of it */
-    volatile uint32_t own, row, waiting, mine, missed, by; volatile uint64_t mine_at; volatile uint32_t mine_words, unused_too;
+     * Prism5 does, HSgod, GPL-3.0). own: allowed (director.c); row: so many of the game's lists were found one after the other; a game may
+     * record a picture before the last one's list is sent (Phantom Blade Zero), so up to four wait in `queue`, from `gone` to `laid`: turn: where the change of picture is in the
+     * game's list, at, words: ours, 0: only looked for; written: how many of ours were made, mine: were sent; missed: the game's list never came, so ours was sent without it */
+    volatile uint32_t own, row, written, mine, missed, by, laid, gone; volatile struct { uint64_t turn, at, words; } queue[4];
     /* a game that takes all of the graphics memory is told of `cut` bytes less, so that ours still fits (the idea is Swordpdf's, in ps5-mvfg; Prism5's care: what does not
      * fit below that line gets all of the memory after all). asked: how often it asked for the size, was held below the line, and was let above it */
     uint64_t fn_memory[4], cut; volatile uint32_t asked[3], early_asked; volatile uint64_t wish_of[4];        /* wish_of: how much was wanted, the last times something was */
-    volatile uint64_t early, early_at; volatile int32_t early_said;     /* ours is taken from behind that line before the game takes anything, so the game may have all of the rest: early bytes, 0: none */
+    volatile uint64_t early, early_at, early_most; volatile int32_t early_said;     /* ours is taken from behind that line before the game takes anything, so the game may have all of the rest: early bytes, 0: none */
     /* Lossless Scaling's (lossless.h): so many bytes have to lie where the shaders reach, and so many anywhere. reach 0: not wanted, or no memory for it: then our own */
     uint32_t reach, reach_width, reach_height, own_room; uint64_t images, own_at, fn_open, fn_read, fn_close;
     /* a game may set its screen itself, and back to 60 Hz: it stays at 120 (Prism5 guards it the same way). outputs: how often it did, output_mode: what it asked for last */

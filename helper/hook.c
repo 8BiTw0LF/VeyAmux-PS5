@@ -76,41 +76,47 @@ THERE static int hook_work(struct hook *s, struct commands *to, uint32_t now) {
     return pair + both;
 }
 
-/* our own list on its way: by the call the game sends its own with */
-static inline __attribute__((always_inline)) void send_mine(struct hook *s, uint32_t k, uint64_t d, uint64_t e, uint64_t f) {
-    volatile uint64_t at[3]; volatile uint32_t words[2]; at[0] = s->mine_at; at[1] = s->mine_words; at[2] = 0; words[0] = s->mine_words; words[1] = 0; s->waiting = 0; ++s->mine;
+/* the first that waits is done with; our own list, if it has one, is on its way: by the call the game sends its own with */
+THERE static void send_mine(struct hook *s, uint32_t k, uint64_t d, uint64_t e, uint64_t f) {
+    volatile uint64_t at[3]; volatile uint32_t words[2]; const uint32_t i = s->gone++ & 3; words[0] = (uint32_t)s->queue[i].words; if (!words[0]) return;
+    at[0] = s->queue[i].at; at[1] = words[0]; at[2] = 0; words[1] = 0; ++s->mine;
     if (k) ((flip_fn)s->fn_sent[1])((uint64_t)at, (uint64_t)words, 1, d, e, f); else ((flip_fn)s->fn_sent[0])((uint64_t)at, 0, 0, d, e, f);
 }
 THERE static uint64_t hook_flip(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f) {
     struct hook *const s = ours(); struct commands *const theirs = (struct commands *)a; volatile uint64_t list[8]; uint64_t packet = 0;
     s->index = (uint32_t)c; s->mode = (uint32_t)d; ++s->flips;
     if (s->door.ask != s->door.answered) hook_door(&s->door);
-    if (s->waiting) { ++s->missed; s->own = 0; send_mine(s, s->by, 0, 0, 0); }         /* (never seen to happen; the picture has to come all the same) */
-    if (s->turn_at) { s->turn_at = 0; s->row = 0; }
+    if (s->laid - s->gone == 4) { if (s->queue[s->gone & 3].words) { ++s->missed; s->own = 0; } s->row = 0; send_mine(s, s->by, 0, 0, 0); }       /* (the list never came; the picture has to, all the same) */
     const uint32_t run = s->run, now = (uint32_t)c - s->start;
     if (run && s->first && now < s->count) {
-        if (s->own && s->row >= HOOK_OWN_ROW && (!s->grows || s->reach) && theirs->bottom <= theirs->up && theirs->up <= theirs->down && (theirs->down - theirs->up >= 80 || (s->reach && theirs->down - theirs->up < 64)) && theirs->down - theirs->up < s->program[now].words_more + 64 + 1 && (packet = (uint64_t)((room_fn)s->fn_room)(theirs, 8))) {
+        if (s->own && (s->written || s->row >= HOOK_OWN_ROW) && (!s->grows || s->reach) && theirs->bottom <= theirs->up && theirs->up <= theirs->down && (theirs->down - theirs->up >= 80 || (s->reach && theirs->down - theirs->up < 64)) && theirs->down - theirs->up < s->program[now].words_more + 64 + 1 && (packet = (uint64_t)((room_fn)s->fn_room)(theirs, 8))) {
             if ((uint64_t)theirs->up == packet + 36) theirs->up[-1] = 0xffff1000u;      /* (one more than was asked for) */
-            const uint64_t at = s->own_at + (uint64_t)(s->mine & 3) * s->own_room; list[0] = list[2] = at; list[1] = list[3] = at + s->own_room; list[4] = list[5] = list[6] = list[7] = 0; a = (uint64_t)list;
+            const uint64_t at = s->own_at + (uint64_t)(s->written & 3) * s->own_room; list[0] = list[2] = at; list[1] = list[3] = at + s->own_room; list[4] = list[5] = list[6] = list[7] = 0; a = (uint64_t)list;
         }
         const int more = hook_work(s, (struct commands *)a, now); if (more && run == 2) { if (s->crt) { if (s->tight) c = s->first + now; } else { ++s->shown; ((flip_fn)s->fn_flip)(a, b, s->first + now, d, e, f); if (more == 2) { ++s->shown; ((flip_fn)s->fn_flip)(a, b, s->first + s->count + now, d, e, f); } } }
     } else s->last = NONE;     /* (ours carries the same mark: the game's buffer before this one is free from then on, and many a game waits to be told that before it goes on) */
     const uint64_t said = ((flip_fn)s->fn_flip)(a, b, c, d, e, f);
-    if (packet) { fresh((const void *)list[0], (uint32_t)(list[2] - list[0])); s->mine_at = list[0]; s->mine_words = (uint32_t)(list[2] - list[0]) / 4; s->waiting = 1; s->turn_at = packet; return packet; }
-    if (s->fn_sent[0] || s->fn_sent[1]) s->turn_at = (uint64_t)theirs->up - 4;
+    if (s->fn_sent[0] || s->fn_sent[1]) {
+        const uint32_t i = s->laid & 3; s->queue[i].turn = packet ? packet : (uint64_t)theirs->up - 4; s->queue[i].words = 0;
+        if (packet) { fresh((const void *)list[0], (uint32_t)(list[2] - list[0])); s->queue[i].at = list[0]; s->queue[i].words = (list[2] - list[0]) / 4; ++s->written; }
+        ++s->laid; if (packet) return packet;
+    }
     return said;
 }
-/* the game's commands on their way to the chip: is the list with the change of picture among them? Ours goes right behind it */
-static inline __attribute__((always_inline)) uint64_t sent(uint32_t k, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f) {
-    struct hook *const s = ours(); ++s->sent[k]; s->with[k][0] = a; s->with[k][1] = b; s->with[k][2] = c; s->with[k][3] = d;
-    const uint64_t at = s->turn_at; int here = 0;
-    if (at && k < 2 && a) {
-        const volatile uint64_t *const lists = (const volatile uint64_t *)a; const volatile uint32_t *const words = (const volatile uint32_t *)b;     /* one: { where, words }; several: where, words, how many */
-        if (!k) here = at - lists[0] < (uint64_t)(uint32_t)lists[1] * 4; else if (b > 0xffffffffull && c && c <= 64) for (uint32_t i = 0; i < (uint32_t)c; ++i) here |= at - lists[i] < (uint64_t)words[i] * 4;
-        if (here) { ++s->found; ++s->row; s->by = k; s->turn_at = 0; } else ++s->between;
+/* the game's commands on their way to the chip: is a list with a change of picture among them, one that waits? How far the queue is done with then */
+THERE static uint32_t found(struct hook *s, uint32_t k, uint64_t a, uint64_t b, uint64_t c) {
+    const volatile uint64_t *const lists = (const volatile uint64_t *)a; const volatile uint32_t *const words = (const volatile uint32_t *)b; uint32_t to = s->gone; const uint32_t many = k ? (uint32_t)c : 1;     /* one: { where, words }; several: where, words, how many */
+    if (!a || (k && (b <= 0xffffffffull || !c || c > 64))) return to;
+    for (uint32_t w = to; w != s->laid; ++w) {
+        int here = 0; for (uint32_t i = 0; i < many; ++i) here |= s->queue[w & 3].turn - lists[i] < (uint64_t)(k ? words[i] : (uint32_t)lists[1]) * 4;
+        if (here) { ++s->found; ++s->row; s->by = k; to = w + 1; } else ++s->between;
     }
-    const uint64_t said = ((flip_fn)s->fn_sent[k])(a, b, c, d, e, f);
-    if (here && s->waiting) send_mine(s, k, d, e, f);
+    return to;
+}
+static inline __attribute__((always_inline)) uint64_t sent(uint32_t k, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f) {
+    struct hook *const s = ours(); ++s->sent[k]; if (k < 2) { s->with[k][0] = a; s->with[k][1] = b; s->with[k][2] = c; s->with[k][3] = d; }
+    const uint32_t to = k < 2 ? found(s, k, a, b, c) : 0; const uint64_t said = ((flip_fn)s->fn_sent[k])(a, b, c, d, e, f);
+    if (k < 2) while ((int32_t)(to - s->gone) > 0) send_mine(s, k, d, e, f);       /* ours goes right behind it */
     return said;
 }
 THERE static uint64_t sent_list(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f) { return sent(0, a, b, c, d, e, f); }
@@ -240,7 +246,10 @@ MORE static void reserve(struct hook *s) {
     if (s->early_asked) return;
     s->early_asked = 1; const int64_t all = ((size_fn)s->fn_memory[0])(); int64_t at = 0;
     if (!s->early || !s->fn_take || all <= (int64_t)s->cut * 4) { s->early = 0; return; }
-    s->early_said = ((take_fn)s->fn_take)(all - (int64_t)s->early - 0x200000, all, s->early, 0x20000, 12, &at); if (s->early_said) s->early = 0; else s->early_at = (uint64_t)at;
+uint64_t most = 0; ((free_fn)s->fn_free)(0, all, 0x20000, &at, &most); s->early_most = most;     /* the end of the largest piece; what the console calls all is not all there to take */
+    const int64_t from = most >= s->early ? (at + (int64_t)(most - s->early)) & ~0x1ffffll : 0; s->early_said = ((take_fn)s->fn_take)(from, from ? from + (int64_t)s->early : all, s->early, 0x20000, 12, &at);
+    if (s->early_said && from) s->early_said = ((take_fn)s->fn_take)(0, all, s->early, 0x20000, 12, &at);
+    if (s->early_said) s->early = 0; else s->early_at = (uint64_t)at;
 }
 MORE static uint64_t memory_size_of(void) { struct hook *const s = ours(); reserve(s); const int64_t all = ((size_fn)s->fn_memory[0])(); ++s->asked[0]; return (uint64_t)(all > (int64_t)s->cut * 4 ? all - (int64_t)s->cut : all); }
 static inline __attribute__((always_inline)) uint64_t line_of(const struct hook *s) { const int64_t all = ((size_fn)s->fn_memory[0])(); return all > (int64_t)s->cut * 4 ? (uint64_t)all - s->cut : ~0ull >> 1; }

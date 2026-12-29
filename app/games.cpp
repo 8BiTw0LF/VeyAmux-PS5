@@ -158,7 +158,7 @@ void Games::run() {
             std::lock_guard l(m_);
             pictures_.push_back(std::move(p));
         } else {
-            const bool answered = ask("LAUNCH " + job.id + (job.way == CrtLooks + 1 ? " LS" : job.way > 1 ? " CRT" + std::to_string(job.way - 1) : job.way ? " FG" : ""), head, nullptr);
+            const bool answered = ask("LAUNCH " + job.id + (job.way > 1 ? " CRT" + std::to_string(job.way - 1) : job.way ? " FG" : ""), head, nullptr);
             std::lock_guard l(m_);
             launch_ = answered && head.compare(0, 2, "OK") == 0 ? Launch::Accepted : Launch::Refused;
             why_ = answered && head.size() > 4 ? head.substr(4) : "";

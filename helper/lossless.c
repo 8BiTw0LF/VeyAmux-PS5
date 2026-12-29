@@ -78,10 +78,10 @@ int lossless_build(uint64_t base, uint64_t far, const uint64_t *picture, uint32_
         const struct ng_graph_io io = { &newer, &older, &ours[0], ours, phase, each }; const uint32_t all = ng_graph_frame(&graph, cpu, fixed, &io); if (!all || graph.place != r) return FRAMES_SHADER;
         out->when[r] = fixed + graph.ring_at + (uint64_t)r * graph.ring_step + graph.pack->phase_at; if (graph.pack->phase_at == NGP_NONE) return FRAMES_SHADER;
         struct making m = { { words, words + PROGRAM_WORDS, 0 }, words, marks, 0, 0, base }; struct frames_run *const run = &out->run[r];
-        barrier(&m);
+        barrier(&m); ng_emit_stamp(&m.w, base + FRAMES_CLOCK);       /* (all of it counts, not only what makes the picture) */
         for (uint32_t i = 0; i < all; ++i) {
             const uint32_t added = i < graph.frame_real ? 0 : (i - graph.frame_real) / graph.frame_added + 1;
-            if (i == graph.frame_real) { finish(&m); run->words_first = (uint32_t)(m.w.at - words); run->marks_first = m.marked; ng_emit_stamp(&m.w, base + FRAMES_CLOCK); }
+            if (i == graph.frame_real) { finish(&m); run->words_first = (uint32_t)(m.w.at - words); run->marks_first = m.marked; }
             uint32_t *const at = m.w.at; const uint32_t before = graph.barrier_no; if (ng_graph_emit(&graph, fixed, i, &m.w, 0) != 0) return FRAMES_ROOM;
             if (graph.barrier_no != before) { ++m.count; const uint64_t fence = base + FRAMES_FENCE; at[3] = at[10] = (uint32_t)fence; at[4] = at[11] = (uint32_t)(fence >> 32); mark(&m, at + 5); mark(&m, at + 12); }     /* (its barriers count as ours do) */
             if (i + 1 == graph.frame_real) barrier(&m);
