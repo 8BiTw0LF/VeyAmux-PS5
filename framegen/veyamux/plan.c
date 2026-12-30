@@ -21,7 +21,7 @@ int fg_plan_make_at(struct fg_plan *p, uint32_t width, uint32_t height, int fine
         field[levels] = n; p->image[n++] = (struct fg_image){ w, h, FG_RGBA16F }; other[levels] = n; p->image[n++] = (struct fg_image){ w, h, FG_RGBA16F };
         w = (w + 1) / 2; h = (h + 1) / 2;
     }
-    const int still = n; p->image[n++] = (struct fg_image){ width, height, FG_R8 }; const int cut = n; p->image[n++] = (struct fg_image){ 1, 1, FG_R16F };
+    const int still = n; p->image[n++] = (struct fg_image){ width, height, FG_R8 }; const int cut = n; p->image[n++] = (struct fg_image){ (width + 7) / 8, (height + 7) / 8, FG_R16F };
     p->images = n; if (levels < 3) return -1;
     for (int c = 0; c < 2; ++c) {
         const int now = FG_GAME + c, before = FG_GAME + 1 - c; struct fg_pass *s;
@@ -40,10 +40,11 @@ int fg_plan_make_at(struct fg_plan *p, uint32_t width, uint32_t height, int fine
             for (int k = 0; k < times; ++k) { s = add(p, c, FG_FILL, k & 1 ? other[i] : field[i], lw[i], lh[i]); from(s, k & 1 ? field[i] : other[i]); s->number[0].u = lw[i]; s->number[1].u = lh[i]; s->number[2].f = .3f; }
         }
         s = add(p, c, FG_SELECT, other[0], lw[0], lh[0]); from(s, luma[c][0]); from(s, luma[1 - c][0]); from(s, field[0]); s->number[0].u = lw[0]; s->number[1].u = lh[0];
+        s = add(p, c, FG_HELD, cut, (width + 7) / 8, (height + 7) / 8); from(s, still); s->number[0].u = width; s->number[1].u = height; s->number[2].u = (width + 7) / 8; s->number[3].u = (height + 7) / 8;
         s = add(p, c, FG_CUT, cut, 1, 1); from(s, now); from(s, before); from(s, other[0]); s->number[0].u = width; s->number[1].u = height; s->number[2].f = (float)part;
         s = add(p, c, FG_BETWEEN, FG_OURS + c, width, height); from(s, now); from(s, before); from(s, other[0]); from(s, field[3 - finest]); from(s, still); from(s, cut);
         s->number[0].u = width; s->number[1].u = height; s->number[2].f = 6.f; s->number[3].u = 3; s->number[4].f = .9f; s->number[5].f = 64.f; s->number[6].f = 8.f; s->number[7].f = .5f;
-        s->number[8].f = 1.f; s->number[9].f = (float)part; s->number[10].u = lw[3 - finest]; s->number[11].u = lh[3 - finest]; s->number[12].f = .5f;
+        s->number[8].f = 1.f; s->number[9].f = (float)part; s->number[10].u = lw[3 - finest]; s->number[11].u = lh[3 - finest]; s->number[12].f = .5f;        /* 13 to 15: the small panel's left and top, its right and its bottom, if there is one */
     }
     return 0;
 }

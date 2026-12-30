@@ -7,7 +7,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-enum { FG_LUMA, FG_FLOW, FG_FILL, FG_SELECT, FG_STILL, FG_CUT, FG_BETWEEN, FG_SHADERS };
+enum { FG_LUMA, FG_FLOW, FG_FILL, FG_SELECT, FG_STILL, FG_HELD, FG_CUT, FG_BETWEEN, FG_SHADERS };
 enum { FG_COLOUR, FG_R8, FG_R16F, FG_RGBA16F };      /* colour: as the game's pictures, 4 bytes a pixel */
 enum { FG_LEVELS = 7, FG_IMAGES = 2 + 2 + 2 * FG_LEVELS + 2 * FG_LEVELS + 2, FG_PASSES = 40, FG_INPUTS = 6, FG_NUMBERS = 16 };
 /* image numbers: the game's two pictures, ours beside them, then what we work with */

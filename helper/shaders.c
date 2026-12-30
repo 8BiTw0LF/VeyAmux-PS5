@@ -2,10 +2,10 @@
 #include "frames.h"
 #define SHADER(name) __asm__(".section .rodata\n.balign 16\nvey_" #name ":\n.incbin \"" SHADERS "/" #name ".ngs\"\nvey_" #name "_end:\n.previous\n"); \
     extern const unsigned char vey_##name[]; extern const unsigned char vey_##name##_end[]
-SHADER(luma); SHADER(flow); SHADER(fill); SHADER(select); SHADER(still); SHADER(cut); SHADER(between); SHADER(panel);
+SHADER(luma); SHADER(flow); SHADER(fill); SHADER(select); SHADER(still); SHADER(held); SHADER(cut); SHADER(between); SHADER(panel);
 const unsigned char *const frames_panel_shader = vey_panel, *const frames_panel_shader_end = vey_panel_end;
-const unsigned char *const frames_shader[FG_SHADERS] = { vey_luma, vey_flow, vey_fill, vey_select, vey_still, vey_cut, vey_between };
-const unsigned char *const frames_shader_end[FG_SHADERS] = { vey_luma_end, vey_flow_end, vey_fill_end, vey_select_end, vey_still_end, vey_cut_end, vey_between_end };
+const unsigned char *const frames_shader[FG_SHADERS] = { vey_luma, vey_flow, vey_fill, vey_select, vey_still, vey_held, vey_cut, vey_between };
+const unsigned char *const frames_shader_end[FG_SHADERS] = { vey_luma_end, vey_flow_end, vey_fill_end, vey_select_end, vey_still_end, vey_held_end, vey_cut_end, vey_between_end };
 #define LOOK(name) __asm__(".section .rodata\n.balign 16\nvey_" #name ":\n.incbin \"" CRT_SHADERS "/" #name ".ngs\"\nvey_" #name "_end:\n.previous\n"); \
     extern const unsigned char vey_##name[]; extern const unsigned char vey_##name##_end[]
 LOOK(shrink); LOOK(geom); LOOK(lottes); LOOK(easymode); LOOK(zfast); LOOK(lcd);

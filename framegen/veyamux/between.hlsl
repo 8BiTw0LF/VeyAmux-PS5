@@ -10,7 +10,7 @@ TEX(float4, prev, 2);
 TEX(float4, back, 3);                              // the field, in its own pixels: times fieldScale
 TEX(float4, coarseF, 4);                           // a coarser level of it: times coarseScale
 TEX(float, stable, 5);                             // still.hlsl: count / 255
-TEX(float, cut, 6);
+TEX(float, cut, 6);                                // its first pixel: another scene; the others: held.hlsl
 #ifdef NETWORK                                         // MihawkGen's network beside it, as LxInterp with q0 5.4 (not in a game). p0, p1: its scale to pixels
 TEX(float4, mhFlow, 7);                            // xy: to the previous picture, zw: to the current one
 TEX(float4, mhMask, 8);                            // x: a logit, the previous one's weight
@@ -37,14 +37,25 @@ float4 Sharp(bool now, float2 p) {
 }
 bool InBoth(float2 y, float2 v) { const float2 a = y - tc * v, b = y + tf * v, l = float2(width, height); return all(a >= 0.0) && all(a <= l) && all(b >= 0.0) && all(b <= l); }
 float Diff(float3 a, float3 b) { const float3 d = abs(a - b); return max(max(d.r, d.g), d.b); }
-bool HudStatic(int2 pix) {
-    const float need = (hudThreshold - 0.5) / 255.0;
-    if (stable[pix] >= need) return true;
-    if (Diff(cur[pix].rgb, prev[pix].rgb) > 2.5 / 255.0) return false;
-    const int2 lim = int2(width, height) - 1;
-    [unroll] for (int j = -4; j <= 4; j += 2) [unroll] for (int i = -4; i <= 4; i += 2) if (stable[clamp(pix + int2(i, j), int2(0, 0), lim)] >= need) return true;
-    return false;
+// Is this place, in either of the game's pictures, a part of what stands still? Then nothing that moves may be made from it. held.hlsl says where it is worth a look
+bool Near(float2 q) { return AT(cut, q / (8.0 * float2((width + 7) / 8, (height + 7) / 8))) > 0.0; }
+bool Held(float2 q, float first, int n) {           // n x n looks, each at the corner of four pixels
+    const float2 inv = 1.0 / float2(width, height), at = floor(q) + 0.5 + first; float most = 0.0;
+    [loop] for (int k = 0; k < n * n; ++k) most = max(most, AT(stable, (at + float2(k % n, k / n) * (n > 2 ? 2.0 : 1.0)) * inv));
+    return most > 0.12;
 }
+bool Touches(float2 q) { return hudThreshold > 0.0 && Near(q) && Held(q, -3.5, 4); }      // 8 x 8 pixels: also from inside a letter, whose edge alone is known to stand still
+bool HudStatic(int2 pix) {
+    const float2 q = float2(pix) + 0.5; if (!Near(q)) return false;
+    if (Held(q, -0.5, 2)) return true;                // (and the pixel beside it: a soft edge has something of what moves behind it)
+    return Diff(cur[pix].rgb, prev[pix].rgb) <= 2.5 / 255.0 && Held(q, -3.5, 4);
+}
+#ifndef NETWORK
+// the small panel (panel.hlsl) lies on the picture before, but not yet on this one. p0: its left and top, p1: its right, p2: its bottom; p1 0: there is none
+bool Panel(float2 q) { return p1 > 0.0 && all(q > p0 - 2.0) && q.x < p1 + 2.0 && q.y < p2 + 2.0; }
+#else
+bool Panel(float2 q) { return false; }
+#endif
 float MatchCost(float2 y, float2 c, float2 inv) {
     float e = 0.0;
     [unroll] for (int k = 0; k < 5; ++k) {
@@ -62,8 +73,10 @@ void main(uint3 id : SV_DispatchThreadID) {
     const float2 lim = float2(width, height), inv = 1.0 / lim, y = float2(pix) + 0.5;
     float2 v = Field(y * inv);
     [loop] for (uint i = 0; i < iterations; ++i) v = Field((y - tc * v) * inv);
-    if (hudThreshold > 0.0 && dot(v, v) > 0.25 && HudStatic(pix)) { outImg[pix] = float4(cur[pix].rgb, SURE); return; }
-    float2 best = v; float bestE = MatchCost(y, v, inv);
+    if (hudThreshold > 0.0 && dot(v, v) > 0.25 && HudStatic(pix)) { outImg[pix] = float4(lerp(prev[pix].rgb, cur[pix].rgb, tf), SURE); return; }      // (mixed: the soft edge of a letter, and what flickers on a wall)
+    if (Panel(y)) { outImg[pix] = float4(cur[pix].rgb, SURE); return; }      // (it comes over this)
+    const bool held = Panel(y + tf * v) || Touches(y - tc * v) || Touches(y + tf * v);      // the two cannot be compared there: the field is right
+    float2 best = v; float bestE = held ? 0.0 : MatchCost(y, v, inv);
     if (bestE > early && InBoth(y, v)) {
         bestE *= sigma;
         const float2 cinv = 1.0 / float2(coarseW, coarseH), cy = y / coarseScale;
@@ -84,9 +97,11 @@ void main(uint3 id : SV_DispatchThreadID) {
     if (dis > 0.0) c = lerp(c, length(Field(qc * inv) - v) <= length(Field(qp * inv) - v) ? a : b, dis);
     const bool aIn = all(qc >= 0.0) && all(qc <= lim), bIn = all(qp >= 0.0) && all(qp <= lim);
     if (aIn != bIn) c = aIn ? a : b;
+    const bool moves = dot(v, v) > 0.02, heldA = moves && Touches(qc), heldB = Panel(qp) || (moves && Touches(qp));       // (what does not move is the same in both, and mixed: that is calmer)
+    if (heldA || heldB) c = Panel(qp) ? aIn && !heldA ? a : cur[pix] : heldA ? heldB || !bIn ? lerp(prev[pix], cur[pix], tf) : b : aIn ? a : cur[pix];
 #ifdef NETWORK
     float doubt = 0.0;                                 // for doubt.hlsl
-    if (aIn == bIn) {                                             // its picture too, weighted by how well each one's motion explains the pixel: what only one of the two pictures has is guessed there, no ghost of both
+    if (aIn == bIn && !heldA && !heldB) {                                             // its picture too, weighted by how well each one's motion explains the pixel: what only one of the two pictures has is guessed there, no ghost of both
         const float4 f = AT(mhFlow, y * inv) * float4(p0, p1, p0, p1); const float m = 1.0 / (1.0 + exp(-AT(mhMask, y * inv).x));
         const float4 other = lerp(Sharp(true, y + f.zw), Sharp(false, y + f.xy), m); float eV = 0.0, eM = 0.0;
         [unroll] for (int k = 0; k < 5; ++k) {

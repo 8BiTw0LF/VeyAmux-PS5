@@ -1,6 +1,7 @@
 // VeyAmux's own frame generation for games, run on a PC exactly as the PS5 will: the same list of passes (framegen/veyamux/plan.c) and the
 // same SPIR-V its PS5 code was made from. A hold-out test as in VeyAmux for Linux (veyamux-fg-test): of a 60 fps clip only every other
 // picture is given, and the one made between two of them is compared with the real one.
+//   FG_PANEL=1 (or 2: as if the shader did not know): with the small panel on every picture that was shown, as in a game; its own place does not count
 //   tools/fg-quality.sh CLIP.rgba WIDTH HEIGHT [PICTURES] [OUT.ppm]          raw RGBA pictures, 512 x 384 and up
 // Copyright (C) 2026 8BiTw0LF. SPDX-License-Identifier: GPL-3.0-or-later
 #include <vulkan/vulkan.h>
@@ -42,7 +43,7 @@ int main(int argc, char **argv) {
         VkImageViewCreateInfo v{ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO }; v.image = im; v.viewType = VK_IMAGE_VIEW_TYPE_2D; v.format = c.format; v.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 }; VkImageView view; OK(vkCreateImageView(dev, &v, nullptr, &view)); images.push_back(im); views.push_back(view);
     }
     VkSamplerCreateInfo si{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO }; si.magFilter = si.minFilter = VK_FILTER_LINEAR; si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE; VkSampler smp; OK(vkCreateSampler(dev, &si, nullptr, &smp));
-    static const char *const names[] = { "luma", "flow", "fill", "select", "still", "cut", "between" }; static const int inputs[] = { 1, 3, 1, 3, 2, 3, 6 }; VkDescriptorSetLayout sl[FG_SHADERS]; VkPipelineLayout pl[FG_SHADERS]; VkPipeline pipe[FG_SHADERS];
+    static const char *const names[] = { "luma", "flow", "fill", "select", "still", "held", "cut", "between" }; static const int inputs[] = { 1, 3, 1, 3, 2, 1, 3, 6 }; VkDescriptorSetLayout sl[FG_SHADERS]; VkPipelineLayout pl[FG_SHADERS]; VkPipeline pipe[FG_SHADERS];
     for (int s = 0; s < FG_SHADERS; ++s) {
         std::vector<VkDescriptorSetLayoutBinding> b{ { 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr }, { 16, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr } }; for (int k = 0; k < inputs[s]; ++k) b.push_back({ uint32_t(1 + k), VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr });
         VkDescriptorSetLayoutCreateInfo l{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO }; l.bindingCount = uint32_t(b.size()); l.pBindings = b.data(); OK(vkCreateDescriptorSetLayout(dev, &l, nullptr, &sl[s]));
@@ -64,17 +65,25 @@ int main(int argc, char **argv) {
     const auto go = [&] { OK(vkEndCommandBuffer(cb)); VkSubmitInfo s{ VK_STRUCTURE_TYPE_SUBMIT_INFO }; s.commandBufferCount = 1; s.pCommandBuffers = &cb; OK(vkQueueSubmit(queue, 1, &s, VK_NULL_HANDLE)); OK(vkQueueWaitIdle(queue)); };
     begin(); for (VkImage im : images) { VkImageMemoryBarrier b{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER }; b.newLayout = VK_IMAGE_LAYOUT_GENERAL; b.image = im; b.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 }; vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &b); VkClearColorValue zero{}; vkCmdClearColorImage(cb, im, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &b.subresourceRange); } go();
     VkBufferImageCopy whole{}; whole.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }; whole.imageExtent = { W, H, 1 };
-    double se = 0, count = 0, seMove = 0, moved = 0, seMix = 0, seMixMove = 0; int made = 0;
+    double near = 0, nearly = 0, nears = 0, se = 0, count = 0, seMove = 0, moved = 0, seMix = 0, seMixMove = 0; int made = 0;
+    const int panel = std::getenv("FG_PANEL") ? std::atoi(std::getenv("FG_PANEL")) : 0; const uint32_t part = H < 1080 ? 2 : H / 540, top = 16 * part, end[2] = { (16 + 128) * part, (16 + 32) * part };
+    if (panel == 1) for (int c = 0; c < 2; ++c) for (int i = 0; i < plan.passes[c]; ++i) if (plan.pass[c][i].shader == FG_BETWEEN) { float *const n = reinterpret_cast<float *>(static_cast<char *>(numbers.at) + size_t(c * FG_PASSES + i) * 256); n[13] = float(top); n[14] = float(end[0]); n[15] = float(end[1]); }
     for (size_t t = 0; t < pictures.size(); t += 2) {
         const int c = int(t / 2 & 1); std::memcpy(carry.at, pictures[t].data(), pictures[t].size());
         begin(); vkCmdCopyBufferToImage(cb, carry.b, images[size_t(FG_GAME + c)], VK_IMAGE_LAYOUT_GENERAL, 1, &whole); wait();
         for (int i = 0; i < (t ? plan.passes[c] : plan.first[c]); ++i) { const fg_pass &p = plan.pass[c][i]; vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe[p.shader]); vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pl[p.shader], 0, 1, &set[c][i], 0, nullptr); vkCmdDispatch(cb, p.across, p.down, 1); if (p.alone) wait(); }
-        go(); if (!t) continue;
+        go();
+        const auto paint = [&](uint8_t *to) { for (uint32_t y = top; y < end[1]; ++y) for (uint32_t x = top; x < end[0]; ++x) { uint8_t *const d = to + (size_t(y) * W + x) * 4; const bool dot = (x / 8 * 7 + y / 8 * 5 + t) % 3 == 0; d[0] = d[1] = d[2] = dot ? 255 : 8; } };
+        if (panel && !t) { std::memcpy(carry.at, pictures[t].data(), pictures[t].size()); paint(static_cast<uint8_t *>(carry.at)); begin(); vkCmdCopyBufferToImage(cb, carry.b, images[size_t(FG_GAME + c)], VK_IMAGE_LAYOUT_GENERAL, 1, &whole); go(); }
+        if (!t) continue;
         begin(); vkCmdCopyImageToBuffer(cb, images[size_t(FG_OURS + c)], VK_IMAGE_LAYOUT_GENERAL, carry.b, 1, &whole); go(); const uint8_t *g = static_cast<const uint8_t *>(carry.at); const auto &a = pictures[t - 2], &r = pictures[t - 1], &b = pictures[t];
         if (++made == most / 2 && out) { FILE *f = std::fopen(out, "wb"); std::fprintf(f, "P6\n%u %u\n255\n", W, H); for (size_t i = 0; i < r.size(); i += 4) std::fwrite(g + i, 1, 3, f); std::fclose(f); }
+        std::vector<uint8_t> mine(g, g + (panel ? r.size() : 0));
+        if (panel) { std::memcpy(carry.at, pictures[t].data(), pictures[t].size()); paint(static_cast<uint8_t *>(carry.at)); begin(); vkCmdCopyBufferToImage(cb, carry.b, images[size_t(FG_GAME + c)], VK_IMAGE_LAYOUT_GENERAL, 1, &whole); go(); g = mine.data(); }
         if (made <= 4) continue;                       // (as in the Linux version's test: the first ones are left out of the score)
+        if (panel) { const uint32_t reach = 60; near = 0; for (uint32_t y = 0; y < end[1] + reach; ++y) for (uint32_t x = 0; x < end[0] + reach; ++x) { if (x >= top && y >= top && x < end[0] && y < end[1]) continue; for (size_t k = 0; k < 3; ++k) { const double e = double(g[(size_t(y) * W + x) * 4 + k]) - r[(size_t(y) * W + x) * 4 + k]; near += e * e; ++nears; } } nearly += near; }
         for (size_t i = 0; i < r.size(); i += 4) { double e = 0, m = 0; bool move = true; int da = 0, db = 0; for (size_t k = i; k < i + 3; ++k) { const double x = double(g[k]) - r[k], y = (a[k] + b[k]) * .5 - r[k]; e += x * x; m += y * y; da = std::max(da, std::abs(a[k] - r[k])); db = std::max(db, std::abs(b[k] - r[k])); } move = da > 4 && db > 4; se += e; seMix += m; count += 3; if (move) { seMove += e; seMixMove += m; moved += 3; } }
     }
     const auto db = [](double s, double k) { return s > 0 ? 10 * std::log10(255. * 255. / (s / k)) : 99.; };
-    std::printf("%d pictures, the last %d: %.2f dB, moving parts %.2f dB (the two pictures mixed: %.2f / %.2f)\n", made, std::max(0, made - 4), db(se, count), db(seMove, moved), db(seMix, count), db(seMixMove, moved)); return 0;
+    std::printf("%d pictures, the last %d: %.2f dB, moving parts %.2f dB (the two pictures mixed: %.2f / %.2f)\n", made, std::max(0, made - 4), db(se, count), db(seMove, moved), db(seMix, count), db(seMixMove, moved)); if (panel) std::printf("beside the panel: %.2f dB\n", db(nearly, nears)); return 0;
 }

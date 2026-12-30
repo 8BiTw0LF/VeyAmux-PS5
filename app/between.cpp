@@ -8,8 +8,8 @@
 namespace vey {
 
 namespace {
-const char *const kNames[] = { "luma", "flow", "fill", "select", "still", "cut", "between", "mixed", "doubt", "guard", "calm" };
-constexpr int kInputs[] = { 1, 3, 1, 3, 2, 3, 6, 8, 1, 3, 5 };
+const char *const kNames[] = { "luma", "flow", "fill", "select", "still", "held", "cut", "between", "mixed", "doubt", "guard", "calm" };
+constexpr int kInputs[] = { 1, 3, 1, 3, 2, 1, 3, 6, 8, 1, 3, 5 };
 constexpr uint32_t kNumbers = 256;                     // bytes between the passes' numbers
 }
 
