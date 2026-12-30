@@ -2,6 +2,7 @@
 // seen, how far, and what comes next is the same everywhere. All work is done on threads of its own; a page asks for a View of it.
 //   Jellyfin: found on the home network, signed in with Quick Connect (a code that is confirmed in another Jellyfin app)
 //   Plex:     signed in with a code at plex.tv/link; every server of the account is added
+//   Files:    films of one's own, on the console or a USB drive (files.h)
 // Access keys lie in one file that only VeyAmux reads, go in headers only, and are never logged.
 #pragma once
 #include <atomic>
@@ -15,6 +16,7 @@
 #include <thread>
 #include <vector>
 
+#include "files.h"
 #include "net.h"
 #include "../strings.h"
 
@@ -35,7 +37,7 @@ struct MediaSource { std::string url, title; std::vector<std::string> headers; d
 
 class MediaLibrary {
 public:
-    enum class Kind { Jellyfin, Plex };
+    enum class Kind { Jellyfin, Plex, Files };
     struct View {
         bool busy = false, signIn = false;             // signIn: there is no server yet, or another one is being added
         std::vector<std::string> path;                 // the titles down to where it is; the first is the server's name
@@ -51,6 +53,7 @@ public:
     void enter(int item);                              // a folder; or one of the two at the end
     bool back();                                       // one level up; false at the top
     void again();
+    void find(const std::string &text);                // in all of the server; a new search takes the place of the last
     void search();                                     // for Jellyfin servers
     void signIn(const std::string &address);           // Jellyfin (an address); Plex takes none
     void want(int item);                               // its picture is on the screen
@@ -81,6 +84,7 @@ private:
     net::Reply get(const Server &s, const std::string &path, int seconds = 20, bool always = false);     // always: also when VeyAmux is closing
     net::Reply post(const Server &s, const std::string &path, const std::string &json);
     std::string base(const Server &s);                 // the address that answers ("": none)
+    void files(const Level &l, int number);
     void extras(Server s, MediaItem it, int film);
     void report(Server s, MediaItem it, double at, double duration, bool paused, int state);     // state: 0 start, 1 on the way, 2 stopped, 3 seen
 
@@ -92,7 +96,7 @@ private:
     std::map<std::string, std::string> answering_;     // a Plex server's address that answered
     std::deque<int> wanted_; std::set<std::string> fetched_;
     // what plays
-    int film_ = 0; Server from_; MediaItem now_, next_; bool hasNext_ = false, playing_ = false;
+    FilmFiles own_; int film_ = 0; Server from_; MediaItem now_, next_; bool hasNext_ = false, playing_ = false;
     std::vector<MediaPart> parts_; std::vector<std::pair<std::string, std::string>> subtitles_;
     double at_ = 0, length_ = 0, told_ = 0; bool paused_ = false;
 };

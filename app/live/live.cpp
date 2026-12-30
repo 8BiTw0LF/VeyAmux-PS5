@@ -34,7 +34,7 @@ void Live::close() {
         if (decoding_) { chip_->leave(); decoder_.detach(); decoding_ = false; } else decoder_.join();
     }
     { std::lock_guard l(m_); clear(); chip_.reset(); avcodec_free_context(&video_); state_ = State::Closed; stop_ = false; }
-    std::lock_guard s(soundM_); avcodec_free_context(&opus_); av_frame_free(&opusFrame_); heard_.clear(); heardAt_ = 0; rolling_ = false; channels_ = 2;
+    std::lock_guard s(soundM_); avcodec_free_context(&opus_); av_frame_free(&opusFrame_); if (heard_.dry()) logLine("live: the sound ran out %zu times", heard_.dry()); heard_.clear(2); channels_ = 2;
 }
 
 // ---- pictures
@@ -125,30 +125,27 @@ bool Live::sound(int channels, int streams, int coupled, const uint8_t *mapping)
     std::vector<uint8_t> h{ 'O', 'p', 'u', 's', 'H', 'e', 'a', 'd', 1, uint8_t(channels), 0, 0, 0x80, 0xbb, 0, 0, 0, 0, 255, uint8_t(streams), uint8_t(coupled) }; h.insert(h.end(), mapping, mapping + channels);
     opus_->extradata = static_cast<uint8_t *>(av_mallocz(h.size() + AV_INPUT_BUFFER_PADDING_SIZE)); std::memcpy(opus_->extradata, h.data(), h.size()); opus_->extradata_size = int(h.size());
     if (avcodec_open2(opus_, c, nullptr) < 0) { avcodec_free_context(&opus_); logLine("live: no decoder for the sound"); return false; }
-    opusFrame_ = av_frame_alloc(); channels_ = channels > 2 ? 8 : 2; heard_.clear(); heardAt_ = 0; rolling_ = false; return true;
+    opusFrame_ = av_frame_alloc(); channels_ = channels > 2 ? 8 : 2; heard_.clear(channels_); return true;
 }
 void Live::heard(const uint8_t *data, int size) {
     std::lock_guard l(soundM_); if (!opus_) return;
-    const size_t of = size_t(channels_); const auto room1 = [&](size_t n) { if (heardAt_ > size_t(kRate) * of / 4) { heard_.erase(heard_.begin(), heard_.begin() + std::ptrdiff_t(heardAt_)); heardAt_ = 0; } const size_t at = heard_.size(); heard_.resize(at + n * of, 0); return heard_.data() + at; };
-    if (!data || size <= 0) { room1(size_t(packet_)); return; }
+    const size_t of = size_t(channels_); if (!data || size <= 0) { heard_.lose(size_t(packet_)); return; }
     AVPacket *p = av_packet_alloc(); if (av_new_packet(p, size) < 0) { av_packet_free(&p); return; }
-    std::memcpy(p->data, data, size_t(size)); const int e = avcodec_send_packet(opus_, p); av_packet_free(&p); if (e < 0) { room1(size_t(packet_)); return; }
+    std::memcpy(p->data, data, size_t(size)); const int e = avcodec_send_packet(opus_, p); av_packet_free(&p); if (e < 0) { heard_.lose(size_t(packet_)); return; }
     while (avcodec_receive_frame(opus_, opusFrame_) >= 0) {
         const int n = opusFrame_->nb_samples, have = opusFrame_->ch_layout.nb_channels; if (n <= 0) continue;
-        packet_ = n; int16_t *to = room1(size_t(n));
+        packet_ = n; int16_t *to = heard_.more(size_t(n));
         for (int c = 0; c < have && c < int(of); ++c) {   // (the two behind in a set of 5.1 stand at the sides of one of 7.1)
             const float *from = reinterpret_cast<const float *>(opusFrame_->extended_data[c]); const size_t place = size_t(have == 6 && c >= 4 ? c + 2 : c);
             if (opusFrame_->format == AV_SAMPLE_FMT_FLTP) for (int i = 0; i < n; ++i) to[size_t(i) * of + place] = int16_t(std::lrintf(std::clamp(from[i], -1.f, 1.f) * 32767));
         }
+        heard_.put(size_t(n));
     }
-    // never more than 90 ms behind: then on from 30
-    if (const size_t waits = (heard_.size() - heardAt_) / of; waits > size_t(kRate) * 9 / 100) heardAt_ += (waits - size_t(kRate) * 3 / 100) * of;
 }
 void Live::audio(int16_t *to, int count, int channels, bool head) {
     std::unique_lock l(soundM_, std::try_to_lock); for (int i = 0; i < 40 && !l; ++i) { std::this_thread::sleep_for(std::chrono::microseconds(50)); (void)l.try_lock(); }      // (a round left out would be heard as a crack)
     if (!l || !opus_) return;
-    const size_t of = size_t(channels_), have = (heard_.size() - heardAt_) / of; if (!rolling_ && have < size_t(kRate) / 50) return;       // it begins with 20 ms in hand, and again when it ran dry
-    const size_t n = std::min(have, size_t(count)); rolling_ = n == size_t(count); speakers(heard_.data() + heardAt_, int(n), int(of), to, channels, head ? &head_ : nullptr); heardAt_ += n * of;
+    size_t n; if (const int16_t *const s = heard_.next(size_t(count), n)) speakers(s, int(n), channels_, to, channels, head ? &head_ : nullptr);
 }
 
 }  // namespace vey

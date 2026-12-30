@@ -22,6 +22,7 @@ struct System {
     bool disc = false;
 };
 const std::vector<System> &systems();
+bool goesBack(const std::string &system);              // rewinding: small states, and no L2 of its own
 
 struct RetroFile { std::string name, path, picture, look; };       // look: what its box art is called
 struct RetroSystem {

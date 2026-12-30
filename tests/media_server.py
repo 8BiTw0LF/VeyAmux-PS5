@@ -39,6 +39,7 @@ class H(http.server.BaseHTTPRequestHandler):
             box = lambda **k: self.send(200, {'MediaContainer': k})
             if p == '/library/sections': return box(Directory=[{'key': '1', 'type': 'movie', 'title': 'Films', 'agent': 'x', 'thumb': '/a/1'}, {'key': '2', 'type': 'artist', 'title': 'Music', 'agent': 'x'}])
             if p in ('/library/sections/1/all', '/library/onDeck'): return box(Metadata=[plex(i) for i in range(1, 9 if 'all' in p else 3)]+([] if 'all' in p else [{**plex(7), 'type': 'episode', 'grandparentTitle': 'Harbour Lights', 'grandparentRatingKey': '70', 'grandparentThumb': '/library/metadata/70/thumb/1', 'parentIndex': 1, 'index': 2}]))
+            if p == '/hubs/search': return box(Hub=[{'type': 'artist', 'Metadata': [{'type': 'artist', 'title': 'No'}]}, {'type': 'movie', 'Metadata': [plex(4)]}, {'type': 'show', 'Metadata': [{'type': 'show', 'title': 'Harbour Lights', 'key': '/library/metadata/70/children', 'ratingKey': '70'}]}] if q['query'][0] == 'sea' else [])
             if p == '/library/sections/1/genre': return box(Directory=[{'key': '5', 'title': 'Drama', 'type': 'genre'}])
             if p.startswith('/library/metadata/'): return box(Metadata=[{**plex(num), 'Marker': [{'type': 'intro', 'startTimeOffset': 1000, 'endTimeOffset': 3000}]}])
             if p == '/library/streams/9': return self.send(200, (films/'text.srt').read_bytes(), 'text/plain')
@@ -51,6 +52,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if p == '/UserViews': return self.send(404)                  # an old server
             if p == '/Users/u1/Views': return items([{'Id': 'L1', 'Name': 'Films', 'Type': 'CollectionFolder', 'CollectionType': 'movies', 'ImageTags': {'Primary': 'x'}}, {'Id': 'L2', 'Name': 'Series', 'Type': 'CollectionFolder', 'CollectionType': 'tvshows'}, {'Id': 'L3', 'Name': 'Music', 'Type': 'CollectionFolder', 'CollectionType': 'music'}])
             if p == '/UserItems/Resume': return items([movie(1), episode(2)])
+            if p == '/Items' and 'searchTerm' in q: log.write(f"jellyfin search {q['searchTerm'][0]}\n"); return items([movie(3), {'Id': 's1', 'Name': 'Harbour Lights', 'Type': 'Series'}, episode(2)] if q['searchTerm'][0] == 'lys & hav' else [])
             if p == '/Genres': return items([{'Id': 'g1', 'Name': 'Drama'}, {'Id': 'g2', 'Name': 'Sea'}])
             if p == '/Items' and q['ParentId'][0] == 'L1': return items([movie(i) for i in range(3 if 'GenreIds' in q else 0, 40)])
             if p == '/Items' and q['ParentId'][0] == 'L2': return items([{'Id': 's1', 'Name': 'Harbour Lights', 'Type': 'Series', 'ProductionYear': 2020}])

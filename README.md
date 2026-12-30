@@ -12,12 +12,12 @@ It is the console's side of [VeyAmux for Linux](https://github.com/8BiTw0LF/VeyA
 
 ## What it does
 - **Games:** the games installed on the console, with their pictures. Pick one, and it starts.
-- **Retro games:** 48 libretro cores for 46 systems, from the NES to the Nintendo 64, Dreamcast and PSP, with save states, going on where you left a game,
+- **Retro games:** 48 libretro cores for 46 systems, from the NES to the Nintendo 64, Dreamcast and PSP, with nine places to save in, rewind, going on where you left a game, buttons of your own,
   five CRT looks, four controllers, and 60 → 120 fps with frame generation. Two games need no files at all: Mr. Boom and
   2048. **[Add your own games, BIOS files and cores](docs/CORES.md).** No games or BIOS files are included.
   **RetroAchievements** (softcore), and **netplay** for two over the network, also with VeyAmux on Linux.
-- **Moonlight:** the games on your PC (Sunshine), up to 4K and 120 fps, with frame generation, 7.1 sound, rumble and adaptive triggers.
-- **Jellyfin and Plex:** your films and series, with frame generation between their pictures, decoded by the console's video chip, in 7.1 surround or virtual surround for headphones.
+- **Moonlight:** the games on your PC (Sunshine), up to 4K and 120 fps, with frame generation, 7.1 sound, rumble, adaptive triggers, touch pad and motion.
+- **Jellyfin and Plex:** your films and series, with frame generation between their pictures, decoded by the console's video chip, in 7.1 surround or virtual surround for headphones. **My films** plays your own files from the console or a USB drive.
 - **YouTube** in VeyAmux itself, without advertisements: SponsorBlock, honest titles (DeArrow), speed, a queue, live, subtitles, up to 4K, with frame generation. Sign in with a code for your subscriptions and history, or use it without.
 - **Twitch** in VeyAmux itself, without advertisements: what is live, categories, search, the channels you follow (kept on the console, no sign-in), past broadcasts, clips and the chat, with frame generation. When Twitch sends nothing but advertisements, it waits; it never shows them.
 - **Played last:** the five games you played last on the front page, whether they are PS5, PS4, retro or from a PC.
@@ -31,6 +31,7 @@ Frame generation and CRT looks in the console's own PS5 games are a test: one or
 
 The CRT looks are ports of shaders from [libretro/slang-shaders](https://github.com/libretro/slang-shaders): CRT-Geom by cgwg, Themaister and DOLLS (GPL-2.0-or-later), CRT-Easymode by EasyMode (GPL), zfast-CRT and
 zfast-LCD by Greg Hogan (GPL-2.0-or-later), and CRT-Lottes by Timothy Lottes (public domain).
+Films and streams are enlarged with [Snapdragon Game Super Resolution 1](https://github.com/SnapdragonStudios/snapdragon-gsr) by Qualcomm (BSD-3-Clause; its licence stands in `shaders/glsl/veyamux/sgsr.glsl`).
 The way into PS4 games follows what [VCFG](https://github.com/vcfg-labs/vcfg) (MIT) and [OpenGNM](https://github.com/PS4-OpenGNM/opengnm) (MIT) found out, and the room behind a game's own modules was found by
 [ViceTuner](https://github.com/HSgod/ViceTuner) (GPL-3.0). Sending our own list of commands behind a game's, and leaving room for frame generation in games that take all of the
 memory follow [Prism5](https://github.com/HSgod/Prism5) by HSgod and [ps5-mvfg](https://github.com/Swordpdf/ps5-fgng) by Swordpdf (GPL-3.0).

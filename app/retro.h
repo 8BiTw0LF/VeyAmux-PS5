@@ -25,6 +25,7 @@ struct RetroGame {
     std::string core, rom, title;                      // the core's file, the game's file, the name shown
     std::string systemDir, saveDir, stateDir, optionsDir, tempDir;
     bool stick = true;                                 // the left stick also is the direction buttons
+    bool rewind = false;                               // the last minutes are kept, to go back in
     bool resume = true;                                // go on where the game was left
     std::string system, raUser, raToken;               // for RetroAchievements; the last two: who is signed in
 };
@@ -49,7 +50,13 @@ public:
     bool paused() const { return paused_; }
     void audio(int16_t *out, int frames);              // 48 kHz stereo; silence when nothing runs
     // carried out between two pictures
-    void saveState(); void loadState(); void reset(); void nextDisc();
+    static constexpr int kSlots = 9;                   // places to save in
+    struct Slot { bool used = false; std::string picture; long long when = 0; };        // when: seconds since 1970
+    std::vector<Slot> slots() const;                   // as they are on the disk now
+    void rewind(bool held) { back_ = held; }
+    bool rewinds() const { return game_.rewind; }
+    void keepBack(bool on) { keepBack_ = on; }
+    void saveState(int slot = 0); void loadState(int slot = 0); void reset(); void nextDisc();
     int discs() const { return discs_; }
     int disc() const { return disc_; }
     struct Note { const Text *text = nullptr; std::string extra; };
@@ -75,6 +82,7 @@ private:
     void command(std::function<void()> f);
     void picture(const void *data, unsigned w, unsigned h, size_t pitch, bool rgba = false);
     void sound(const int16_t *data, size_t frames);
+    void shot(const std::string &state);               // the picture beside a state
     void say(const Text &text, const std::string &extra = "");
 
     RetroGame game_;
@@ -82,7 +90,8 @@ private:
     bool started_ = false;
     std::atomic<State> state_{ State::Off };
     std::atomic<bool> quit_{ false }, paused_{ false };
-    std::atomic<int> discs_{ 0 }, disc_{ 0 }, pending_{ 0 };   // pending_: 1 write a state, 2 read it
+    std::atomic<int> discs_{ 0 }, disc_{ 0 }, pending_{ 0 };   // pending_: 1 write a state, 2 read it; the slot times four is added
+    std::atomic<bool> back_{ false }, keepBack_{ true };
     std::atomic<double> fps_{ 60 };
     std::mutex m_;                                     // error_, message_, name_, due_, jobs_, pads_
     std::condition_variable cv_;

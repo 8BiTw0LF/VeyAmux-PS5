@@ -42,6 +42,7 @@ void App::mediaPress(uint32_t b, int dx, int dy) {
     }
     if (b == PAD_CIRCLE) { if (media.back()) { if (!places_.empty()) { mediaPicked_ = places_.back(); places_.pop_back(); mediaScroll_ = -1; } } else go(Page::Stream); return; }
     if (b == PAD_SQUARE || (b == PAD_CROSS && !n)) { media.again(); return; }
+    if (b == PAD_R3 && mediaKind_ != MediaLibrary::Kind::Files) { type(Typing::Media, ""); return; }
     if (!n) return;
     const int c = gridFor(v.items).columns;
     if (dx) mediaPicked_ = std::clamp(mediaPicked_ + dx, 0, n - 1);
@@ -76,6 +77,7 @@ void App::filmPress(uint32_t b, int dx, int dy) {
     if (dx || b == PAD_L1 || b == PAD_R1) { seekWanted_ = std::max(0., (seekWanted_ >= 0 ? seekWanted_ : at) + (dx ? dx * 10. : b == PAD_L1 ? -60. : 60.)); if (player.duration() > 0) seekWanted_ = std::min(seekWanted_, player.duration() - 2); seekSoon_ = .35f; }
     if (b == PAD_SQUARE) { const int n = int(player.sounds().size()); if (n > 1) player.setSound((player.sound() + 1) % n); }
     if (b == PAD_TRIANGLE) { const int n = int(player.subtitles().size()); if (n) player.setSubtitle(player.subtitle() + 1 >= n ? -1 : player.subtitle() + 1); }
+    if (b == PAD_R3) { set.words = (set.words + 1) % 4; save(); }
     if (b == PAD_OPTIONS) { set.smooth = !set.smooth; save(); }
     if (dy && player.surround()) { set.speakers = (set.speakers + dy + 3) % 3; save(); }
 }
@@ -117,14 +119,14 @@ bool App::poster(const MediaItem &m, float x, float y, float w, float h, float r
 }
 
 void App::drawMedia() {
-    const Theme &c = th(); const MediaLibrary::View &v = mediaView_; const bool plex = mediaKind_ == MediaLibrary::Kind::Plex; backdrop(.68f); top();
+    const Theme &c = th(); const MediaLibrary::View &v = mediaView_; const bool plex = mediaKind_ == MediaLibrary::Kind::Plex, own = mediaKind_ == MediaLibrary::Kind::Files; backdrop(.68f); top();
     if (typing()) { drawKeys(); return; }
     if (v.signIn) { drawSignIn(); return; }
-    std::string path = plex ? "Plex" : "Jellyfin"; for (size_t i = 0; i < v.path.size(); ++i) if (!v.path[i].empty()) path += "  ›  " + v.path[i];
+    std::string path = plex ? "Plex" : own ? t(tr::ownFilms) : "Jellyfin"; for (size_t i = 0; i < v.path.size(); ++i) if (!v.path[i].empty()) path += "  ›  " + v.path[i];
     ui.text(cut(path, { c.head, 36 * c.headScale, c.heading }, W - 192), 96, 112, { c.head, 36 * c.headScale, c.heading, c.bg.alpha(.8f), 3, c.headCaps });
     const int n = int(v.items.size());
     if (!n || v.message) {
-        ui.wrap(t(v.message ? *v.message : v.busy ? tr::mediaWait : tr::mediaEmpty), W / 2, H / 2 - 40, 1200, { c.strong, 32, v.message ? c.accent2 : c.heading }, Align::Center, 3);
+        ui.wrap(v.message || !own || v.busy ? std::string(t(v.message ? *v.message : v.busy ? tr::mediaWait : tr::mediaEmpty)) : std::string(t(tr::mediaEmpty)) + ".\n" + t(tr::ownFilmsHow) + " " + dataFolder + "/films", W / 2, H / 2 - 40, 1200, { c.strong, 32, v.message ? c.accent2 : c.heading }, Align::Center, 3);
         if (!n) { hints({ { "□", t(tr::again) }, { "○", t(tr::back) } }, H - 58); return; }
     }
     const Grid g = gridFor(v.items); const float left = (W - float(g.columns) * g.w - float(g.columns - 1) * g.gap) / 2, first = 182, r = 14 * c.round;
@@ -144,7 +146,7 @@ void App::drawMedia() {
     const MediaItem &m = v.items[size_t(mediaPicked_)]; ui.shape(FillDown, 0, H - 200, W, 200, c.bg.alpha(0), c.bg.alpha(.96f));
     if (!v.message) ui.fit(m.label(set.language) + (m.sub.empty() ? "" : "   ·   " + m.sub), W / 2, H - 108, 1600, { c.strong, 27, c.heading }, Align::Center);
     if (mediaChosen_) { drawFilmChoice(); return; }
-    hints({ { "×", t(m.kind == MediaItem::Video ? tr::mediaPlay : tr::choose) }, { "□", t(tr::again) }, { "○", t(tr::back) } }, H - 58);
+    std::vector<Hint> all{ { "×", t(m.kind == MediaItem::Video ? tr::mediaPlay : tr::choose) } }; if (!own) all.push_back({ "R3", t(tr::tubeSearch) }); all.push_back({ "□", t(tr::again) }); all.push_back({ "○", t(tr::back) }); hints(all, H - 58);
 }
 
 void App::drawFilmChoice() {
@@ -197,10 +199,10 @@ void App::drawFilm() {
         backdrop(.62f); top(); const float w = 1100, h = 330, x = (W - w) / 2, y = (H - h) / 2; ui.fill(x, y, w, h, c.surfaceDeep.alpha(.94f), 22 * c.round); ui.line(x, y, w, h, c.accent.alpha(.45f), 22 * c.round, 1.6f);
         ui.icon(icon::tv, W / 2 - 40, y + 36, 80, c.accent2); ui.fit(t(tr::filmFailed), W / 2, y + 136, w - 80, { c.strong, 32, c.heading }, Align::Center); ui.wrap(player.error(), W / 2, y + 196, w - 120, { c.body, 22, c.label }, Align::Center, 3); hints({ { "×", t(tr::back) } }, H - 62); return;
     }
-    if (filmPicture) { const float room = W - chatWidth(); float w = H * filmAspect, h = H; if (w > room) { w = room; h = room / filmAspect; } ui.picture(PictureB, (room - w) / 2, (H - h) / 2, w, h, 0); }
+    if (filmPicture) { const float room = W - chatWidth(); float w = H * filmAspect, h = H; if (w > room) { w = room; h = room / filmAspect; } ui.picture(PictureB, (room - w) / 2, (H - h) / 2, w, h, 1); }
     const float shown = std::clamp(osd_ * 3.f, 0.f, 1.f); const std::string line = player.line();
     if (!line.empty()) {                               // subtitles: from the last line up
-        const Ui::Style st{ Bold, 44, rgb(0xffffff), rgb(0, .95f), 5 }; std::vector<std::string> lines; for (size_t at = 0; at <= line.size();) { const size_t end = std::min(line.find('\n', at), line.size()); lines.push_back(line.substr(at, end - at)); at = end + 1; }
+        const Ui::Style st{ Bold, (const float[]){ 36, 44, 54, 66 }[set.words], rgb(0xffffff), rgb(0, .95f), 5 }; std::vector<std::string> lines; for (size_t at = 0; at <= line.size();) { const size_t end = std::min(line.find('\n', at), line.size()); lines.push_back(line.substr(at, end - at)); at = end + 1; }
         float y = H - 72 - shown * 170; for (size_t i = lines.size(); i-- > 0;) { const float h = ui.wrap(lines[i], 0, 0, W - 320, st, Align::Center, 0, true); y -= h; ui.wrap(lines[i], W / 2, y, W - 320, st, Align::Center); }
     }
     if (!filmPicture || player.waiting()) ui.wrap(t(tubeLive_ && twitch.waits() ? tr::twitchWaits : tr::filmWaiting), (W - chatWidth()) / 2, H / 2 - 20, 1200, { c.strong, 32, rgb(0xffffff), rgb(0, .9f), 4 }, Align::Center, 3);
@@ -219,7 +221,7 @@ void App::drawFilm() {
     ui.text(tubeFilm_ && all <= 0 ? "LIVE" : clock(all), x + w, y - 44, { c.body, 25, rgb(0xffffff, .8f * shown) }, Align::Right); if (player.paused()) ui.text(t(tr::filmPause), right / 2, y - 46, { c.strong, 27, rgb(0xffffff, shown) }, Align::Center);
     const std::vector<std::string> sounds = player.sounds(), texts = player.subtitles(); const int a = player.sound(), u = player.subtitle(); std::string sound = t(tr::filmSound), text = t(tr::filmText);
     if (a >= 0 && a < int(sounds.size())) sound += ": " + sounds[size_t(a)]; text += std::string(": ") + (u >= 0 && u < int(texts.size()) ? texts[size_t(u)] : t(tr::off)); const Ui::Style s2{ c.body, 19, c.text }; sound = cut(sound, s2, 330); text = cut(text, s2, 330);
-    std::vector<Hint> list{ { "×", t(player.paused() ? tr::mediaPlay : tr::filmPause) } }; if (sounds.size() > 1) list.push_back({ "□", sound.c_str() }); if (!texts.empty()) list.push_back({ "△", text.c_str() }); if (player.surround()) list.push_back({ "+", t(set.speakers == 0 ? tr::soundStereo : set.speakers == 1 ? tr::soundWide : tr::soundHead) }); if (tubeFilm_) { if (TubeItem n; site_->next(n)) list.push_back({ "□", t(tr::tubeNext) }); } list.push_back({ "≡", t(tubeFilm_ ? tr::tubeMenu : set.smooth ? tr::framesHintOn : tr::framesHintOff) }); list.push_back({ "○", t(tr::filmStop) }); if (!tubeFilm_ || !tubeOver_) hints(list, H - 76);
+    std::vector<Hint> list{ { "×", t(player.paused() ? tr::mediaPlay : tr::filmPause) } }; if (sounds.size() > 1) list.push_back({ "□", sound.c_str() }); if (!texts.empty()) list.push_back({ "△", text.c_str() }); if (u >= 0) list.push_back({ "R3", t(tr::filmWords) }); if (player.surround()) list.push_back({ "+", t(set.speakers == 0 ? tr::soundStereo : set.speakers == 1 ? tr::soundWide : tr::soundHead) }); if (tubeFilm_) { if (TubeItem n; site_->next(n)) list.push_back({ "□", t(tr::tubeNext) }); } list.push_back({ "≡", t(tubeFilm_ ? tr::tubeMenu : set.smooth ? tr::framesHintOn : tr::framesHintOff) }); list.push_back({ "○", t(tr::filmStop) }); if (!tubeFilm_ || !tubeOver_) hints(list, H - 76);
 }
 
 }  // namespace vey

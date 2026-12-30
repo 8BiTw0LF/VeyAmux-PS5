@@ -1,6 +1,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 #include "ui.glsl"
+#include "sgsr.glsl"
 layout(std430, binding = 0) readonly buffer Quads { Quad q[]; };
 layout(binding = 1) uniform sampler2D atlas;          // distance fields: text and icons, 0.5 on the edge
 layout(binding = 2) uniform sampler2D backdrop;       // the theme's moving picture
@@ -32,6 +33,6 @@ void main() {
     else if (kind == 6) o = texture(logos, vec3(uv, a.p.y)) * a.c0;
     else if (kind == 7) o = vec4(texture(backdrop, uv).rgb * a.c0.rgb, a.c0.a);
     else if (kind == 8) o = vec4(texture(pictureA, uv).rgb, a.c0.a);
-    else o = vec4(texture(pictureB, uv).rgb, a.c0.a);
+    else { vec3 c = texture(pictureB, uv).rgb; vec2 step1 = fwidth(uv) * vec2(textureSize(pictureB, 0)); if (a.p.y > 0.5 && max(step1.x, step1.y) < 0.97) c = enlarge(pictureB, uv, c); o = vec4(c, a.c0.a); }      // (p.y: a film or a stream)
     o.a *= cover;
 }

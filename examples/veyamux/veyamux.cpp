@@ -209,7 +209,7 @@ private:
         uint32_t held = p.held, pressed = p.pressed;
         if (app_.test) {                                // test-run.txt: "press veyamux <frame> <button>"
             static const std::pair<const char *, uint32_t> names[] = { { "left", PAD_LEFT }, { "right", PAD_RIGHT }, { "up", PAD_UP }, { "down", PAD_DOWN }, { "cross", PAD_CROSS }, { "circle", PAD_CIRCLE },
-                { "square", PAD_SQUARE }, { "triangle", PAD_TRIANGLE }, { "options", PAD_OPTIONS }, { "l1", PAD_L1 }, { "r1", PAD_R1 }, { "touch", PAD_TOUCH_PAD }, { "menu", PAD_L3 | PAD_R3 } };
+                { "square", PAD_SQUARE }, { "triangle", PAD_TRIANGLE }, { "options", PAD_OPTIONS }, { "l1", PAD_L1 }, { "r1", PAD_R1 }, { "touch", PAD_TOUCH_PAD }, { "menu", PAD_L3 | PAD_R3 }, { "r3", PAD_R3 } };
             held = pressed = 0;
             for (const Ps5Press &s : ps5Presses) if (s.frame == ps5.framesDrawn) for (const auto &n : names) if (s.action == n.first) pressed |= n.second;
         } else if (app_.page == Page::Demo) {           // the sticks swim
@@ -224,7 +224,8 @@ private:
         }
         if (app_.page == Page::Play) { play(app_.test ? pressed : held); return; }
         if (app_.page == Page::Live) {
-            LivePad pads[4]; for (int i = 0; i < 4; ++i) { struct pad q{}; if (i) { if (!pad_player(i, &q)) continue; } else { q = p; q.held = app_.test ? pressed : app_.menuOpen() ? held : p.held; } pads[i] = { q.held & ~uint32_t(PAD_INTERCEPTED), q.left_x, q.left_y, q.right_x, q.right_y, q.l2, q.r2, true }; }
+            LivePad pads[4]; for (int i = 0; i < 4; ++i) { struct pad q{}; if (i) { if (!pad_player(i, &q)) continue; } else { q = p; q.held = app_.test ? pressed : app_.menuOpen() ? held : p.held; } pads[i] = { q.held & ~uint32_t(PAD_INTERCEPTED), q.left_x, q.left_y, q.right_x, q.right_y, q.l2, q.r2, true };
+                struct pad_feel f; if (pad_player_feel(i, &f)) { std::copy(f.pull, f.pull + 3, pads[i].pull); std::copy(f.turn, f.turn + 3, pads[i].turn); pads[i].touches = f.touches; for (int k = 0; k < f.touches; ++k) pads[i].touch[k] = { f.touch[k].x, f.touch[k].y, f.touch[k].id }; } }
             app_.liveControl(pads, 4, std::min(frameTimer, 0.1f)); return;
         }
         app_.input(held, pressed);

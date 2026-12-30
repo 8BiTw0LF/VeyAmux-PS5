@@ -12,7 +12,7 @@ int main() {
     const auto r = findServices(on, false), s = findServices(on, true);
     check(r.size() == remoteServices().size() && r[0].name == "Moonlight" && r[0].own() && r[0].id.empty() && r[1].id == "PPSA12345", "Remote Play: Moonlight is VeyAmux's own, then the installed ones");
     check(named(r, "GeForce NOW") && named(r, "GeForce NOW")->id.empty() && !named(r, "GeForce NOW")->from.empty(), "one that is missing says where it comes from");
-    check(s.size() == streamServices().size() && named(s, "YouTube")->own() && named(s, "Twitch")->own() && named(s, "Jellyfin")->own() && named(s, "Plex")->own(), "Streaming: all of them are VeyAmux's own");
+    check(s.size() == streamServices().size() && named(s, "YouTube")->own() && named(s, "Twitch")->own() && named(s, "Jellyfin")->own() && named(s, "Plex")->own() && named(s, "Files")->own(), "Streaming: all of them are VeyAmux's own");
     check(!named(s, "DRTV") && !named(s, "Netflix") && named(s, "Plex")->id.empty(), "nothing that was not asked for");
     int games = 0; for (const Game &g : on) if (!isService(g)) ++games;
     check(games == 5 && !isService(on[0]) && !isService(on[5]) && !isService(on[3]) && !isService(on[7]) && !isService(on[9]), "games stay games");

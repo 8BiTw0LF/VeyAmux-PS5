@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "achievements.h"
+#include "buttons.h"
 #include "crt_looks.h"
 #include "games.h"
 #include "update.h"
@@ -30,7 +31,7 @@ namespace vey {
 
 enum class Page { Start, GameList, RetroList, Remote, Stream, Play, Demo, Settings, Update, Media, Film, Moon, Live, Tube };
 
-struct Settings { int theme = Vice, language = 0, volume = 5, crt = 0; bool covers = false, music = true, moving = true, smooth = true, smoothGames = true, tests = false, fps = false; std::map<std::string, std::string> core; std::map<std::string, int> ways; std::string server, host; int speakers = 1, liveHeight = 1080, liveRate = 60, liveSpeed = 0; bool liveNumbers = false; int tubeHeight = 2160, tubeSkip = 1; bool twitchOwn = false, twitchChat = true; bool tubeTitles = true, tubeShorts = false, tubeUnseen = false; };   // server, host: the addresses typed last; speakers: a film's sound: 0 stereo, 1 7.1, 2 made for headphones; core: the one picked for a system; frames: the PS5 games with frame generation
+struct Settings { int theme = Vice, language = 0, volume = 5, crt = 0; bool covers = false, music = true, moving = true, smooth = true, smoothGames = true, rewind = true, tests = false, fps = false; std::map<std::string, std::string> core; std::map<std::string, int> ways; std::map<std::string, buttons::Map> pads; std::string server, host; int speakers = 1, liveHeight = 1080, liveRate = 60, liveSpeed = 0; bool liveNumbers = false; int words = 1; int tubeHeight = 2160, tubeSkip = 1; bool twitchOwn = false, twitchChat = true; bool tubeTitles = true, tubeShorts = false, tubeUnseen = false; };   // server, host: the addresses typed last; speakers: a film's sound: 0 stereo, 1 7.1, 2 made for headphones; core: the one picked for a system; frames: the PS5 games with frame generation
 
 struct Demo {
     int look = 0;                                      // an old screen (crt.h) instead of frame generation: one or the other
@@ -96,6 +97,8 @@ private:
     std::string cut(std::string text, const Ui::Style &s, float width) const;
     void startRetro(); void leaveRetro(); void menuPress(int dx, bool ok);
     std::vector<int> menuItems() const;
+    void padPress(uint32_t b, int dy, uint32_t held); void drawPad(); void drawSlot(float x, float y); buttons::Map &padOf() { return set.pads.try_emplace(systemId_, buttons::usual()).first->second; }
+    std::vector<RetroPlayer::Slot> slots_; int slot_ = 0, padRow_ = 0; bool padOpen_ = false, padAsks_ = false, goingBack_ = false; uint32_t padBefore_ = 0;
     std::string corePath(const RetroSystem &s) const;
     void tiles(float y);
     float tilesHeight() const;
@@ -111,7 +114,7 @@ private:
     int mediaPicked_ = 0, mediaNumber_ = -1, signRow_ = 0; float mediaScroll_ = 0, osd_ = 0, seekSoon_ = 0; double seekWanted_ = -1, skipTo_ = 0;
     bool mediaChosen_ = false, mediaStart_ = false, mediaPlaceKept_ = false, nextOffered_ = false, filmTold_ = false;
     // typing, netplay and RetroAchievements (online.cpp)
-    enum class Typing { Nothing, Server, Pc, Host, RaUser, RaPassword, Search };
+    enum class Typing { Nothing, Server, Pc, Host, RaUser, RaPassword, Search, Media };
     void type(Typing what, const std::string &start); void keysPress(uint32_t b, int dx, int dy); void drawKeys(); bool typing() const { return typing_ != Typing::Nothing; }
     void card(const std::string &title, const std::string &text, const std::vector<std::string> &choices, int on);
     std::string netText() const; void netPress(uint32_t b, int dy); void drawNet(); void raPress(uint32_t b); void drawRa();

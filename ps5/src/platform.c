@@ -36,6 +36,7 @@ int scePadRead(int32_t handle, void *samples, int32_t capacity);
 int scePadClose(int32_t handle);
 int scePadSetVibrationMode(int32_t handle, int32_t mode);
 int scePadSetVibration(int32_t handle, const void *vibration);
+int scePadSetMotionSensorState(int32_t handle, bool on);
 int scePadSetLightBar(int32_t handle, const void *color);
 int scePadSetTriggerEffect(int32_t handle, const void *effect);
 int sceAudioOutInit(void);
@@ -96,7 +97,10 @@ catchReturnFromMain(int status)
 struct pad_sample {
    uint32_t buttons;
    uint8_t left_x, left_y, right_x, right_y, l2, r2;
-   uint8_t reserved[66];
+   uint8_t reserved[2];
+   float turned[4], pull[3], turn[3]; /* g, and radians a second */
+   uint8_t touches, reserved_too[7];
+   struct { uint16_t x, y; uint8_t id, reserved[3]; } touch[2];
    int32_t connected;
    uint64_t timestamp_us;
    uint8_t extension[16];
@@ -104,6 +108,7 @@ struct pad_sample {
    uint8_t remaining[15];
 };
 _Static_assert(sizeof(struct pad_sample) == 120, "the console's pad samples are 120 bytes");
+_Static_assert(offsetof(struct pad_sample, pull) == 0x1c && offsetof(struct pad_sample, touches) == 0x34 && offsetof(struct pad_sample, touch) == 0x3c, "motion and touches as the console lays them");
 _Static_assert(offsetof(struct pad_sample, connected) == 0x4c, "connection state sits at 0x4c");
 _Static_assert(offsetof(struct pad_sample, timestamp_us) == 0x50, "the timestamp sits at 0x50");
 
@@ -175,6 +180,7 @@ pad_player_open(int player, int32_t user, int attempts)
    state->handle = handle;
    say("pad: player %d opened for user %d, rumble mode %d", player, (int)user,
        scePadSetVibrationMode(handle, PAD_VIBRATION_COMPATIBLE));
+   (void)scePadSetMotionSensorState(handle, true);
    return true;
 }
 
@@ -314,6 +320,27 @@ pad_player(int player, struct pad *pad)
       return false;
    }
    pad_fill(state, pad);
+   return true;
+}
+
+bool
+pad_player_feel(int player, struct pad_feel *feel)
+{
+   const struct pad_player_state *state = pad_state(player);
+   memset(feel, 0, sizeof(*feel));
+   if (state == NULL || !state->connected)
+      return false;
+   const struct pad_sample *s = &state->last;
+   for (int i = 0; i < 3; i++) {
+      feel->pull[i] = s->pull[i] * 9.80665f;
+      feel->turn[i] = s->turn[i] * 57.29578f;
+   }
+   feel->touches = s->touches > 2 ? 2 : s->touches;
+   for (int i = 0; i < feel->touches; i++) {
+      feel->touch[i].x = s->touch[i].x >= 1919 ? 1.0f : s->touch[i].x / 1919.0f;
+      feel->touch[i].y = s->touch[i].y >= 1079 ? 1.0f : s->touch[i].y / 1079.0f;
+      feel->touch[i].id = s->touch[i].id;
+   }
    return true;
 }
 

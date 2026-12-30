@@ -13,10 +13,13 @@
 #include <iterator>
 #include <map>
 
+#include <dirent.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "../external/libretro/libretro.h"
 #include "core3d.h"
+#include "rewind.h"
 #include "../ps5/src/platform.h"
 #include "stb_image.h"
 
@@ -88,7 +91,7 @@ struct RetroCore {
     float strong = 0, weak = 0;
     Core3d gpu; bool draws3d = false; retro_hw_render_callback hw{}; const retro_hw_render_context_negotiation_interface_vulkan *negotiation = nullptr;
     retro_frame_time_callback frameTime{}; retro_audio_callback audioCall{};
-    std::vector<retro_memory_descriptor> pieces; retro_memory_map map{}; bool silent = false;       // silent: this picture is only run again to catch up
+    std::vector<retro_memory_descriptor> pieces; retro_memory_map map{}; bool silent = false, mute = false;       // silent: this picture is only run again to catch up
 
     bool load(const std::string &file, std::string &error) {
         path = file;
@@ -283,7 +286,7 @@ void RetroCore::video(const void *data, unsigned w, unsigned h, size_t pitch) {
     if (data != RETRO_HW_FRAME_BUFFER_VALID) core->owner->picture(data, w, h, pitch);
     else if (core->gpu.isOpen() && !core->gpu.finish(w, h, [](const uint8_t *p, unsigned pw, unsigned ph, size_t pp) { core->owner->picture(p, pw, ph, pp, true); })) core->shutdown = true;
 }
-size_t RetroCore::batch(const int16_t *data, size_t frames) { if (core && core->owner && !core->silent) core->owner->sound(data, frames); return frames; }
+size_t RetroCore::batch(const int16_t *data, size_t frames) { if (core && core->owner && !core->silent && !core->mute) core->owner->sound(data, frames); return frames; }
 
 int16_t RetroCore::input(unsigned port, unsigned device, unsigned index, unsigned id) {
     if (!core || !core->owner || port > 3) return 0;
@@ -345,6 +348,28 @@ bool RetroPlayer::take(Frame &out, bool wait) {
     return true;
 }
 
+// ---- saved states: each has its picture beside it, with the time in its name, so that a new one is never taken for the old
+namespace {
+std::string slotName(int slot) { return slot > 0 ? "state" + std::to_string(slot + 1) : "state"; }
+std::vector<std::string> shotsOf(const std::string &state) {
+    std::vector<std::string> out; const size_t cut = state.rfind('/'); const std::string dir = state.substr(0, cut), start = state.substr(cut + 1) + ".";
+    if (DIR *d = opendir(dir.c_str())) { while (const dirent *e = readdir(d)) { const std::string n = e->d_name; if (n.size() > start.size() + 4 && n.compare(0, start.size(), start) == 0 && n.compare(n.size() - 4, 4, ".bmp") == 0) out.push_back(dir + "/" + n); } closedir(d); }
+    return out;
+}
+}
+void RetroPlayer::shot(const std::string &state) {
+    std::vector<uint8_t> file; { std::lock_guard l(frameM_); const Frame &f = frame_; if (f.w < 1 || f.h < 1 || f.rgba.size() < size_t(f.w) * size_t(f.h) * 4) return;
+        const int h = 240, w = std::clamp(int(float(h) * f.aspect + .5f), 80, 480), row = (w * 3 + 3) & ~3; const uint32_t size = 54 + uint32_t(row * h);
+        file.assign(size, 0); const auto put = [&](size_t at, uint32_t v) { std::memcpy(&file[at], &v, 4); }; file[0] = 'B'; file[1] = 'M'; put(2, size); put(10, 54); put(14, 40); put(18, uint32_t(w)); put(22, uint32_t(h)); file[26] = 1; file[28] = 24;
+        for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) { const uint8_t *const p = &f.rgba[(size_t(y * f.h / h) * size_t(f.w) + size_t(x * f.w / w)) * 4]; uint8_t *const o = &file[54 + size_t(h - 1 - y) * size_t(row) + size_t(x) * 3]; o[0] = p[2]; o[1] = p[1]; o[2] = p[0]; } }
+    for (const std::string &old : shotsOf(state)) unlink(old.c_str());
+    writeFile(state + "." + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()) + ".bmp", file.data(), file.size());
+}
+std::vector<RetroPlayer::Slot> RetroPlayer::slots() const {
+    std::vector<Slot> out(size_t{ kSlots }); for (int i = 0; i < kSlots; ++i) { Slot &s = out[size_t(i)]; const std::string f = statePath(game_, slotName(i).c_str()); struct stat st{}; if (stat(f.c_str(), &st) != 0 || !st.st_size) continue; s.used = true; s.when = static_cast<long long>(st.st_mtime); const auto p = shotsOf(f); if (!p.empty()) s.picture = p[0]; }
+    return out;
+}
+
 // ---- sound
 void RetroPlayer::sound(const int16_t *data, size_t frames) {
     std::lock_guard l(soundM_);
@@ -399,7 +424,7 @@ void RetroPlayer::command(std::function<void()> f) { { std::lock_guard l(m_); jo
 
 void RetroPlayer::open(const RetroGame &game) {
     close();
-    game_ = game; quit_ = false; paused_ = false; due_ = 0; pending_ = 0; asked_ = false; ms_ = 100; discs_ = 0; disc_ = 0; fps_ = 60;
+    game_ = game; quit_ = false; paused_ = false; back_ = false; due_ = 0; pending_ = 0; asked_ = false; ms_ = 100; discs_ = 0; disc_ = 0; fps_ = 60;
     { std::lock_guard l(m_); error_.clear(); notes_.clear(); name_.clear(); jobs_.clear(); for (RetroPad &p : pads_) p = {}; }
     { std::lock_guard l(frameM_); frame_ = {}; }
     { std::lock_guard l(soundM_); ring_.assign(48000 * 2, 0); head_ = count_ = 0; at_ = 0; rate_ = 48000; primed_ = false; }
@@ -545,7 +570,7 @@ void RetroPlayer::run() {
     hooks.runSilent = [&](const NetInput &in) { controllers(in); c.silent = true; c.run(); c.silent = false; };
     hooks.abort = [&] { return quit_.load(); }; hooks.say = [this](const Text &t, const std::string &x) { say(t, x); };
     state_ = State::Running;
-    uint64_t frames = 0;
+    uint64_t frames = 0; Rewind past; std::vector<uint8_t> state; bool went = false, keeps = game_.rewind; float cost = 0;
     while (!quit_ && !c.shutdown) {
         std::vector<std::function<void()>> jobs;
         bool go = false, idle = false;
@@ -558,8 +583,9 @@ void RetroPlayer::run() {
         if (const int k = pending_.exchange(0); k && frames) {   // (also while the menu is open)
             if (net_.playing()) say(tr::netNotNow);
             else {
-                if (k & 1) { const bool ok = writeState("state"); if (ok) cheevos_.saved(statePath(game_, "state")); say(ok ? tr::saved : tr::failed); }
-                if (k & 2) { const bool ok = readState("state"); if (ok) cheevos_.loaded(statePath(game_, "state")); say(ok ? tr::loaded : tr::failed); }
+                const std::string name = slotName(k >> 2), file = statePath(game_, name.c_str());
+                if (k & 1) { const bool ok = writeState(name.c_str()); if (ok) { cheevos_.saved(file); shot(file); } say(ok ? tr::saved : tr::failed); }
+                if (k & 2) { const bool ok = readState(name.c_str()); if (ok) { cheevos_.loaded(file); past.clear(); } say(ok ? tr::loaded : tr::failed); }
             }
         }
         if (idle && !quit_) cheevos_.idle();
@@ -573,12 +599,21 @@ void RetroPlayer::run() {
             together = net_.step(hooks, mine.buttons, axes, in); if (quit_) break;
             if (together) controllers(in);
         }
+        // going back: two pictures for each that is shown, without their sound. What was reached in the achievements begins anew after it
+        const bool back = back_ && keeps && keepBack_ && !net_.active() && past.any();
+        if (back) { if (!past.back(state) || !c.unserialize(state.data(), state.size())) { past.clear(); continue; } went = true; c.mute = true; }
+        else { if (went) { went = false; cheevos_.loaded(""); } if (!keepBack_ && past.any()) past.clear(); }
         const auto began = std::chrono::steady_clock::now();
         try { c.run(); } catch (const std::exception &e) { logLine("the core gave up: %s", e.what()); c.shutdown = true; } catch (...) { logLine("the core gave up"); c.shutdown = true; }
         ms_ = ms_ * 0.9f + 0.1f * std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count();
         { std::lock_guard l(frameM_); asked_ = false; } frameCv_.notify_all();
         if (c.audioCall.callback) c.audioCall.callback();
-        cheevos_.frame(); if (together) net_.after(hooks);
+        c.mute = false; if (!back) cheevos_.frame();
+        if (together) net_.after(hooks);
+        if (keeps && keepBack_ && !back && frames > 1 && frames % 2 == 0 && !net_.active()) {
+            const auto from = std::chrono::steady_clock::now(); state.resize(c.stateSize()); if (state.empty() || state.size() > Rewind::kState || !c.serialize(state.data(), state.size())) { keeps = false; past.clear(); logLine("no way back in this game: a state of it takes %zu KiB", state.size() >> 10); } else past.keep(state);
+            cost += .05f * (std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - from).count() - cost); if (cost > 4) { keeps = false; past.clear(); logLine("no way back in this game: %.1f ms for each state", double(cost)); }
+        }
         // where the game was left is read after its first picture: some cores are not ready before
         if (++frames == 1) { if (game_.resume && readState("auto")) logLine("going on where it was left"); if (c.discCount) { discs_ = int(c.discCount()); disc_ = c.discIndex ? int(c.discIndex()) : 0; } }
         if (frames % 600 == 0 && !guest) writeSave();            // (every ten seconds, if anything changed)
@@ -593,8 +628,8 @@ void RetroPlayer::run() {
     if (!quit_) { { std::lock_guard l(m_); error_ = "ended"; } state_ = State::Failed; }
 }
 
-void RetroPlayer::saveState() { { std::lock_guard l(m_); pending_ |= 1; } cv_.notify_all(); }
-void RetroPlayer::loadState() { { std::lock_guard l(m_); pending_ |= 2; } cv_.notify_all(); }
+void RetroPlayer::saveState(int slot) { { std::lock_guard l(m_); pending_ = 1 | std::clamp(slot, 0, kSlots - 1) << 2; } cv_.notify_all(); }
+void RetroPlayer::loadState(int slot) { { std::lock_guard l(m_); pending_ = 2 | std::clamp(slot, 0, kSlots - 1) << 2; } cv_.notify_all(); }
 void RetroPlayer::reset() { command([this] { if (net_.playing()) { say(tr::netNotNow); return; } core->reset(); cheevos_.reset(); }); }
 void RetroPlayer::host(int port) { command([this, port] { std::string e; if (!net_.host(port, e)) { say(tr::netClosed, " (" + e + ")"); logLine("netplay: no port: %s", e.c_str()); } }); paused_ = false; }
 void RetroPlayer::join(const std::string &a, int port) { command([this, a, port] { std::string e; if (!net_.join(a, port, e)) say(tr::netNoHost, " (" + e + ")"); }); paused_ = false; }

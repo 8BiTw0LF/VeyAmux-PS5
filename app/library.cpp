@@ -18,6 +18,10 @@
 
 namespace vey {
 
+bool goesBack(const std::string &system) {
+    static const std::set<std::string> all{ "nes", "fds", "snes", "gb", "gbc", "gba", "vb", "gameandwatch", "pokemini", "megadrive", "mastersystem", "gamegear", "sg1000", "32x", "pcengine", "supergrafx", "ngp", "wonderswan", "supervision", "atari2600", "atari5200", "atari7800", "atarilynx", "coleco", "intellivision", "vectrex", "odyssey2" };
+    return all.count(system) != 0;
+}
 const std::vector<System> &systems() {
     static const std::vector<System> s = {
         { "nes", "NES / Famicom", "nes,famicom,fc", "nes|unf|unif", "fceumm,nestopia,mesen", "", "" },

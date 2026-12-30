@@ -95,6 +95,14 @@ pad_player(int player, struct pad *pad)
    return false;
 }
 
+bool
+pad_player_feel(int player, struct pad_feel *feel)
+{
+   (void)player;
+   memset(feel, 0, sizeof(*feel));
+   return false;
+}
+
 int
 pad_player_readings(int player, const struct pad_reading **readings)
 {

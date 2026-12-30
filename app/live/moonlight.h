@@ -38,7 +38,7 @@ bool wake(const Host &host);
 std::vector<std::string> find(double seconds, const std::atomic<bool> *stop);          // the addresses of the PCs at home that answer
 }  // namespace moonlight
 
-struct LivePad { uint32_t buttons = 0; float lx = 0, ly = 0, rx = 0, ry = 0, l2 = 0, r2 = 0; bool here = false; };       // buttons: PAD_*, and the two below
+struct LivePad { uint32_t buttons = 0; float lx = 0, ly = 0, rx = 0, ry = 0, l2 = 0, r2 = 0; bool here = false; float pull[3] = {}, turn[3] = {}; int touches = 0; struct { float x, y; int id; } touch[2] = {}; };       // buttons: PAD_*, and the two below
 constexpr uint32_t kPadSelect = 1u << 29, kPadGuide = 1u << 30;
 
 class Moonlight {
@@ -74,7 +74,7 @@ private:
     std::mutex m_; std::condition_variable cv_; std::thread threads_[2]; std::deque<std::function<void()>> jobs_[2]; std::atomic<bool> quit_{ false }, stop_{ false };     // 0: the PCs; 1: pictures
     std::vector<Pc> pcs_; std::vector<std::string> found_; std::string open_, pin_; const Text *message_ = nullptr; int number_ = 0, busy_ = 0; std::map<std::string, std::string> pictures_; std::set<std::string> asked_;
     std::thread starter_; std::atomic<bool> starting_{ false }; bool started_ = false;
-    LivePad last_[4]; uint32_t arrived_ = 0;
+    LivePad last_[4]; uint32_t arrived_ = 0; void feel(int pad, const LivePad &from, const LivePad &to);
 };
 
 }  // namespace vey

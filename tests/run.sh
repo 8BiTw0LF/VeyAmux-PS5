@@ -5,6 +5,9 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd); work=$(mktemp -d); 
 gcc -O2 -w -c "$root/external/stb_vorbis.c" -o "$work/vorbis.o"
 g++ -std=c++20 -O2 -Wall -I"$root/app" -I"$root/external" "$root/tests/music_test.cpp" "$root/app/music.cpp" "$work/vorbis.o" -o "$work/music"; "$work/music" "$root/title/assets"
 g++ -std=c++20 -O1 -Wall -Wextra -Werror -I"$root/app" "$root/tests/pacing_test.cpp" -o "$work/pacing"; "$work/pacing"
+g++ -std=c++20 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined "$root/tests/reserve_test.cpp" -o "$work/reserve"; "$work/reserve"
+sed 's/inout vec2 /vec2 \&/; s/\([0-9]\.\)\([^0-9f]\)/\1f\2/g; s/\([0-9]\.[0-9e-]*[0-9]\)\([^0-9f.]\)/\1f\2/g; s/\([^0-9A-Za-z_]\.[0-9][0-9]*\)/\1f/g' "$root/shaders/glsl/veyamux/sgsr.glsl" | grep -v '^Redist' > "$work/sgsr.inc"; g++ -std=c++20 -O2 -Wall -Wextra -Werror -isystem "$root/external" -isystem "$root/external/glm" -I"$work" "$root/tests/enlarge_test.cpp" -o "$work/enlarge"; "$work/enlarge"
+g++ -std=c++20 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined "$root/tests/rewind_test.cpp" -o "$work/rewind"; "$work/rewind"
 g++ -std=c++20 -O1 -Wall -Wextra -Werror -iquote "$root/app" "$root/tests/cut_test.cpp" -o "$work/cut"; "$work/cut"
 g++ -std=c++20 -O1 -Wall -Wextra -Werror -iquote "$root/app" "$root/tests/services_test.cpp" "$root/app/services.cpp" -o "$work/services"; "$work/services"
 g++ -std=c++20 -O1 -Wall -Wextra -Werror -iquote "$root/app" "$root/tests/recent_test.cpp" "$root/app/recent.cpp" "$root/app/services.cpp" -o "$work/recent"; "$work/recent" "$work"
@@ -15,7 +18,7 @@ curls=("$n"/lib/libcurl.a "$n"/lib/libmbedtls.a "$n"/lib/libmbedx509.a "$n"/lib/
 build=(g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -Wno-missing-field-initializers -Wno-deprecated-declarations -fsanitize=address,undefined -DPS5_HOST_REFERENCE -isystem "$n/include" -isystem "$m/include")
 # (as a title on the console sees its sockets: this is where every request failed once)
 gcc -shared -fPIC -w "$root/tests/title_net.c" -o "$work/title.so" -ldl; g++ -std=c++20 -O1 -DPS5_HOST_REFERENCE -isystem "$n/include" "$root/tests/net_test.cpp" "$root/app/media/net.cpp" "${curls[@]}" -lpthread -o "$work/net"; sleep .5; LD_PRELOAD="$work/title.so" "$work/net" http://127.0.0.1:18600
-"${build[@]}" "$root/tests/library_test.cpp" "$root/app/media/library.cpp" "$root/app/media/net.cpp" "${curls[@]}" -lpthread -o "$work/library"; "$work/library" http://127.0.0.1:18600 "$work/lib/media" "$work/media.log"
+"${build[@]}" "$root/tests/library_test.cpp" "$root/app/media/library.cpp" "$root/app/media/files.cpp" "$root/app/media/net.cpp" "${curls[@]}" -lpthread -o "$work/library"; "$work/library" http://127.0.0.1:18600 "$work/lib/media" "$work/media.log"
 "${build[@]}" -DVEY_CHIP "$root/tests/player_test.cpp" "$root/tests/videodec2_fake.cpp" "$root"/app/media/{player,chip,head,net}.cpp "${film[@]}" "${curls[@]}" -lpthread -lm -o "$work/player"; "$work/player" "$work/films"; "$work/player" "$work/films" "" chip
 python3 "$root/tests/covers/server.py" 18500 "$work/covers.log" & tube=$!; touch "$work/covers.log"; sleep .7
 "${build[@]}" -isystem "$root/external/libretro" "$root/tests/covers_test.cpp" "$root"/app/{library,titles}.cpp "$root/app/media/net.cpp" "${curls[@]}" -lpthread -o "$work/covers"; VEYAMUX_THUMBS=http://127.0.0.1:18500 VEYAMUX_THUMBS_RAW=http://127.0.0.1:18500 VEYAMUX_THUMBS_API=http://127.0.0.1:18500 "$work/covers" "$work/retrofiles" "$work/covers.log"; kill $tube

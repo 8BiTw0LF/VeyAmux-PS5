@@ -20,9 +20,9 @@
 
 enum { PAGE = 0x4000, TILES = 0x1fe0000 };
 /* what the console does this time. compressed: 1 in a way that is not known, 2 with the keys as the drawing half lays them, 3 plainly, 4 it is nothing but noise */
-struct how { int look, buffers, compressed, taken, few, no_memory, refuse_ours, no120, eight, dark, no_room, slow_gpu, cost, late, odd, elsewhere, again, thirty, own, later60, no_grant, knows, film, loose, already, nags, grid, unread, sends, cut, vast, no_flex, files, resets, stuck, panel, alone; const char *known; uint64_t format; };
+struct how { int look, buffers, compressed, taken, few, no_memory, refuse_ours, no120, eight, dark, no_room, slow_gpu, cost, late, odd, elsewhere, again, thirty, own, later60, no_grant, knows, film, loose, already, nags, grid, unread, sends, cut, vast, no_flex, files, resets, stuck, panel, alone, heavy; const char *known; uint64_t format; };
 static struct shared {
-    volatile uint32_t turn, done, wrong, rate, hz, shown, order_bad, uneven, commands, flips_ours, drawn, smalls, made_small, stopped, turned; volatile uint64_t vblank, us; volatile uint32_t registrations, pairs, mine; volatile int64_t line; volatile uint32_t above, configured, early, panels, panels_own, panels_said; char what[80]; struct how how;
+    volatile uint32_t turn, done, wrong, rate, hz, shown, order_bad, uneven, commands, flips_ours, drawn, smalls, made_small, stopped, turned; volatile uint64_t vblank, us; volatile uint32_t registrations, pairs, mine; volatile int64_t line; volatile uint32_t above, configured, early, panels, panels_own, panels_said, calm; volatile float moment; char what[80]; struct how how;
 } *c;
 static uint32_t behind; static unsigned char *code, *data; static uint64_t *slots; static uint32_t *screen[4], *dcb;
 struct commands { uint32_t *bottom, *top, *up, *down; };
@@ -199,7 +199,7 @@ static void game(void) {                            /* each turn is one picture 
         const uint32_t words = (uint32_t)(list.up - start) + (mines ? (uint32_t)mine_words : 0); if (words > 1) ++c->commands;
         if (c->how.look && queued != 1) wrong("an old screen adds no pictures");
         if (queued < 1 || queued > 3 || queue[queued - 1] != (c->how.look && c->how.compressed > 1 && c->drawn != drawn ? n + now : now)) wrong("the game's own picture does not come last");
-        if (queued > 1) { c->shown += (uint32_t)queued - 1; if (queued == 3) ++c->pairs; static uint32_t last_of; const uint32_t of = turns() ? queue[0] : n + now; if (turns() && (of < n || of > n + 1 || (c->shown > 1 && of == last_of && ++c->turned > 4))) wrong("ours do not take turns"); last_of = of; if ((listed != (int)n * 2 && listed != (int)n * 3 && listed != (int)n + 2) || queue[0] != of || (queued == 3 && (queue[1] != n * 2 + now || marks[1] != 1000 + at || times[0] < .3f || times[1] < .6f)) || (queued == 2 && c->shown > 300 && times[0] < .3f)) wrong("a picture that is not ours"); if (marks[0] != 1000 + at) wrong("ours carries another picture's mark"); if (ours == c->flips_ours || names[queue[0]] != made_to || made_from != (uint64_t)screen[now] || before != (now + n - 1) % n) c->order_bad = 1; }
+        if (queued > 1) { c->shown += (uint32_t)queued - 1; if (queued == 3) ++c->pairs; c->moment = times[0]; static uint32_t last_of; const uint32_t of = turns() ? queue[0] : n + now; if (turns() && (of < n || of > n + 1 || (c->shown > 1 && of == last_of && ++c->turned > 4))) wrong("ours do not take turns"); last_of = of; if ((listed != (int)n * 2 && listed != (int)n * 3 && listed != (int)n + 2) || queue[0] != of || (queued == 3 && (queue[1] != n * 2 + now || marks[1] != 1000 + at || times[0] < .3f || times[1] < .6f)) || (queued == 2 && c->shown > 300 && times[0] < .3f)) wrong("a picture that is not ours"); if (marks[0] != 1000 + at) wrong("ours carries another picture's mark"); if (ours == c->flips_ours || names[queue[0]] != made_to || made_from != (uint64_t)screen[now] || before != (now + n - 1) % n) c->order_bad = 1; }
         if (marks[queued - 1] != 1000 + at) wrong("the game's mark is changed");
         { int32_t t[16]; ((int32_t (*)(int, int32_t *))((volatile uint64_t *)slots)[702])(5, t); if (t[14] < 0 || t[14] >= (int32_t)n || t[14] != (int32_t)now || t[13] || t[12] || memcmp(t, &given, 8) || ((int32_t (*)(int))((volatile uint64_t *)slots)[709])(5)) wrong("the game is told of pictures it does not know"); }
         if (c->how.grid) {                          /* starts its next picture when it is told that the last one is there, and gives it away only at every second refresh of 60 Hz */
@@ -207,7 +207,7 @@ static void game(void) {                            /* each turn is one picture 
             uint64_t next = (told_at + slot - 1) / slot * slot; while (next + 200 < free_at) next += slot;
             c->us = next; c->vblank = next * c->hz / 1000000; before = now; c->done = at; continue;
         }
-        held = (uint32_t)queued * (c->rate + 1); { const uint32_t least = c->how.own && !(c->how.later60 && at > (uint32_t)c->how.later60) ? 1000000u / (uint32_t)c->how.own : 0, us = held * 1000000u / c->hz; c->vblank += held; c->us += us > least ? us : least; } if (c->how.cost && words > 100 && at > (uint32_t)c->how.late) c->us += (uint32_t)c->how.cost * 8333;     /* (120 a second; the game is no faster than the screen lets it) */
+        held = (uint32_t)queued * (c->rate + 1); { const uint32_t least = c->how.own && !(c->how.later60 && at > (uint32_t)c->how.later60) ? 1000000u / (uint32_t)c->how.own : 0, heavy = c->how.heavy && at > (uint32_t)c->how.heavy && at <= (uint32_t)c->how.heavy + 600 ? 33333u : 0, us = held * 1000000u / c->hz; c->calm += heavy && c->rate == 1; c->us += us > (heavy ? heavy : least) ? us : heavy ? heavy : least; c->vblank = c->us * c->hz / 1000000; } if (c->how.cost && words > 100 && at > (uint32_t)c->how.late) c->us += (uint32_t)c->how.cost * 8333;     /* (120 a second; the game is no faster than the screen lets it) */
         before = now; c->done = at;
     }
 }
@@ -229,6 +229,7 @@ static void play(const char *name, struct how how, int seconds) {
         if (c->shown != shown && !first) { first = c->turn; v = c->us; fps_without = (double)c->turn * 1e6 / (double)(c->us ? c->us : 1); }
         shown = c->shown;
     }
+    ended |= strstr(told, "only the screen of 120 Hz") != NULL;
     since = first; fps_with = first && c->us > v ? (double)(c->turn - first) * 1e6 / (double)(c->us - v) : 0; hook_look(p, where, &last); kill(p, SIGKILL); waitpid(p, NULL, 0);
     if (c->wrong) printf("     %s: %s\n%s", name, c->what, told);
 }
@@ -259,6 +260,13 @@ int main(int argc, char **argv) {
         static const char *const say_of[] = { "the small panel: over ours and the game's own, with numbers", "with two of ours for each", "over compressed pictures", "over an old screen" };
         play("panel", all_of_them[k], 45); const int ok = quiet() && !ended && c->panels_own > 500 && (k == 3 || c->panels > 500) && c->panels_said > 500 && (k == 3 || c->shown > 500) && (k != 1 || c->pairs > 300); check(ok, say_of[k]); if (!ok) printf("     %u over ours, %u over its own, %u with numbers, %u shown, ended %d\n%s", c->panels, c->panels_own, c->panels_said, c->shown, ended, told);
     }
+    for (int k = 0; k < 4; ++k) {       /* it cannot be done here: a screen of 120 Hz all the same */
+        static const struct how all_of_them[] = { { .no_room = 1 }, { .format = 0x8800000022000000ull }, { .few = 1, .thirty = 1 }, { .look = 1, .no_room = 1 } };
+        static const char *const say_of[] = { "no room for our commands: 120 Hz all the same", "a format it does not know: 120 Hz all the same", "no memory for it, and it wants 30: the same", "no room for the old screen: the same" };
+        play("only the screen", all_of_them[k], 40); const int ok = quiet() && ended && !c->shown && !c->drawn && c->hz == 120 && c->rate == (k == 2 ? 3u : 1u); check(ok, say_of[k]); if (!ok) printf("     %u shown, %u Hz, rate %u\n%s", c->shown, c->hz, c->rate, told);
+    }
+    { play("60, 30, 60", (struct how){ .heavy = 1500 }, 70); const int ok = quiet() && !ended && c->shown + 420 > c->turn && c->calm > 450 && c->rate == 0 && fps_with > 45; check(ok, "a heavy place of 20 s at 30: ours stay, each picture two refreshes, and 60 again after it"); if (!ok) printf("     %u shown of %u, %u calm, %.1f, rate %u\n%s", c->shown, c->turn, c->calm, fps_with, c->rate, told); }
+    for (int k = 0; k < 3; ++k) { static const int fps[] = { 50, 55, 47 }; play("in between", (struct how){ .own = fps[k] }, 30); const float want = 1.f - (float)fps[k] / 120.f; const int ok = quiet() && !ended && c->shown > 600 && c->moment > want - .025f && c->moment < want + .025f; char text[96]; snprintf(text, sizeof(text), "a game that makes %d: ours are of the moment they are shown at (%.2f)", fps[k], (double)c->moment); check(ok, text); if (!ok) printf("     %u shown, wanted %.3f\n%s", c->shown, (double)want, told); }
     for (int k = 0; k < 6; ++k) {       /* Kingdom Come: 2 MiB are left */
         static const struct how all_of_them[] = { { .panel = 1, .alone = 1, .buffers = 3, .eight = 1 }, { .panel = 1, .alone = 2, .buffers = 3, .eight = 1, .files = 1 }, { .panel = 1, .alone = 2, .buffers = 3, .no_room = 2, .sends = 2 }, { .panel = 1, .alone = 1, .buffers = 3, .unread = 1 }, { .panel = 1, .alone = 2, .again = 1200, .thirty = 1 }, { .alone = 2, .buffers = 3 } };
         static const char *const say_of[] = { "no room for frame generation: the panel alone, in the other kind of memory", "in the little that is left", "in a list of our own", "over pictures only the chip can read", "with 30, and it sets up its pictures anew", "no panel wanted: nothing at all" };

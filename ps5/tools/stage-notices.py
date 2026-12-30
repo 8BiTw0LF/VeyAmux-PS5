@@ -104,7 +104,7 @@ def main():
                  ("ps5/third_party/volk/LICENSE.md", "volk-LICENSE.md"),
                  ("app/abyssal/LICENSE.abyssal-garden", "abyssal-garden-LICENSE.txt"), ("external/webgpu/LICENSE", "webgpu-headers-LICENSE.txt"),
                  ("media/licenses/ffmpeg.txt", "ffmpeg-LGPL-2.1.txt"), ("media/licenses/dav1d.txt", "dav1d-LICENSE.txt"), ("media/licenses/curl.txt", "curl-LICENSE.txt"), ("media/licenses/mbedtls.txt", "mbedtls-LICENSE.txt"),
-                 ("external/rcheevos/LICENSE", "rcheevos-LICENSE.txt"), ("app/media/KEMAR.txt", "KEMAR-notice.txt"), ("app/tube/NOTICE.txt", "YouTube-notice.txt"),
+                 ("external/rcheevos/LICENSE", "rcheevos-LICENSE.txt"), ("app/media/KEMAR.txt", "KEMAR-notice.txt"), ("app/tube/NOTICE.txt", "YouTube-notice.txt"), ("shaders/glsl/veyamux/sgsr-LICENSE.txt", "sgsr-LICENSE.txt"),
                  ("external/moonlight-common-c/LICENSE.txt", "moonlight-common-c-GPL-3.0.txt"), ("external/moonlight-common-c/enet/LICENSE", "enet-LICENSE.txt"), ("external/moonlight-common-c/nanors/LICENSE", "nanors-LICENSE.txt")]
     for path, dest in libraries:
         write_text(out / "title" / dest, ROOT, rev, path)

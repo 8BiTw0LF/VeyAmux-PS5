@@ -63,6 +63,7 @@ std::vector<MediaItem> categories(bool plex, const std::string &id, const std::s
     if (plex) return { folder(&tr::mediaAll, "plex", id + "/all"), folder(&tr::mediaRecent, "plex", id + "/recentlyAdded"), folder(&tr::mediaUnwatched, "plex", id + "/unwatched"), folder(&tr::mediaGenres, "plex-genres", id + "/genre") };
     return { folder(&tr::mediaAll, "items", id, extra + ";all"), folder(&tr::mediaRecent, "items", id, extra + ";recent"), folder(&tr::mediaUnwatched, "items", id, extra + ";unwatched"), folder(&tr::mediaGenres, "genres", id, extra) };
 }
+const char *nameOf(MediaLibrary::Kind k) { return k == MediaLibrary::Kind::Plex ? "plex" : k == MediaLibrary::Kind::Files ? "files" : "jellyfin"; }
 const Text *trouble(int status) { return status == 401 ? &tr::mediaAgain : &tr::mediaUnreachable; }
 }  // namespace
 
@@ -92,7 +93,7 @@ void MediaLibrary::load() {
     if (device_.empty()) { device_ = randomId(); save(); }
 }
 void MediaLibrary::save() {
-    J list = J::array(); for (const Server &s : servers_) list.push_back({ { "id", s.id }, { "kind", s.kind }, { "name", s.name }, { "url", s.url }, { "user", s.user }, { "token", s.token }, { "uris", s.uris } });
+    J list = J::array(); for (const Server &s : servers_) if (s.kind != "files") list.push_back({ { "id", s.id }, { "kind", s.kind }, { "name", s.name }, { "url", s.url }, { "user", s.user }, { "token", s.token }, { "uris", s.uris } });
     const std::string file = folder_ + "/servers.json", part = file + ".new"; const std::string all = J{ { "device", device_ }, { "servers", list } }.dump(1, ' ', false, J::error_handler_t::replace);
     unlink(part.c_str()); bool ok = false;      // (made for VeyAmux only before anything is written to it)
     if (const int fd = ::open(part.c_str(), O_CREAT | O_EXCL | O_WRONLY, 0600); fd >= 0) { ::close(fd); std::ofstream f(part); f << all; ok = bool(f.flush()); }
@@ -128,8 +129,9 @@ net::Reply MediaLibrary::post(const Server &s, const std::string &path, const st
 // ---- where it is
 
 void MediaLibrary::open(Kind kind, const std::string &folder) {
-    const std::string name = kind == Kind::Plex ? "plex" : "jellyfin"; ++number_; ++signNumber_;
+    const std::string name = nameOf(kind); ++number_; ++signNumber_;
     { std::lock_guard l(m_); kind_ = kind; if (folder_ != folder) { folder_ = folder; for (const std::string &d : { folder.substr(0, folder.rfind('/')), folder, folder + "/pictures" }) mkdir(d.c_str(), 0777); load(); }
+      if (kind == Kind::Files) { const std::string home = folder.substr(0, folder.rfind('/')); mkdir((home + "/films").c_str(), 0777); chmod((home + "/films").c_str(), 0777); own_.open(folder + "/films.json", FilmFiles::usual(home)); if (std::none_of(servers_.begin(), servers_.end(), [](const Server &s) { return s.kind == "files"; })) servers_.push_back({ "files", "files", "", "", "", "", {} }); }
       current_ = -1; for (size_t i = 0; i < servers_.size() && current_ < 0; ++i) if (servers_[i].kind == name) current_ = int(i);
       view_ = {}; levels_ = { { current_ >= 0 ? servers_[size_t(current_)].name : "", "root", "", "" } }; }
     if (current_ < 0) askSignIn(); else list();
@@ -141,8 +143,8 @@ void MediaLibrary::say(const Text *t) { std::lock_guard l(m_); view_.message = t
 void MediaLibrary::done(std::vector<MediaItem> items, int number, const Text *message) {
     std::lock_guard l(m_); if (number != number_) return;
     view_.busy = false; view_.message = message; view_.items = std::move(items); ++view_.number; wanted_.clear();
-    if (levels_.size() == 1) {                         // at the top: the way to more servers, and out
-        std::vector<const Server *> same; for (const Server &s : servers_) if (s.kind == (kind_ == Kind::Plex ? "plex" : "jellyfin")) same.push_back(&s);
+    if (levels_.size() == 1 && kind_ != Kind::Files) {        // at the top: the way to more servers, and out
+        std::vector<const Server *> same; for (const Server &s : servers_) if (s.kind == nameOf(kind_)) same.push_back(&s);
         for (const Server *s : same) if (s != &servers_[size_t(current_)]) { MediaItem m; m.title = s->name; m.level = "server"; m.key = s->id; m.wide = true; view_.items.push_back(m); }
         MediaItem add = folder(&tr::mediaAdd, "", ""), out = folder(&tr::mediaSignOut, "", ""); add.kind = MediaItem::AddServer; out.kind = MediaItem::SignOut; view_.items.push_back(add); view_.items.push_back(out);
     }
@@ -173,9 +175,26 @@ bool MediaLibrary::back() {
     list(); return true;
 }
 
+void MediaLibrary::find(const std::string &text) {
+    { std::lock_guard l(m_); if (text.empty() || view_.signIn || current_ < 0 || kind_ == Kind::Files) return; if (levels_.back().kind == "search") levels_.pop_back(); levels_.push_back({ "“" + text + "”", "search", text, "" }); }
+    list();
+}
+
 // ---- what a place holds
 
+void MediaLibrary::files(const Level &l, int number) {
+    std::vector<FilmFiles::Item> all; { std::lock_guard g(m_); all = l.kind == "root" ? own_.places() : l.kind == "resume" ? own_.begun() : own_.list(l.id); } std::vector<MediaItem> out;
+    if (l.kind == "root") { bool begun; { std::lock_guard g(m_); begun = !own_.begun().empty(); } if (begun) out.push_back(folder(&tr::mediaResume, "resume", "")); }
+    for (const FilmFiles::Item &i : all) {
+        MediaItem m; m.kind = i.folder ? MediaItem::Folder : MediaItem::Video; m.key = i.path; m.level = "folder"; m.title = i.title; m.sub = i.sub; m.pictureFile = i.picture; m.wide = i.picture.empty(); m.episode = i.episode; m.played = i.played; m.resume = i.at; m.duration = i.duration;
+        if (m.duration > 0) m.sub += " · " + minutes(m.duration);
+        out.push_back(m);
+    }
+    done(std::move(out), number);
+}
+
 void MediaLibrary::listing(Server s, Level l, int number) {
+    if (s.kind == "files") { files(l, number); return; }
     std::vector<MediaItem> out; int status = 0; const std::string user = "userId=" + s.user, fields = "&Fields=Overview&EnableImageTypes=Primary&ImageTypeLimit=1";
     const auto ask = [&](const std::string &path, const std::string &older = "") { net::Reply r = get(s, path); if (r.status == 404 && !older.empty()) r = get(s, older); status = r.status; return r.ok() ? parse(r.body) : J(); };       // (older: before Jellyfin 10.9)
     if (s.kind == "jellyfin") {
@@ -183,6 +202,7 @@ void MediaLibrary::listing(Server s, Level l, int number) {
         if (l.kind == "root") {
             fill(ask("/UserViews?" + user, "/Users/" + s.user + "/Views")); if (status == 200) out.insert(out.begin(), folder(&tr::mediaResume, "resume", ""));
         } else if (l.kind == "resume") fill(ask("/UserItems/Resume?" + user + "&Limit=40&MediaTypes=Video" + fields, "/Users/" + s.user + "/Items/Resume?Limit=40&MediaTypes=Video" + fields));
+        else if (l.kind == "search") fill(ask("/Items?" + user + "&searchTerm=" + net::escape(l.id) + "&Recursive=true&IncludeItemTypes=Movie,Series,Episode&Limit=60" + fields));
         else if (l.kind == "series") fill(ask("/Shows/" + l.id + "/Seasons?" + user + fields));
         else if (l.kind == "library") { out = categories(false, l.id, l.extra); status = 200; }
         else if (l.kind == "genres") {
@@ -200,14 +220,17 @@ void MediaLibrary::listing(Server s, Level l, int number) {
     } else {
         const auto fill = [&](const J &j) { const J &c = at(j, "MediaContainer"); for (const char *k : { "Directory", "Metadata" }) if (const J &a = at(c, k); a.is_array()) for (const J &o : a) { const std::string t = text(o, "type"); if (l.kind == "root" ? t == "movie" || t == "show" : t != "artist" && t != "album" && t != "track" && t != "photo") out.push_back(plexItem(o)); } };
         if (l.kind == "root") { fill(ask("/library/sections")); if (status == 200) out.insert(out.begin(), folder(&tr::mediaResume, "plex", "/library/onDeck")); }
-        else if (l.kind == "section") { out = categories(true, l.id, ""); status = 200; }
+        else if (l.kind == "search") {
+            const J j = ask("/hubs/search?limit=40&query=" + net::escape(l.id));
+            if (const J &hubs = at(at(j, "MediaContainer"), "Hub"); hubs.is_array()) for (const J &h : hubs) if (const std::string t = text(h, "type"); t == "movie" || t == "show" || t == "episode") if (const J &a = at(h, "Metadata"); a.is_array()) for (const J &o : a) out.push_back(plexItem(o));
+        } else if (l.kind == "section") { out = categories(true, l.id, ""); status = 200; }
         else if (l.kind == "plex-genres") {
             const J j = ask(l.id); const std::string section = l.id.substr(0, l.id.rfind('/'));
             if (const J &a = at(at(j, "MediaContainer"), "Directory"); a.is_array()) for (const J &o : a) { MediaItem m = folder(nullptr, "plex", section + "/all?genre=" + text(o, "key")); m.title = text(o, "title"); out.push_back(m); }
         } else fill(ask(l.id));
     }
     // Inside a season each episode has its own picture. Anywhere else (what one is in the middle of, what is new) it stands among films and other series, and shows its series' poster
-    const bool season = l.kind != "resume" && l.id != "/library/onDeck" && !out.empty() && std::all_of(out.begin(), out.end(), [&](const MediaItem &m) { return m.episode && m.series == out[0].series; });
+    const bool season = l.kind != "resume" && l.kind != "search" && l.id != "/library/onDeck" && !out.empty() && std::all_of(out.begin(), out.end(), [&](const MediaItem &m) { return m.episode && m.series == out[0].series; });
     if (!season) for (MediaItem &m : out) if (m.episode && !m.cover.empty()) { m.picture = m.cover; m.pictureFile = m.coverFile; m.wide = false; }
     done(std::move(out), number, status == 200 ? nullptr : trouble(status));
 }
@@ -320,7 +343,7 @@ bool MediaLibrary::play(const MediaItem &it, bool fromStart, MediaSource &out) {
       from_ = s; now_ = it; film = ++film_; playing_ = true; parts_.clear(); subtitles_.clear(); hasNext_ = false; at_ = fromStart ? 0 : it.resume; length_ = it.duration; told_ = 0; paused_ = false;
       for (size_t i = 0; it.episode && i + 1 < view_.items.size(); ++i) if (view_.items[i].key == it.key && view_.items[i + 1].episode && view_.items[i + 1].kind == MediaItem::Video) { next_ = view_.items[i + 1]; hasNext_ = true; } }
     std::string b; { std::lock_guard l(m_); const auto i = answering_.find(s.id); b = s.kind == "plex" ? (i == answering_.end() ? s.uris[0] : i->second) : s.url; }
-    out.url = s.kind == "plex" ? b + it.part : b + "/Videos/" + it.key + "/stream?static=true"; out.headers = headers(s); out.title = it.title; out.start = fromStart || it.resume < 5 ? 0 : it.resume;
+    out.url = s.kind == "files" ? it.key : s.kind == "plex" ? b + it.part : b + "/Videos/" + it.key + "/stream?static=true"; out.headers = s.kind == "files" ? std::vector<std::string>{} : headers(s); out.title = it.title; out.start = fromStart || it.resume < 5 ? 0 : it.resume;
     push(2, [this, s, it, a = at_] { report(s, it, a, it.duration, false, 0); }); push(1, [this, s, it, film] { extras(s, it, film); }); return true;
 }
 void MediaLibrary::progress(double where, double duration, bool paused, bool ended) {
@@ -338,6 +361,7 @@ void MediaLibrary::stop() {
 }
 void MediaLibrary::report(Server s, MediaItem it, double where, double duration, bool paused, int state) {
     const bool end = state >= 2; if (state == 3) where = duration;
+    if (s.kind == "files") { if (state) { std::lock_guard l(m_); own_.seen(it.key, where, duration, end); } return; }
     if (s.kind == "jellyfin") {
         post(s, state == 0 ? "/Sessions/Playing" : end ? "/Sessions/Playing/Stopped" : "/Sessions/Playing/Progress", J{ { "ItemId", it.key }, { "PositionTicks", int64_t(where * 1e7) }, { "CanSeek", true }, { "PlayMethod", "DirectStream" }, { "IsPaused", paused } }.dump());
         if (state == 3) post(s, "/UserPlayedItems/" + it.key + "?userId=" + s.user, "");
@@ -356,6 +380,7 @@ void MediaLibrary::extras(Server s, MediaItem it, int film) {
     const auto part = [&](bool intro, double a, double b) { std::lock_guard l(m_); if (b > a && film == film_) parts_.push_back({ intro, a, b }); };
     const auto after = [&](const MediaItem &n) { std::lock_guard l(m_); if (film == film_ && !hasNext_) { next_ = n; hasNext_ = true; } };
     const auto subtitle = [&](const std::string &path, const std::string &name) { const net::Reply r = get(s, path); std::lock_guard l(m_); if (r.status == 200 && !r.body.empty() && film == film_) subtitles_.push_back({ name, r.body }); };
+    if (s.kind == "files") { auto beside = FilmFiles::subtitles(it.key); std::lock_guard l(m_); if (film == film_) subtitles_ = std::move(beside); return; }
     bool known; { std::lock_guard l(m_); known = hasNext_; }
     if (s.kind == "jellyfin") {
         const J j = parse(get(s, "/MediaSegments/" + it.key + "?includeSegmentTypes=Intro&includeSegmentTypes=Outro").body);

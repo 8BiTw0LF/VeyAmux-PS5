@@ -124,7 +124,7 @@ void App::drawLive() {
         backdrop(.62f); top(); const float w = 1100, h = 330, x = (W - w) / 2, y = (H - h) / 2; ui.fill(x, y, w, h, c.surfaceDeep.alpha(.94f), 22 * c.round); ui.line(x, y, w, h, c.accent.alpha(.45f), 22 * c.round, 1.6f);
         ui.icon(icon::svc_moonlight, W / 2 - 40, y + 36, 80, c.accent2); ui.fit(t(why ? tr::cannotPlay : tr::gameEnded), W / 2, y + 136, w - 80, { c.strong, 32, c.heading }, Align::Center); if (why) ui.wrap(t(*why), W / 2, y + 196, w - 120, { c.body, 24, c.text }, Align::Center, 3); hints({ { "×", t(tr::back) } }, H - 62); return;
     }
-    if (filmPicture) { float w = H * filmAspect, h = H; if (w > W) { w = W; h = W / filmAspect; } ui.picture(PictureB, (W - w) / 2, (H - h) / 2, w, h, 0); }
+    if (filmPicture) { float w = H * filmAspect, h = H; if (w > W) { w = W; h = W / filmAspect; } ui.picture(PictureB, (W - w) / 2, (H - h) / 2, w, h, 1); }
     else { ui.icon(icon::svc_moonlight, W / 2 - 50, H / 2 - 130, 100, c.accent2); ui.fit(std::string(t(tr::starting)) + "  " + liveName_, W / 2, H / 2 + 6, 1500, { c.strong, 32, c.heading }, Align::Center); hints({ { "○", t(tr::back) } }, H - 62); return; }
     if (set.liveNumbers) {
         const Live::Info i = live.info(); const int ping = moon.ping(); char line[192]; std::snprintf(line, sizeof(line), "%d × %d %s%s   %d%s fps   %.1f ms + %.1f ms   %s   ▾ %d", i.width, i.height, i.codec.c_str(), i.chip ? "" : " (CPU)", int(i.fps + .5), filmGenerating ? (" → " + std::to_string(int(refresh + .5))).c_str() : "", i.decodeMs, i.waitMs, ping >= 0 ? (std::to_string(ping) + " ms").c_str() : "-", i.lost);

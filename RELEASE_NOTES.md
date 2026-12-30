@@ -28,6 +28,12 @@ VeyAmux now runs on a real console: a PS5 Pro with firmware 14.42, with Mr. Boom
 - **Box art for retro games:** press ≡ under *Retro games*, and VeyAmux fetches it from libretro; new games then get theirs by themselves. A picture with the game's own name beside it always comes first.
 - **The same rules for retro games as in VeyAmux for Linux:** BIOS files are not listed as games (they are copied to `bios`, where the cores look for them), titles are shown without "(USA)" and the like, arcade games have their real names, and a game on several discs is one game.
 - **The HUD stays put with frame generation:** letters, bars and maps that stand still are no longer torn loose where something bright moves behind them, and nothing of them is dragged into the picture around them. The FPS panel is kept out of frame generation altogether.
+- **120 Hz and VRR also where frame generation cannot be used:** a game it does not fit keeps the 120 Hz screen instead of going back to 60.
+- **Smoother when a game cannot hold 60:** when it falls to 30, frame generation stays on and only the pace changes; between 46 and 58 the pictures in between now belong to the moment they are shown at.
+- **Sharper films and streams:** a picture smaller than the screen is enlarged along its edges (Snapdragon Game Super Resolution 1).
+- **Moonlight:** the sound no longer cracks when the network stutters, and the touch pad and the controller's motion reach the PC.
+- **Retro games:** nine places to save in, each with its picture; rewind by holding L2 (consoles and handhelds without an L2 of their own); and your own buttons for each system. All in the menu in the game.
+- **My films**, under *Streaming*: films from a USB drive or the folder `/data/veyamux/films`, with subtitle files, and going on where you left. In Jellyfin and Plex R3 searches, and in any film R3 changes the size of the subtitles.
 - **QR codes** for signing in to YouTube, Twitch and Plex.
 - **FPS panel in games:** a small panel over PS5 games that run with frame generation or a CRT look: the game's own pictures a second, all that are shown with frame generation, how long a picture stays, and a bar for each of the last 64. It also works in games that leave no memory for frame generation. *Options button → Settings → FPS panel in games.*
 - **Test: one way into every game.** VeyAmux now also finds its way through the modules a game brings along. That is meant for games whose own code cannot be read, as GTA VI's, and for games whose engine is a module; the console's page tables are not touched.

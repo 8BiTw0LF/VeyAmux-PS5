@@ -16,6 +16,7 @@
 #include "../media/head.h"
 #include "../media/player.h"
 #include "../strings.h"
+#include "reserve.h"
 
 struct AVCodecContext; struct AVFrame; struct AVPacket;
 
@@ -63,7 +64,7 @@ private:
     std::deque<Piece> pieces_; std::deque<Shown> ready_; std::vector<std::vector<uint8_t>> spare_;
     std::deque<Clock::time_point> came_; std::atomic<double> decodeMs_{ 0 }, waitMs_{ 0 }; std::atomic<int> lost_{ 0 };
     Shown before_, now_; int64_t number_ = 0; double part_ = 1, step_ = 1. / 60; int late_ = 0, waited_ = 0;     // (the drawing thread's) the two on the screen, how far between them, and the time between them
-    std::mutex soundM_; AVCodecContext *opus_ = nullptr; AVFrame *opusFrame_ = nullptr; std::atomic<int> channels_{ 2 }; std::vector<int16_t> heard_; size_t heardAt_ = 0; bool rolling_ = false; Head head_; int packet_ = 240;
+    std::mutex soundM_; AVCodecContext *opus_ = nullptr; AVFrame *opusFrame_ = nullptr; std::atomic<int> channels_{ 2 }; Reserve heard_; Head head_; int packet_ = 240;
 };
 
 }  // namespace vey

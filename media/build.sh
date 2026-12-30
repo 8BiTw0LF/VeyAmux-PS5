@@ -6,8 +6,8 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd); which=${1:?ps5 or p
 [[ -f $out/lib/libavcodec.a ]] && exit 0
 mkdir -p "$src" "$out"; cd "$src"
 get() { [[ -f $1 ]] || curl -fsSL -o "$1" "$2"; echo "$3  $1" | sha256sum -c --quiet; }
-get ffmpeg.tar.gz https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n7.1.2.tar.gz "8cb1bb8cfa9aeae13279b4da42ae8307ae6777456d4270f2e603c95aa08ca8ef"
-get dav1d.tar.gz https://github.com/videolan/dav1d/archive/refs/tags/1.5.1.tar.gz "fa635e2bdb25147b1384007c83e15de44c589582bb3b9a53fc1579cb9d74b695"
+get ffmpeg.tar.gz https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n7.1.6.tar.gz "49aad8687dbbe198ddedff319716fc6e2bbff34e8ed20b633c6ff174abaabc90"
+get dav1d.tar.gz https://github.com/videolan/dav1d/archive/refs/tags/1.6.0.tar.gz "e3793e721f13318e5793f6c6d38dd4584a53870b24a39af76f1ad2cb2c6d294a"
 work=$(mktemp -d); trap 'rm -r "$work"' EXIT; cd "$work"; tar xf "$src/ffmpeg.tar.gz"; tar xf "$src/dav1d.tar.gz"
 cross=(); meson=()
 if [[ $which == ps5 ]]; then
@@ -27,9 +27,9 @@ endian = 'little'
 I
     meson=(--cross-file cross.ini); arch=-march=znver2
 else arch=-march=x86-64-v3; fi
-meson setup d dav1d-1.5.1 "${meson[@]}" --prefix "$out" --libdir lib --default-library static --buildtype release -Denable_tools=false -Denable_tests=false -Dc_args="$arch -fPIC -ffunction-sections" > "$out/dav1d.log" 2>&1 || { tail -30 "$out/dav1d.log"; exit 1; }
+meson setup d dav1d-1.6.0 "${meson[@]}" --prefix "$out" --libdir lib --default-library static --buildtype release -Denable_tools=false -Denable_tests=false -Dc_args="$arch -fPIC -ffunction-sections" > "$out/dav1d.log" 2>&1 || { tail -30 "$out/dav1d.log"; exit 1; }
 ninja -C d install >> "$out/dav1d.log" 2>&1 || { tail -30 "$out/dav1d.log"; exit 1; }
-cd FFmpeg-n7.1.2
+cd FFmpeg-n7.1.6
 PKG_CONFIG_PATH=$out/lib/pkgconfig:$out/libdata/pkgconfig ./configure "${cross[@]}" --prefix="$out" --pkg-config=pkg-config --pkg-config-flags=--static --enable-static --disable-shared --enable-pic --disable-autodetect --disable-everything --disable-programs --disable-doc --disable-debug \
     --disable-avdevice --disable-avfilter --enable-swscale --disable-postproc --disable-network --disable-iconv --enable-libdav1d --extra-cflags="$arch -ffunction-sections" \
     --enable-decoders --enable-parsers --enable-bsfs --enable-demuxers --enable-protocol=file --disable-decoder=av1 \

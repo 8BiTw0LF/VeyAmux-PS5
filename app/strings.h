@@ -321,6 +321,18 @@ T(filmSpeakers, "Sound in films and streams", "Lyd i film og streams", "Ton in F
 T(soundStereo, "Stereo", "Stereo", "Stereo", "Estéreo", "Stéréo", "Stereo", "Stereo", "Стерео")
 T(soundWide, "Surround 7.1", "Surround 7.1", "Surround 7.1", "Surround 7.1", "Surround 7.1", "Surround 7.1", "Surround 7.1", "Объёмный 7.1")
 T(soundHead, "Virtual surround (headphones)", "Virtuel surround (hovedtelefoner)", "Virtueller Surround (Kopfhörer)", "Surround virtual (auriculares)", "Surround virtuel (casque)", "Virtuell surround (hörlurar)", "Virtuell surround (hodetelefoner)", "Виртуальный объёмный (наушники)")
+T(ownFilms, "My films", "Mine film", "Meine Filme", "Mis películas", "Mes films", "Mina filmer", "Mine filmer", "Мои фильмы")
+T(ownFilmsHow, "Put your own films on a USB drive or in the folder", "Læg dine egne film på et USB-drev eller i mappen", "Lege deine eigenen Filme auf ein USB-Laufwerk oder in den Ordner", "Pon tus películas en una unidad USB o en la carpeta", "Mets tes films sur une clé USB ou dans le dossier", "Lägg dina egna filmer på ett USB-minne eller i mappen", "Legg dine egne filmer på en USB-disk eller i mappen", "Положите свои фильмы на USB-накопитель или в папку")
+T(filmWords, "Text size", "Tekststørrelse", "Textgröße", "Tamaño del texto", "Taille du texte", "Textstorlek", "Tekststørrelse", "Размер текста")
+T(goBack, "Rewind (hold L2)", "Spol tilbage (hold L2)", "Zurückspulen (L2 halten)", "Rebobinar (mantén L2)", "Rembobiner (maintiens L2)", "Spola tillbaka (håll L2)", "Spol tilbake (hold L2)", "Перемотка назад (держите L2)")
+T(emptySlot, "Empty", "Tom", "Leer", "Vacío", "Vide", "Tom", "Tom", "Пусто")
+T(justNow, "Just now", "Lige nu", "Gerade eben", "Ahora mismo", "À l'instant", "Just nu", "Akkurat nå", "Только что")
+T(ago, "%1 ago", "For %1 siden", "Vor %1", "Hace %1", "Il y a %1", "För %1 sedan", "For %1 siden", "%1 назад")
+T(padTitle, "Buttons", "Knapper", "Tasten", "Botones", "Boutons", "Knappar", "Knapper", "Кнопки")
+T(padHow, "The game's button, and yours for it on this system", "Spillets knap, og din til den på dette system", "Die Taste des Spiels und deine dafür auf diesem System", "El botón del juego y el tuyo en este sistema", "Le bouton du jeu et le tien pour ce système", "Spelets knapp och din för den på detta system", "Spillets knapp, og din til den på dette systemet", "Кнопка игры и ваша кнопка для неё в этой системе")
+T(padPress, "Press the button you want for it", "Tryk på den knap, du vil bruge til den", "Drücke die gewünschte Taste", "Pulsa el botón que quieras usar", "Appuie sur le bouton voulu", "Tryck på knappen du vill använda", "Trykk på knappen du vil bruke", "Нажмите нужную кнопку")
+T(padChange, "Change", "Skift", "Ändern", "Cambiar", "Changer", "Ändra", "Endre", "Изменить")
+T(padUsual, "As usual", "Som normalt", "Standard", "Por defecto", "Par défaut", "Standard", "Standard", "По умолчанию")
 }  // namespace tr
 #undef T
 

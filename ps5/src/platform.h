@@ -68,6 +68,16 @@ uint32_t pad_players(void);
  * buttons *pad had; false, and a pad at rest, when that player has none. */
 bool pad_player(int player, struct pad *pad);
 
+/* How a player's controller moves, and what touches its pad, as the last
+ * pad_poll read it: x to the right, y up, z towards the player. */
+struct pad_feel {
+   float pull[3];                          /* m/s2, with the earth's */
+   float turn[3];                          /* degrees a second */
+   int touches;                            /* 0..2 */
+   struct { float x, y; uint8_t id; } touch[2]; /* 0..1 from the upper left; a finger keeps its id */
+};
+bool pad_player_feel(int player, struct pad_feel *feel);
+
 /* Set in a reading's buttons while the shell has the pad (the home screen, a
  * system dialog): that reading is not input for the title. */
 #define PAD_INTERCEPTED 0x80000000u
