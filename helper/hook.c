@@ -150,7 +150,7 @@ static inline __attribute__((always_inline)) uint32_t take_by(struct hook *s, in
 }
 THERE static uint32_t take(struct hook *s) { return take_by(s, 12, 0); }      /* (once: a game may have little room for code) */
 /* the other kind of memory (sceKernelMapFlexibleMemory; the graphics chip may use it too) */
-static inline __attribute__((always_inline)) uint32_t take_flex(struct hook *s) {
+THERE static uint32_t take_flex(struct hook *s) {
     void *there = (void *)0x200000000ull; s->block_said = ((flex_fn)s->fn_flex)(&there, s->bytes + 0x10000ull, 0x33, 0); if (s->block_said || !there) return BLOCK_REFUSED;
     const uint64_t at = ((uint64_t)there + 0xffff) & ~0xffffull; if (!reached(at, FRAMES_CRT_BYTES)) return BLOCK_PLACE;
     volatile uint64_t *const head = (volatile uint64_t *)at; for (uint32_t i = 0; i < 64; ++i) head[i] = 0;
@@ -171,14 +171,16 @@ THERE static uint32_t hook_take(struct hook *s, const volatile uint64_t *all, ui
 }
 
 /* no frame generation here: then the panel alone, over the game's own pictures. With the other kind of memory there is room to look at them by the chip, too */
-THERE static void hook_alone(struct hook *s, const volatile uint64_t *all, uint32_t count, const volatile uint64_t *about) {
-    volatile uint64_t left = 0; const uint32_t why = s->block_why; s->crt = 1; uint32_t said = BLOCK_FEW;
-    if (!s->fn_take || !s->fn_room || about[6] || hook_kind(s, all, count, about) != BLOCK_TAKEN) { s->crt = 0; return; }
-    if (s->fn_left && !((flip_fn)s->fn_left)((uint64_t)&left, 0, 0, 0, 0, 0)) s->left_of = left;
-    s->only = why; s->tight = s->turns = 0; s->each = 1; s->bytes = FRAMES_CRT_BYTES;
-    if (s->fn_flex && left >= FRAMES_CRT_BYTES + HOOK_RESERVE_FLEX) said = take_flex(s);
-    if (said != BLOCK_TAKEN) { s->bytes = FRAMES_HEAD; said = take(s); }
-    if (said == BLOCK_TAKEN) s->block_why = said; else { s->crt = 0; s->only = 0; }
+THERE static uint32_t hook_alone(struct hook *s, const volatile uint64_t *all, uint32_t count, const volatile uint64_t *about, uint32_t why) {
+    if (!s->alone || why == BLOCK_TAKEN || !why || about[6]) return why;
+    s->crt = 1; uint32_t said = hook_kind(s, all, count, about);
+    if (said == BLOCK_TAKEN) {
+        said = BLOCK_FEW; s->only = why; s->tight = s->turns = 0; s->each = 1; s->bytes = FRAMES_CRT_BYTES;
+        if (s->fn_flex && s->fn_left && !((flip_fn)s->fn_left)((uint64_t)&s->left_of, 0, 0, 0, 0, 0) && s->left_of >= FRAMES_CRT_BYTES + HOOK_RESERVE_FLEX) said = take_flex(s);
+        if (said != BLOCK_TAKEN) { s->bytes = FRAMES_HEAD; said = take(s); }
+        if (said == BLOCK_TAKEN) return said;
+    }
+    s->crt = s->only = 0; return why;
 }
 
 THERE static uint64_t hook_register(uint64_t handle, uint64_t set, uint64_t start, uint64_t buffers, uint64_t count, uint64_t attribute, uint64_t a7, uint64_t a8) {
@@ -186,7 +188,7 @@ THERE static uint64_t hook_register(uint64_t handle, uint64_t set, uint64_t star
     s->run = 0; s->first = 0; s->last = NONE;
     if (++s->entered == 1 && s->fn_size && s->fn_free) {
         int64_t at = 0; uint64_t most = 0; s->free_said = ((free_fn)s->fn_free)(0, ((size_fn)s->fn_size)(), 0x10000, &at, &most); s->free = s->early ? s->early + HOOK_ROOMY : most;      /* (ours is there already: as much as it holds) */
-        if (buffers && attribute) { s->block_why = hook_take(s, all, (uint32_t)count, about); if (s->alone && !s->crt && s->block_why != BLOCK_TAKEN && s->block_why) hook_alone(s, all, (uint32_t)count, about); }
+        if (buffers && attribute) s->block_why = hook_alone(s, all, (uint32_t)count, about, hook_take(s, all, (uint32_t)count, about));
         if (s->fn_offers && s->fn_configure && s->fn_rate) s->offers = ((output_fn)s->fn_offers)((int32_t)handle, 15, 0, 0, 0);       /* (only asked: the screen changes when there is something to show) */
     }
     const int fits = s->block && buffers && attribute && hook_kind(s, all, (uint32_t)count, about) == BLOCK_TAKEN && (s->crt ? s->tight == ((uint32_t)about[6] != 0) && (!s->tight || ((uint32_t)count == s->room && FRAMES_CRT_BYTES + (uint32_t)count * (frames_picture((uint32_t)(about[1] >> 32), (uint32_t)about[2]) + frames_keys((uint32_t)(about[1] >> 32), (uint32_t)about[2])) <= s->bytes)) : ((uint32_t)count <= s->room && (!s->turns || (uint32_t)count == 3) && frames_bytes((uint32_t)(about[1] >> 32), (uint32_t)about[2], (s->turns ? 2 : (uint32_t)count) * s->each) <= s->bytes && s->tight == ((uint32_t)about[6] != 0) && (!s->tight || (uint32_t)count == s->room)));
