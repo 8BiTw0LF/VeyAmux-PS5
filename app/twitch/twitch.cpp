@@ -141,26 +141,47 @@ void Twitch::work(int which) { for (;;) { std::function<void()> job; { std::uniq
 void Twitch::load() {                                      // (m_ held)
     std::ifstream f(folder_ + "/twitch.json"); const J j = J::parse(f, nullptr, false); follows_.clear(); seen_.clear();
     if (const J &a = at(j, "follows"); a.is_array()) for (const J &x : a) if (const std::string id = plain(str(x, "id")); !id.empty()) { TubeItem v; v.kind = TubeItem::Channel; v.id = v.channelId = id; v.title = v.channel = str(x, "name"); follows_.push_back(v); }
+    hidden_.clear(); if (const J &a = at(j, "hidden"); a.is_array()) for (const J &x : a) if (x.is_string()) hidden_.insert(plain(x.get<std::string>()));
     if (const J &a = at(j, "seen"); a.is_array()) for (const J &x : a) if (const std::string id = str(x, "id"); !id.empty()) seen_.push_back({ id, { num(x, "at"), num(x, "length") } });
     const std::string dir = folder_ + "/pictures"; std::vector<std::pair<time_t, std::string>> all; if (DIR *d = opendir(dir.c_str())) { while (const dirent *e = readdir(d)) { struct stat st{}; const std::string p = dir + "/" + e->d_name; if (e->d_name[0] != '.' && stat(p.c_str(), &st) == 0) all.push_back({ st.st_mtime, p }); } closedir(d); }
     if (all.size() > 900) { std::sort(all.begin(), all.end()); for (size_t i = 0; i < all.size() - 500; ++i) unlink(all[i].second.c_str()); }
 }
 void Twitch::save() {                                      // (m_ held)
     J f = J::array(), s = J::array(); for (const TubeItem &x : follows_) f.push_back({ { "id", x.id }, { "name", x.title } }); while (seen_.size() > 200) seen_.pop_back(); for (const auto &x : seen_) s.push_back({ { "id", x.first }, { "at", x.second.first }, { "length", x.second.second } });
-    if (!put(folder_ + "/twitch.json", text(J{ { "follows", f }, { "seen", s } }))) logLine("twitch: the list of channels could not be kept");
+    if (!put(folder_ + "/twitch.json", text(J{ { "follows", f }, { "hidden", hidden_ }, { "seen", s } }))) logLine("twitch: the list of channels could not be kept");
 }
 void Twitch::open(const std::string &folder) {
-    bool fresh; { std::lock_guard l(m_); fresh = folder_ != folder; if (fresh) { folder_ = folder; for (const std::string &d : { folder.substr(0, folder.rfind('/')), folder, folder + "/pictures" }) mkdir(d.c_str(), 0777); load(); for (int i = 0; i < 32; ++i) device_ += "abcdefghijklmnopqrstuvwxyz0123456789"[chance() % 36]; } }
+    bool fresh; { std::lock_guard l(m_); fresh = folder_ != folder; if (fresh) { folder_ = folder; for (const std::string &d : { folder.substr(0, folder.rfind('/')), folder, folder + "/pictures" }) mkdir(d.c_str(), 0777); load(); account_.open(folder); for (int i = 0; i < 32; ++i) device_ += "abcdefghijklmnopqrstuvwxyz0123456789"[chance() % 36]; } }
     if (fresh || levels_.empty()) go(LiveNow);
 }
 void Twitch::wants(int height, bool own, bool chat, int language) { std::lock_guard l(m_); height_ = height; own_ = own; talk_ = chat; language_ = language; }
 void Twitch::line(const TubeItem &i) {
     if (i.channelId.empty()) return;
-    std::lock_guard l(m_); const auto f = std::find_if(follows_.begin(), follows_.end(), [&](const TubeItem &x) { return x.id == i.channelId; });
-    if (f != follows_.end()) follows_.erase(f); else if (follows_.size() < 100) { TubeItem v; v.kind = TubeItem::Channel; v.id = v.channelId = i.channelId; v.title = v.channel = i.channel; follows_.push_front(v); }
+    const bool theirs = account_.follows(i.channelId); std::lock_guard l(m_); const auto f = std::find_if(follows_.begin(), follows_.end(), [&](const TubeItem &x) { return x.id == i.channelId; });
+    if (f != follows_.end() || (theirs && !hidden_.count(i.channelId))) { if (f != follows_.end()) follows_.erase(f); if (theirs) hidden_.insert(i.channelId); }      // (Twitch lets no program change who is followed there: it is only gone here)
+    else if (hidden_.erase(i.channelId) && theirs) {}
+    else if (follows_.size() < 100) { TubeItem v; v.kind = TubeItem::Channel; v.id = v.channelId = i.channelId; v.title = v.channel = i.channel; follows_.push_front(v); }
     save();
 }
-bool Twitch::inLine(const TubeItem &i) { std::lock_guard l(m_); return std::any_of(follows_.begin(), follows_.end(), [&](const TubeItem &x) { return x.id == i.channelId; }); }
+bool Twitch::inLine(const TubeItem &i) { const bool theirs = account_.follows(i.channelId); std::lock_guard l(m_); return (theirs && !hidden_.count(i.channelId)) || std::any_of(follows_.begin(), follows_.end(), [&](const TubeItem &x) { return x.id == i.channelId; }); }
+
+// ---- signing in
+
+void Twitch::signIn() { const int number = ++sign_; ++number_; { std::lock_guard l(m_); ++changes_; view_.rows.clear(); view_.busy = true; view_.message = nullptr; view_.code.clear(); ++view_.number; } push(4, [this, number] { code(number); }); }
+void Twitch::signOut() { ++sign_; { std::lock_guard l(m_); hidden_.clear(); save(); } push(4, [this] { account_.out(quit_); std::lock_guard l(m_); ++changes_; }); go(Followed); }
+void Twitch::code(int number) {
+    const auto over = [&](const Text *t) { std::lock_guard l(m_); if (number != sign_) return; ++changes_; view_.busy = false; view_.code.clear(); view_.message = t; };
+    TwitchAccount::Code c; if (number != sign_) return;
+    if (!account_.begin(c, quit_)) { over(&tr::twitchAway); return; }
+    { std::lock_guard l(m_); if (number != sign_) return; ++changes_; view_.busy = false; view_.code = c.shown; view_.address = c.address; view_.link = c.link; }
+    for (const double until = clockNow() + c.lasts; clockNow() < until;) {
+        for (double w = 0; w < c.every; w += .1) { if (number != sign_ || quit_) return; std::this_thread::sleep_for(std::chrono::milliseconds(100)); }
+        const TwitchAccount::Answer a = account_.ask(c, quit_); if (a == TwitchAccount::Answer::Slower) c.every += 5; if (a == TwitchAccount::Answer::Over) break;
+        if (a != TwitchAccount::Answer::In) continue;
+        { std::lock_guard l(m_); ++changes_; if (number == sign_) view_.code.clear(); } if (number == sign_) go(Followed); return;
+    }
+    over(&tr::mediaFailed);
+}
 
 // ---- asking
 
@@ -214,14 +235,14 @@ std::string Twitch::tongue() { static const char *const all[8] = { "EN", "DA", "
 
 // ---- the lists
 
-bool Twitch::view(View &out, int &seen) { std::lock_guard l(m_); if (seen == changes_) return false; seen = changes_; out = view_; if (!levels_.empty()) out.title = levels_.back().title; return true; }
+bool Twitch::view(View &out, int &seen) { std::lock_guard l(m_); if (seen == changes_) return false; seen = changes_; out = view_; out.signedIn = account_.in(); if (!levels_.empty()) out.title = levels_.back().title; return true; }
 void Twitch::show(Level l, bool deeper) {
     const int number = ++number_; { std::lock_guard g(m_); ++changes_; if (!deeper) levels_.clear(); levels_.push_back(l); view_.rows.clear(); view_.message = nullptr; view_.busy = true; ++view_.number; after_.clear(); asking_ = false; wanted_.clear(); } push(0, [this, l, number] { if (number == number_) list(l, number, ""); });
 }
-void Twitch::go(int place, const std::string &words) { show({ 0, place, "", words, words }, false); }
+void Twitch::go(int place, const std::string &words) { ++sign_; { std::lock_guard l(m_); view_.code.clear(); } show({ 0, place, "", words, words }, false); }
 void Twitch::enter(const TubeItem &i) { if (i.kind != TubeItem::Video) show({ i.kind == TubeItem::List ? 1 : 2, 0, i.id, "", i.title }, true); }
 bool Twitch::back() { Level l; { std::lock_guard g(m_); if (levels_.size() < 2) return false; levels_.pop_back(); l = levels_.back(); levels_.pop_back(); } show(l, true); return true; }
-void Twitch::again() { Level l; { std::lock_guard g(m_); if (levels_.empty()) return; l = levels_.back(); levels_.pop_back(); } show(l, true); }
+void Twitch::again() { fresh_ = true; Level l; { std::lock_guard g(m_); if (levels_.empty()) return; l = levels_.back(); levels_.pop_back(); } show(l, true); }
 void Twitch::more(int) { std::string after; Level l; { std::lock_guard g(m_); if (after_.empty() || asking_ || levels_.empty() || view_.rows.empty() || view_.rows[0].items.size() > 400) return; asking_ = true; after = after_; l = levels_.back(); } push(0, [this, l, after, number = number_.load()] { if (number == number_) list(l, number, after); }); }
 
 void Twitch::list(Level l, int number, const std::string &after) {
@@ -242,9 +263,12 @@ void Twitch::list(Level l, int number, const std::string &after) {
         TubeRow on, off, all; on.name = &tr::tubeLive; off.name = &tr::twitchChannels; all.name = &tr::twitchCategories; each(at(j, "searchUsers"), [&](const J &u) { if (const J &s = at(u, "stream"); s.is_object()) on.items.push_back(liveItem(s, u)); else off.items.push_back(channelItem(u)); }); each(at(j, "searchCategories"), [&](const J &n) { all.items.push_back(categoryItem(n)); }); add(std::move(on)); add(std::move(off)); add(std::move(all));
     } break;
     case Followed: {
-        std::string names; { std::lock_guard g(m_); for (const TubeItem &f : follows_) names += (names.empty() ? "\"" : ",\"") + f.id + "\""; } none = &tr::twitchNone; if (names.empty()) break;
-        const J j = get("query Followed { users(logins: [" + names + "]) { login displayName profileImageURL(width: 300) stream { " STREAM " } } }", J::object()); TubeRow on, off; on.name = &tr::tubeLive; off.name = &tr::twitchOff; std::vector<std::pair<double, TubeItem>> order;
-        if (const J &a = at(j, "users"); a.is_array()) for (const J &u : a) { if (!u.is_object()) continue; if (const J &s = at(u, "stream"); s.is_object()) order.push_back({ num(s, "viewersCount"), liveItem(s, u) }); else off.items.push_back(channelItem(u)); }
+        std::vector<TubeItem> theirs; account_.followed(theirs, quit_, fresh_.exchange(false)); std::vector<std::string> all; std::set<std::string> once; { std::lock_guard g(m_); for (const TubeItem &f : follows_) if (once.insert(f.id).second) all.push_back(f.id); for (const TubeItem &f : theirs) if (!hidden_.count(f.id) && once.insert(f.id).second) all.push_back(plain(f.id)); } none = &tr::twitchNone;
+        TubeRow on, off; on.name = &tr::tubeLive; off.name = &tr::twitchOff; std::vector<std::pair<double, TubeItem>> order;
+        for (size_t from = 0; from < all.size() && number == number_; from += 100) {       // (Twitch answers for a hundred at a time)
+            std::string names; for (size_t i = from; i < std::min(from + 100, all.size()); ++i) names += (names.empty() ? "\"" : ",\"") + all[i] + "\"";
+            const J j = get("query Followed { users(logins: [" + names + "]) { login displayName profileImageURL(width: 300) stream { " STREAM " } } }", J::object()); if (const J &a = at(j, "users"); a.is_array()) for (const J &u : a) { if (!u.is_object()) continue; if (const J &s = at(u, "stream"); s.is_object()) order.push_back({ num(s, "viewersCount"), liveItem(s, u) }); else off.items.push_back(channelItem(u)); }
+        }
         std::stable_sort(order.begin(), order.end(), [](const auto &a, const auto &b) { return a.first > b.first; }); for (auto &x : order) on.items.push_back(std::move(x.second)); add(std::move(on)); add(std::move(off)); break; }
     case Categories: grid(at(get("query TopCategories { games(first: 30" + from + ") { edges { cursor node { id name displayName viewersCount boxArtURL(width: 285, height: 380) } } } }", J::object()), "games"), categoryItem); break;
     default: grid(at(get("query TopStreams { streams(first: 30" + from + tongue() + ") { edges { cursor node { " STREAM " broadcaster { login displayName } } } } }", J::object()), "streams"), live); break;

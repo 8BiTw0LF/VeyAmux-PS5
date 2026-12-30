@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <sys/stat.h>
 #include <iterator>
 #include <sys/stat.h>
 #include "../app/media/player.h"
@@ -54,6 +55,19 @@ int main(int, char **v) {
     { Twitch other; See two{ other }; other.open(dir + "/twitch"); two(); other.go(Twitch::Followed); two(); check(two.v.rows.size() == 2 && two.v.rows[0].items[0].id == "clean" && two.v.rows[1].items[0].id == "quiet" && two.v.rows[1].items[0].kind == TubeItem::Channel, "it is remembered: who is live comes first"); }
     TubeItem who; who.kind = TubeItem::Channel; who.id = "clean"; who.title = "Clean"; t.enter(who); see(); check(see.v.rows.size() == 3 && see.v.rows[0].items[0].live && see.v.rows[1].items[0].badge == "0:12" && see.v.rows[1].items[0].picture.find("previews-ttv") != std::string::npos && see.v.rows[2].items[0].list == "clip", "a channel"); const TubeItem video = see.v.rows[1].items[0], clip = see.v.rows[2].items[0];
     who.id = "nobody"; t.enter(who); check(see().message == &tr::twitchOffline, "a channel that is not there");
+
+    // signing in: a code to type or scan, who the account follows, a key that is renewed, and out again
+    { check(t.canSignIn(), "VeyAmux has its own number at Twitch"); }
+    { std::ofstream(dir + "/twitch/client.txt") << "testclient0123\r\n"; setenv("VEYAMUX_TWITCH_ID", v[1], 1); setenv("VEYAMUX_TWITCH_API", v[1], 1); const std::string file = dir + "/twitch/account.json"; struct stat st{};
+      Twitch a; See in{ a }; a.open(dir + "/twitch"); in(); check(a.canSignIn() && !in.v.signedIn, "another number can be put there"); a.signIn(); for (int i = 0; i < 200 && in().code.empty(); ++i) rest(20);
+      check(in.v.code == "ABCDEFGH" && in.v.address == "twitch.tv/activate" && in.v.link == "https://www.twitch.tv/activate?device-code=ABCDEFGH" && !in.v.busy, "the code, the page and the link for the camera"); a.go(Twitch::LiveNow); in(); rest(1300); check(in().code.empty() && !in.v.signedIn, "one can think better of it");
+      a.signIn(); for (int i = 0; i < 500 && !(in().signedIn && !in.v.busy && !in.v.rows.empty()); ++i) rest(20); check(in.v.signedIn && in.v.code.empty() && in.v.rows.size() == 2, "signed in");
+      std::string who; for (const TubeRow &r : in.v.rows) for (const TubeItem &i : r.items) who += i.id + " "; check(who == "clean other more0 more119 quiet ", who.c_str()); check(stat(file.c_str(), &st) == 0 && (st.st_mode & 0777) == 0600 && text(file).find("access") == std::string::npos, "the key lies where only VeyAmux reads it");
+      TubeItem o; o.kind = TubeItem::Channel; o.id = o.channelId = "other"; check(a.inLine(o), "followed there is followed here"); a.line(o); check(!a.inLine(o), "and can be left out here"); a.again(); in(); who.clear(); for (const TubeRow &r : in.v.rows) for (const TubeItem &i : r.items) who += i.id + " "; check(who.find("other") == std::string::npos, "it is gone"); a.line(o); check(a.inLine(o), "and back");
+      net::Request q; q.url = std::string(v[1]) + "/expire"; net::fetch(q); a.again(); in(); check(in.v.signedIn && in.v.rows.size() == 2, "a key that ran out is renewed");
+      { Twitch b; See two{ b }; b.open(dir + "/twitch"); b.go(Twitch::Followed); two(); check(two.v.signedIn && two.v.rows.size() == 2 && two.v.rows[0].items.size() >= 2, "the next start knows the account"); }
+      a.go(Twitch::LiveNow); in(); a.again(); net::fetch(q); a.go(Twitch::Followed); in(); a.again(); in(); check(!in.v.signedIn && in.v.rows.size() == 2, "when Twitch no longer knows the key: signed out, and what is followed here stays"); check(stat(file.c_str(), &st) != 0, "the key is gone");
+      a.signIn(); for (int i = 0; i < 500 && !(in().signedIn && !in.v.busy && !in.v.rows.empty()); ++i) rest(20); a.signOut(); for (int i = 0; i < 100 && in().signedIn; ++i) rest(20); rest(300); check(!in().signedIn && stat(file.c_str(), &st) != 0 && text(log).find("KEY /oauth2/revoke") != std::string::npos, "signed out"); check(text(log).find("secretdevice") == std::string::npos, "no key in any address"); }
 
     for (const auto &[id, what] : { std::pair{ "off", &tr::twitchOffline }, std::pair{ "nobody", &tr::twitchOffline }, std::pair{ "far", &tr::twitchRegion }, std::pair{ "paid", &tr::twitchSubs } }) { Run r{ t }; std::string more; check(!r.start(live(id)) && t.why(more) == what, id); r.leave(); }
     { Run r{ t }; check(r.start(live("clean")), "a broadcast"); r.go(12); check(r.pictures > 280 && r.opened == 1 && r.heard > 400 && r.height == 360, "plays, with its sound", r.pictures);

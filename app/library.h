@@ -23,7 +23,7 @@ struct System {
 };
 const std::vector<System> &systems();
 
-struct RetroFile { std::string name, path, picture; };
+struct RetroFile { std::string name, path, picture, look; };       // look: what its box art is called
 struct RetroSystem {
     std::string id, name, folder;                      // folder: where its games go
     std::string bios, optional;
@@ -38,6 +38,10 @@ class Library {
 public:
     ~Library();
     void scan();                                       // on a thread of its own
+    bool covers(bool anew);                            // box art for those without a picture, from libretro; anew: also asks again for what was not found. false: not now
+    struct Fetching { bool busy = false, over = false; int at = 0, of = 0, got = 0; };
+    Fetching fetching();
+    int changes() const { return changes_; }           // counts up when list() is another one
     bool ready() const { return ready_; }
     bool looking() const { return looking_; }
     std::vector<RetroSystem> list();                   // those with games first
@@ -48,8 +52,8 @@ public:
     std::vector<std::string> roots;                    // where to look; filled by scan() when empty
 
 private:
-    void run();
-    std::thread thread_;
+    void run(); void fetch(bool anew, bool pictures); bool begin();
+    std::thread thread_, fetcher_; std::atomic<bool> quit_{ false }, arcadeAsked_{ false }; std::atomic<int> changes_{ 1 }; Fetching fetching_;
     std::atomic<bool> ready_{ false }, looking_{ false };
     std::mutex m_;
     std::vector<RetroSystem> systems_;

@@ -41,7 +41,7 @@ def answer(q, v):
     if 'query TopCategories' in q: return {'games': edges([{'id': '1', 'name': 'Chess', 'displayName': 'Chess', 'viewersCount': 1500000, 'boxArtURL': f'{here}/picture/box.jpg'}])}
     if 'query CategoryStreams' in q: return {'game': {'streams': edges([node('clean')])}}
     if 'query Search' in q: return {'searchUsers': edges([user('clean'), user('quiet', False)]), 'searchCategories': edges([{'id': '1', 'name': 'Chess', 'displayName': 'Chess', 'viewersCount': 5, 'boxArtURL': ''}])}
-    if 'query Followed' in q: return {'users': [user(w, w != 'quiet') for w in ('quiet', 'clean') if f'"{w}"' in q]+[None]}
+    if 'query Followed' in q: return {'users': [user(w, w != 'quiet') for w in ('quiet', 'clean', 'other', 'more0', 'more119') if f'"{w}"' in q]+[None]}
     if 'query Channel' in q:
         video = {'id': '777', 'title': 'Yesterday', 'lengthSeconds': 12, 'viewCount': 5, 'previewThumbnailURL': 'https://x/_404/404_processing_440x248.png', 'publishedAt': '2026-12-28T10:00:00Z', 'game': None}
         return {'user': {**user('clean'), 'past': edges([video]), 'best': edges([]), 'clips': edges([{'slug': 'Funny', 'title': 'A clip', 'viewCount': 9, 'durationSeconds': 6, 'thumbnailURL': f'{here}/picture/c.jpg', 'game': None}])}} if v['login'] == 'clean' else {'user': None}
@@ -50,17 +50,34 @@ def answer(q, v):
     if 'query Pictures' in q: return {'video': {'seekPreviewsURL': f'{here}/plain/storyboards/778-info.json'}}
     if 'query VodPlayback' in q: return {'video': {'lengthSeconds': 12}, 'videoPlaybackAccessToken': {'value': '{"v": 1}', 'signature': 'abc'}}
     if 'query Clip' in q: return {'clip': {'videoQualities': [{'quality': '360', 'frameRate': 30, 'sourceURL': f'{here}/clip'}], 'playbackAccessToken': {'value': '{}', 'signature': 'abc'}}}
+asked = {'pending': 0, 'keys': 0, 'refresh': None, 'access': None}
+FOLLOWS = ['clean', 'quiet', 'other'] + [f'more{i}' for i in range(120)]
+def account(path, form):                                        # Twitch's own page for keys: a refresh key works once
+    f = {k: v[0] for k, v in parse_qs(form).items()}; log.write('KEY '+path+' '+f.get('grant_type', '')+'\n'); assert f['client_id'] == 'testclient0123'
+    def keys(): asked['keys'] += 1; asked['access'] = f"access{asked['keys']}"; asked['refresh'] = f"refresh{asked['keys']}"; return 200, {'access_token': asked['access'], 'refresh_token': asked['refresh'], 'expires_in': 14000, 'scope': ['user:read:follows'], 'token_type': 'bearer'}
+    if path == '/oauth2/device': assert f['scopes'] == 'user:read:follows'; asked['pending'] = 2; return 200, {'device_code': 'secretdevice', 'expires_in': 1800, 'interval': 1, 'user_code': 'ABCDEFGH', 'verification_uri': 'https://www.twitch.tv/activate?device-code=ABCDEFGH'}
+    if path == '/oauth2/revoke': asked['access'] = asked['refresh'] = None; return 200, {}
+    if f['grant_type'] == 'refresh_token': return keys() if f['refresh_token'] == asked['refresh'] else (400, {'status': 400, 'message': 'Invalid refresh token'})
+    assert f['device_code'] == 'secretdevice'; asked['pending'] -= 1; return keys() if asked['pending'] < 0 else (400, {'status': 400, 'message': 'authorization_pending'})
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     def log_message(self, *a): pass
     def give(self, body, status=200, kind='text/plain'):
         body = body.encode() if isinstance(body, str) else body; self.send_response(status); self.send_header('Content-Type', kind); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
     def do_POST(self):
-        q = json.loads(self.rfile.read(int(self.headers['Content-Length']))); ok = self.headers.get('Client-Id') and len(self.headers.get('X-Device-Id', '')) == (0 if q['variables'].get('playerType') == 'embed' or any(w in q['query'] for w in ('query Recording', 'query VodPlayback', 'query Pictures')) else 32); a = answer(q['query'], q['variables']) if ok else None
+        raw = self.rfile.read(int(self.headers['Content-Length']))
+        if self.path.startswith('/oauth2/'): status, a = account(self.path, raw.decode()); return self.give(json.dumps(a), status, 'application/json')
+        q = json.loads(raw); ok = self.headers.get('Client-Id') and len(self.headers.get('X-Device-Id', '')) == (0 if q['variables'].get('playerType') == 'embed' or any(w in q['query'] for w in ('query Recording', 'query VodPlayback', 'query Pictures')) else 32); a = answer(q['query'], q['variables']) if ok else None
         self.give(json.dumps({'data': a} if a else {'errors': [{'message': 'service error'}]}))
     def do_GET(self):
         global begun
         u = urlparse(self.path); p = u.path; q = parse_qs(u.query)
+        if p == '/expire': asked['access'] = 'gone'; return self.give('ok')
+        if p.startswith('/helix/'):
+            assert self.headers.get('Client-Id') == 'testclient0123'
+            if self.headers.get('Authorization') != f"Bearer {asked['access']}": return self.give('{"error":"Unauthorized","status":401,"message":"Invalid OAuth token"}', 401)
+            if p == '/helix/users': return self.give(json.dumps({'data': [{'id': '42', 'login': 'me', 'display_name': 'Me'}]}))
+            assert q['user_id'] == ['42'] and q['first'] == ['100']; at = int(q.get('after', ['0'])[0]); return self.give(json.dumps({'total': len(FOLLOWS), 'data': [{'broadcaster_id': str(i), 'broadcaster_login': w, 'broadcaster_name': w.title()} for i, w in enumerate(FOLLOWS[at:at+100])], 'pagination': {'cursor': str(at+100)} if at+100 < len(FOLLOWS) else {}}))
         if p.startswith('/api/channel/hls/'):
             t = json.loads(q['token'][0]); assert q['sig'] == ['abc'] and q['supported_codecs'] == ['avc1']; who, player = t['who'], t['player']; log.write(f'VISIT {who} {player}\n')
             if who == 'off': return self.give('[]', 404)

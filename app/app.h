@@ -30,7 +30,7 @@ namespace vey {
 
 enum class Page { Start, GameList, RetroList, Remote, Stream, Play, Demo, Settings, Update, Media, Film, Moon, Live, Tube };
 
-struct Settings { int theme = Vice, language = 0, volume = 5, crt = 0; bool music = true, moving = true, smooth = true, smoothGames = true, tests = false, fps = false; std::map<std::string, std::string> core; std::map<std::string, int> ways; std::string server, host; int speakers = 1, liveHeight = 1080, liveRate = 60, liveSpeed = 0; bool liveNumbers = false; int tubeHeight = 2160, tubeSkip = 1; bool twitchOwn = false, twitchChat = true; bool tubeTitles = true, tubeShorts = false, tubeUnseen = false; };   // server, host: the addresses typed last; speakers: a film's sound: 0 stereo, 1 7.1, 2 made for headphones; core: the one picked for a system; frames: the PS5 games with frame generation
+struct Settings { int theme = Vice, language = 0, volume = 5, crt = 0; bool covers = false, music = true, moving = true, smooth = true, smoothGames = true, tests = false, fps = false; std::map<std::string, std::string> core; std::map<std::string, int> ways; std::string server, host; int speakers = 1, liveHeight = 1080, liveRate = 60, liveSpeed = 0; bool liveNumbers = false; int tubeHeight = 2160, tubeSkip = 1; bool twitchOwn = false, twitchChat = true; bool tubeTitles = true, tubeShorts = false, tubeUnseen = false; };   // server, host: the addresses typed last; speakers: a film's sound: 0 stereo, 1 7.1, 2 made for headphones; core: the one picked for a system; frames: the PS5 games with frame generation
 
 struct Demo {
     int look = 0;                                      // an old screen (crt.h) instead of frame generation: one or the other
@@ -105,7 +105,8 @@ private:
     // Jellyfin and Plex (media/pages.cpp)
     void openMedia(MediaLibrary::Kind kind); void mediaPress(uint32_t b, int dx, int dy); void filmPress(uint32_t b, int dx, int dy); void mediaUpdate(float dt);
     void startFilm(const MediaItem &item, bool fromStart); void leaveFilm(); bool poster(const MediaItem &m, float x, float y, float w, float h, float radius, float a);
-    void drawMedia(); void drawSignIn(); void drawFilmChoice(); void drawFilm();
+    std::string qrText_; std::vector<std::string> qr_; int covered_ = 0, libraryAt_ = 0;
+    void drawMedia(); void drawSignIn(); void drawCode(float mid, float y, float w, const Text &how, const std::string &address, const std::string &code, const std::string &link); void drawFilmChoice(); void drawFilm();
     MediaLibrary::Kind mediaKind_ = MediaLibrary::Kind::Jellyfin; MediaLibrary::View mediaView_; MediaItem chosenItem_, film_; std::vector<int> places_;      // places_: what was picked on each level above
     int mediaPicked_ = 0, mediaNumber_ = -1, signRow_ = 0; float mediaScroll_ = 0, osd_ = 0, seekSoon_ = 0; double seekWanted_ = -1, skipTo_ = 0;
     bool mediaChosen_ = false, mediaStart_ = false, mediaPlaceKept_ = false, nextOffered_ = false, filmTold_ = false;
@@ -117,7 +118,7 @@ private:
     Typing typing_ = Typing::Nothing; std::string typed_, raUser_, netHere_; int keyX_ = 0, keyY_ = 0, sheet_ = 0, netRow_ = 0; bool netOpen_ = false, raOpen_ = false;
 
     // YouTube and Twitch (tube/pages.cpp): site_ is the one that is shown
-    Site *site_ = &tube; bool onTwitch() const { return site_ == static_cast<const Site *>(&twitch); } int siteOptions() const { return onTwitch() ? int(Twitch::Options) : int(YouTube::Options); } int sitePlaces() const { return onTwitch() ? int(Twitch::Places) : int(YouTube::Places); }
+    Site *site_ = &tube; bool onTwitch() const { return site_ == static_cast<const Site *>(&twitch); } int siteOptions() const { return onTwitch() ? int(Twitch::Options) : int(YouTube::Options); } int sitePlaces() { return onTwitch() ? int(Twitch::Places) - !twitch.canSignIn() : int(YouTube::Places); }
     void openTube(bool twitch = false); float chatWidth() const { return tubeFilm_ && set.twitchChat && tubeLive_ ? 400.f : 0.f; } void drawChat(); std::deque<Said> said_; int saidSeen_ = 0, spared_ = 0; void tubeWishes(); void tubePress(uint32_t b, int dx, int dy); void tubeUpdate(float dt); void drawTube(); const TubeItem *tubeItem() const; std::vector<std::string> tubeOptions() const;
     void startTube(const TubeItem &item, double from); void leaveTube(); bool tubeFilmPress(uint32_t b, int dx, int dy); void tubeFilmUpdate(float dt); void drawTubeFilm(); std::vector<int> tubeRows() const;
     std::string tubeNextTitle() { TubeItem n; return site_->next(n) ? std::string(t(tr::tubeNext)) + ":  " + n.title : ""; }

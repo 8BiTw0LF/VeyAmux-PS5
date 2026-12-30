@@ -5,6 +5,7 @@
 #include "../../ps5/src/platform.h"
 #include "../app.h"
 #include "../ui_icons.h"
+#include "../../external/qrcodegen/qrcodegen.hpp"
 
 namespace vey {
 
@@ -156,13 +157,27 @@ void App::drawFilmChoice() {
     hints({ { "×", t(tr::mediaPlay) }, { "○", t(tr::back) } }, H - 58);
 }
 
+// how to sign in somewhere on a phone: the page, the code, and a picture for the phone's camera when there is a page to open
+void App::drawCode(float mid, float y, float w, const Text &how, const std::string &address, const std::string &code, const std::string &link) {
+    const Theme &c = th(); float left = mid - w / 2, room = w;
+    if (!link.empty()) {
+        if (qrText_ != link) { qrText_ = link; qr_.clear(); try { const qrcodegen::QrCode q = qrcodegen::QrCode::encodeBinary(std::vector<uint8_t>(link.begin(), link.end()), qrcodegen::QrCode::Ecc::MEDIUM); for (int r = 0; r < q.getSize(); ++r) { qr_.emplace_back(); for (int i = 0; i < q.getSize(); ++i) qr_.back() += q.getModule(i, r) ? '1' : '0'; } } catch (const std::exception &) { qr_.clear(); } }
+        if (const int n = int(qr_.size()); n) {        // (dark on white with a white edge of four, in every theme: that is what cameras look for)
+            const float dot = std::floor(312.f / float(n + 8)), side = dot * float(n + 8), x0 = std::floor(left) + 4, y0 = std::floor(y); ui.fill(x0, y0, side, side, rgb(0xffffff));
+            for (int r = 0; r < n; ++r) for (int i = 0; i < n;) { int to = i; while (to < n && qr_[size_t(r)][size_t(to)] == qr_[size_t(r)][size_t(i)]) ++to; if (qr_[size_t(r)][size_t(i)] == '1') ui.fill(x0 + dot * float(i + 4), y0 + dot * float(r + 4), dot * float(to - i), dot, rgb(0)); i = to; }
+            ui.fit(t(tr::signScan), x0 + side / 2, y0 + side + 14, side + 30, { c.body, 19, c.label }, Align::Center); left += side + 50; room -= side + 50;
+        }
+    }
+    const float at = left + room / 2; const float th1 = ui.wrap(t(how), at, y + 14, room, { c.body, 25, c.text }, Align::Center, 3);
+    ui.fit(address, at, y + 42 + th1, room, { c.strong, 36, c.accent2 }, Align::Center); ui.fit(code, at, y + 118 + th1, room, { MonoBold, 84, c.heading }, Align::Center);
+}
+
 void App::drawSignIn() {
     const Theme &c = th(); const MediaLibrary::View &v = mediaView_; const bool plex = mediaKind_ == MediaLibrary::Kind::Plex; const float w = 1060, x = (W - w) / 2, r = 22 * c.round;
     const bool list = !plex && v.code.empty() && !v.busy; const int rows = int(v.found.size()) + 1; const float h = list ? 286 + float(rows) * 84 : 470, y = (H - h) / 2 - 10;
     ui.fill(x, y, w, h, c.surfaceDeep.alpha(.96f), r); ui.line(x, y, w, h, set.theme == Retro ? rgb(0) : c.accent.alpha(.5f), r, 1.8f); ui.fit(plex ? "Plex" : "Jellyfin", W / 2, y + 36, w - 80, { c.head, 46 * c.headScale, c.heading, { 0, 0, 0, 0 }, 0, c.headCaps }, Align::Center);
     if (!v.code.empty()) {
-        ui.wrap(t(plex ? tr::mediaPlexHow : tr::mediaQuickHow), W / 2, y + 116, w - 140, { c.body, 24, c.text }, Align::Center, 3); ui.fit(v.address, W / 2, y + 214, w - 80, { c.strong, 30, c.accent2 }, Align::Center);
-        std::string spaced; for (const char ch : v.code) spaced += (spaced.empty() ? "" : " ") + std::string(1, ch); ui.fit(spaced, W / 2, y + 280, w - 80, { MonoBold, 92, c.heading }, Align::Center);
+        std::string spaced; for (const char ch : v.code) spaced += (spaced.empty() ? "" : " ") + std::string(1, ch); drawCode(W / 2, y + 122, w - 100, plex ? tr::mediaPlexHow : tr::mediaQuickHow, v.address, spaced, plex ? "https://" + v.address : "");
     } else if (v.busy) ui.fit(t(tr::mediaWait), W / 2, y + 210, w - 80, { c.strong, 30, c.text }, Align::Center);
     else if (plex) { if (v.message) ui.wrap(t(*v.message), W / 2, y + 180, w - 120, { c.strong, 28, c.accent2 }, Align::Center, 3); primary(W / 2 - 170, y + h - 100, 340, 58, t(tr::again), true); }
     else {

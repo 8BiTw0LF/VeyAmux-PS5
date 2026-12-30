@@ -181,6 +181,25 @@ static int smaller(int look, uint32_t width, uint32_t height, uint64_t base, uin
 int frames_crt(int look, uint32_t width, uint32_t height, uint64_t base, uint64_t far, const uint64_t *picture, uint32_t count, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out) { return smaller(look, width, height, base, far, picture, count, ten, tight, 0, made, out); }
 int frames_peek(uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out) { return smaller(FRAMES_GEOM, width, height, base, 0, picture, count, ten, tight, 1, made, out); }
 
+int frames_alone(uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, unsigned char *made, struct frames *out) {
+    struct ng_image whole; const uint64_t here = base + FRAMES_MADE; size_t used = FRAMES_PANEL; memset(out, 0, sizeof(*out)); memset(made, 0, FRAMES_HEAD - FRAMES_MADE);
+    if (width < 1280 || width > 3840 || height < 720 || height > 2160 || !count || count > FRAMES_SETS || ng_image_tiled(&whole, ten ? NG_FMT_RGB10A2 : NG_FMT_RGBA8, width, height)) return FRAMES_SIZE;
+    if ((base & 0xffff) || (base + FRAMES_HEAD) >> 32 != base >> 32) return FRAMES_PLACE;
+    for (uint32_t i = 0; i < count; ++i) if (!picture[i] || (picture[i] & 0xffff)) return FRAMES_PLACE;
+    if (frames_panel_lay(base, here, made, height, ten)) return FRAMES_SHADER;
+    out->panel = here + PANEL_NUMBERS + 16;
+    for (uint32_t c = 0; c < count; ++c) {
+        static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, 0, words }; struct frames_run *const run = &out->run[c];
+        whole.address = picture[c]; barrier(&m); ng_emit_stamp(&m.w, base + FRAMES_CLOCK); ng_emit_stamp(&m.w, base + FRAMES_CLOCK + 8); finish(&m); run->words_first = (uint32_t)(m.w.at - words); run->marks_first = m.marked;
+        ng_emit_stamp(&m.w, base + FRAMES_CLOCK); if (frames_panel_draw(&m.w, here, made, c, &whole, NULL, 0)) return FRAMES_ROOM;
+        ng_emit_stamp(&m.w, base + FRAMES_CLOCK + 8); finish(&m); run->words_more = run->words_all = (uint32_t)(m.w.at - words); run->marks_more = run->marks_all = m.marked; run->raise = m.count;
+        used = UP(used, 64); if (m.w.overflow || used + run->words_all * 4u + m.marked * 4u > FRAMES_RING - FRAMES_MADE) return FRAMES_ROOM;
+        memcpy(made + used, words, run->words_all * 4u); run->words = here + used; used += run->words_all * 4u;
+        memcpy(made + used, marks, m.marked * 4u); run->marks = here + used; used += m.marked * 4u;
+    }
+    out->size = used; return FRAMES_OK;
+}
+
 /* ---- a PS4 game: its chip's commands are of an older kind (AMD GFX7). What they are and in which order they work on that console is known from VCFG
  * (vcfg-labs, MIT), how a picture lies in memory from OpenGNM (MIT) and AMD's public documents. The shaders are the same source, compiled for that chip */
 uint64_t frames_old_at(const struct frames_old *as, uint32_t x, uint32_t y) {

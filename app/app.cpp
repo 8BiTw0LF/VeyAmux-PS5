@@ -49,6 +49,7 @@ void App::load() {
         else if (key == "language") set.language = std::clamp(v, 0, 7);
         else if (key == "volume") set.volume = std::clamp(v, 0, 10);
         else if (key == "music") set.music = v != 0;
+        else if (key == "covers") set.covers = v != 0;
         else if (key == "moving") set.moving = v != 0;
         else if (key == "fps") set.fps = v != 0;
         else if (key == "tv") set.crt = std::clamp(int(v), 0, int(CrtLooks) - 1);
@@ -73,7 +74,7 @@ void App::save() const {
     if (test) return;
     const std::string part = settingsPath + ".new";
     { std::ofstream f(part);
-      f << "theme " << set.theme << "\nlanguage " << set.language << "\nvolume " << set.volume << "\nmusic " << int(set.music) << "\nmoving " << int(set.moving) << "\nfps " << int(set.fps) << "\ntv " << set.crt << "\nsmoothGames " << int(set.smoothGames) << "\nsmooth " << int(set.smooth) << "\nspeakers " << set.speakers << "\nliveHeight " << set.liveHeight << "\nliveRate " << set.liveRate << "\nliveSpeed " << set.liveSpeed << "\nliveNumbers " << int(set.liveNumbers) << "\ntwitchOwn " << int(set.twitchOwn) << "\ntwitchChat " << int(set.twitchChat) << "\ntubeHeight " << set.tubeHeight << "\ntubeSkip " << set.tubeSkip << "\ntubeTitles " << int(set.tubeTitles) << "\ntubeShorts " << int(set.tubeShorts) << "\ntubeUnseen " << int(set.tubeUnseen) << "\ntests " << int(set.tests) << "\n";
+      f << "theme " << set.theme << "\nlanguage " << set.language << "\nvolume " << set.volume << "\nmusic " << int(set.music) << "\ncovers " << int(set.covers) << "\nmoving " << int(set.moving) << "\nfps " << int(set.fps) << "\ntv " << set.crt << "\nsmoothGames " << int(set.smoothGames) << "\nsmooth " << int(set.smooth) << "\nspeakers " << set.speakers << "\nliveHeight " << set.liveHeight << "\nliveRate " << set.liveRate << "\nliveSpeed " << set.liveSpeed << "\nliveNumbers " << int(set.liveNumbers) << "\ntwitchOwn " << int(set.twitchOwn) << "\ntwitchChat " << int(set.twitchChat) << "\ntubeHeight " << set.tubeHeight << "\ntubeSkip " << set.tubeSkip << "\ntubeTitles " << int(set.tubeTitles) << "\ntubeShorts " << int(set.tubeShorts) << "\ntubeUnseen " << int(set.tubeUnseen) << "\ntests " << int(set.tests) << "\n";
       for (const auto &c : set.core) f << "core " << c.first << " " << c.second << "\n";
       if (!set.server.empty()) f << "server " << set.server << "\n";
       if (!set.host.empty()) f << "host " << set.host << "\n";
@@ -85,7 +86,7 @@ void App::save() const {
 
 void App::go(Page p) {
     if (p == Page::GameList || p == Page::Remote || p == Page::Stream) { games.refresh(); picked_ = 0; scroll_ = 0; chosen_ = {}; about_ = false; list_.clear(); services_.clear(); }
-    if (p == Page::RetroList) { library.scan(); if (page == Page::Start) side_ = 0; }
+    if (p == Page::RetroList) { library.scan(); covered_ = 0; if (page == Page::Start) side_ = 0; }
     if (p == Page::Settings) { setting_ = 0; raOpen_ = false; }
     if (p == Page::Start) { recentAt_ = 0; if (page == Page::GameList || servicePage()) chosen_ = {}; }
     page = p; changed = true; glowTime_ = 0;
@@ -164,13 +165,14 @@ void App::press(uint32_t b) {
         if (side_ == 0) {
             if (dy) { system_ = std::clamp(system_ + dy, 0, int(systems_.size()) - 1); systemId_ = systems_[size_t(system_)].id; file_ = 0; fileScroll_ = 0; }
             if ((dx > 0 || b == PAD_CROSS) && n && s.biosFound && !s.cores.empty()) side_ = 1;
-            else if (b == PAD_CROSS) library.scan();
+            else if (b == PAD_CROSS) { library.scan(); covered_ = 0; }
         } else {
             if (dy) file_ = std::clamp(file_ + dy, 0, std::max(0, n - 1));
             if (dx > 0) file_ = std::min(file_ + 10, std::max(0, n - 1));
             if (dx < 0) side_ = 0;
             if (b == PAD_CROSS && n) { fromStart_ = false; startRetro(); }
         }
+        if (b == PAD_OPTIONS) { set.covers = true; save(); covered_ = library.covers(true) ? 1 : 2; }       // (from now on new games get theirs by themselves)
         if (b == PAD_SQUARE && s.cores.size() > 1) {   // the next core that plays this system
             const std::string now = corePath(s); const size_t i = size_t(std::find(s.cores.begin(), s.cores.end(), now) - s.cores.begin());
             set.core[s.id] = RetroPlayer::stem(s.cores[(i + 1) % s.cores.size()]); save();
@@ -222,7 +224,8 @@ void App::update(float dt) {
     fade_ = std::max(0.f, fade_ - dt * 3.f);
     coversWanted.clear();
     if (page == Page::RetroList) {
-        if (library.ready() && !library.looking()) systems_ = library.list();
+        if (library.ready() && !library.looking() && libraryAt_ != library.changes()) { libraryAt_ = library.changes(); systems_ = library.list(); }
+        if (set.covers && covered_ != 1 && library.covers(covered_ == 2)) covered_ = 1;
         for (int i = 0; i < int(systems_.size()); ++i) if (systems_[size_t(i)].id == systemId_) system_ = i;      // (the order can change when files arrive)
         system_ = std::clamp(system_, 0, std::max(0, int(systems_.size()) - 1));
         const auto glide = [&](float &at, int picked, int count, int rows) { const float t = float(std::clamp(picked - rows / 2, 0, std::max(0, count - rows))); at += (t - at) * (1.f - std::exp(-dt * 16.f)); if (std::fabs(t - at) < .003f) at = t; };
@@ -286,7 +289,7 @@ void App::recentUpdate(float dt) {
     if ((recentAt_ -= dt) <= 0) { recentAt_ = 1; recents_ = recent.newest(games.list(), games.state() == Games::State::Ready); if (row_ == 1) { if (recents_.empty()) row_ = 0; else col_ = std::min(col_, int(recents_.size()) - 1); } }
     for (const Played &p : recents_) if (p.kind == Played::Console) coversWanted.push_back(p.id); else if (!p.picture.empty()) coversWanted.push_back("file:" + p.picture);
     if (retroWanted_.id.empty() || !library.ready() || library.looking()) return;
-    const Played p = std::exchange(retroWanted_, {}); systems_ = library.list();
+    const Played p = std::exchange(retroWanted_, {}); systems_ = library.list(); libraryAt_ = library.changes();
     for (int i = 0; i < int(systems_.size()); ++i) if (systems_[size_t(i)].id == p.place) {
         const RetroSystem &s = systems_[size_t(i)]; system_ = i; systemId_ = s.id; side_ = 0; file_ = 0;
         for (int k = 0; k < int(s.games.size()); ++k) if (s.games[size_t(k)].path == p.id) { file_ = k; if (!s.cores.empty() && s.biosFound) { fromStart_ = true; startRetro(); return; } }
@@ -695,7 +698,7 @@ void App::drawRetro() {
         hints({ { "×", t(tr::again) }, { "○", t(tr::back) } }, H - 62); return;
     } else {
         const RetroFile &f = s.games[size_t(file_)]; const auto cover = coverLayer.find("file:" + f.picture); const bool pictured = !f.picture.empty() && cover != coverLayer.end();
-        const float pw = pictured ? 330.f : 0.f, w = rw - 28 - (pictured ? pw + 40 : 0);
+        const float pw = pictured ? 400.f : 0.f, w = rw - 28 - (pictured ? pw + 40 : 0);
         for (int i = std::max(0, int(fileScroll_) - 1); i < std::min(int(s.games.size()), int(fileScroll_) + 13); ++i) {
             const float y = y0 + 22 + (float(i) - fileScroll_) * rowH, a = shade(y);
             if (a <= 0 || y > y0 + h - rowH) continue;
@@ -706,9 +709,12 @@ void App::drawRetro() {
         }
         if (pictured) { const float x = rx + rw - pw - 26, y = y0 + 40; ui.picture(Cover, x, y, pw, pw, float(cover->second)); }
     }
+    const Library::Fetching get = library.fetching(); const std::string covers = get.busy && get.of ? std::string(t(tr::coversBusy)) + "  " + std::to_string(get.at) + " / " + std::to_string(get.of) : get.over && get.of ? std::string(t(tr::coversDone)) + ": " + std::to_string(get.got) : "";
+    if (!covers.empty()) ui.text(covers, W - 96, 132, { c.body, 22, c.label, c.bg.alpha(.8f), 2 }, Align::Right);
     std::vector<Hint> l{ { "×", t(side_ == 1 ? tr::play : tr::choose) } };
     const std::string coreText = std::string(t(tr::core)) + ": " + coreName;
     if (s.cores.size() > 1) l.push_back({ "□", coreText.c_str() });
+    if (!get.busy) l.push_back({ "≡", t(tr::coversGet) });
     l.push_back({ "○", t(tr::back) });
     hints(l, H - 62);
 }

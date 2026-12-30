@@ -12,7 +12,7 @@ namespace {
 constexpr float W = 1920, H = 1080, kLeft = 384, kCardW = 342, kCardH = 192, kGap = 24, kLine = 318, kTop = 176;
 constexpr int kWide = 4, kHeights[] = { 720, 1080, 1440, 2160 };
 struct Row { const Text *name; uint32_t icon; };
-const Row kTwitch[Twitch::Places] = { { &tr::tubeSearch, icon::search }, { &tr::twitchFollowed, icon::check }, { &tr::tubeLive, icon::waves }, { &tr::twitchCategories, icon::gamepad }, { &tr::settings, icon::system } };
+const Row kTwitch[Twitch::Places] = { { &tr::tubeSearch, icon::search }, { &tr::twitchFollowed, icon::check }, { &tr::tubeLive, icon::waves }, { &tr::twitchCategories, icon::gamepad }, { &tr::settings, icon::system }, { &tr::tubeIn, icon::power } };
 const Row kMenu[YouTube::Places] = { { &tr::tubeSearch, icon::search }, { &tr::tubeHome, icon::home }, { &tr::tubeSubs, icon::tv }, { &tr::tubeHistory, icon::reset }, { &tr::tubeLists, icon::folder }, { &tr::tubeLiked, icon::check }, { &tr::tubeGaming, icon::gamepad },
     { &tr::tubeMusic, icon::music }, { &tr::tubeNews, icon::globe }, { &tr::tubeLive, icon::waves }, { &tr::tubeQueue, icon::play }, { &tr::settings, icon::system }, { &tr::tubeIn, icon::power } };
 bool grid(const Site::View &v) { return v.rows.size() == 1 && v.rows[0].title.empty() && !v.rows[0].name; }
@@ -48,12 +48,13 @@ void App::tubePress(uint32_t b, int dx, int dy) {
         tubeCard_ = false; if (tubeRow_ == 0) { site_->line(*i); return; }
         TubeItem c; c.kind = TubeItem::Channel; c.id = i->channelId; c.title = i->channel; tubeWay_.push_back({ tubeLine_, tubeCol_ }); tubeLine_ = tubeCol_ = 0; site_->enter(c); return;
     }
-    if (!v.code.empty()) { if (b == PAD_CIRCLE) tube.go(YouTube::Home); return; }
+    if (!v.code.empty()) { if (b == PAD_CIRCLE) { if (onTwitch()) twitch.go(tubeHere_ = Twitch::Followed); else tube.go(YouTube::Home); } return; }
     if (tubeMenu_) {
         if (b == PAD_CIRCLE) { go(Page::Stream); return; }
         if (dy) { tubePlace_ = (tubePlace_ + dy + sitePlaces()) % sitePlaces(); return; }
         const bool options = tubePlace_ == siteOptions(); if (b != PAD_CROSS && dx <= 0) return;
         if (tubePlace_ == YouTube::Search) { if (b == PAD_CROSS) type(Typing::Search, ""); else if (tubeItem()) tubeMenu_ = false; return; }
+        if (onTwitch() && tubePlace_ == Twitch::Account) { if (b == PAD_CROSS) { tubeHere_ = Twitch::Followed; tubeWay_.clear(); tubeLine_ = tubeCol_ = 0; tubeScroll_ = 0; if (v.signedIn) twitch.signOut(); else twitch.signIn(); } return; }
         if (!onTwitch() && tubePlace_ == YouTube::Account) { if (b == PAD_CROSS) { if (v.signedIn) tube.signOut(); else tube.signIn(); } return; }
         if (b == PAD_CROSS || (tubeHere_ != tubePlace_ && !options)) { if (tubeHere_ != tubePlace_ || b == PAD_CROSS) { tubeHere_ = tubePlace_; tubeWay_.clear(); tubeLine_ = tubeCol_ = 0; tubeScroll_ = 0; if (!options) site_->go(tubePlace_); } }
         if (options) { tubeHere_ = tubePlace_; tubeRow_ = 0; tubeMenu_ = false; } else tubeMenu_ = b == PAD_CROSS ? tubePlace_ == YouTube::Search : false;
@@ -98,14 +99,14 @@ void App::drawTube() {
     for (int i = 0; i < sitePlaces(); ++i) {
         const Row &row = onTwitch() ? kTwitch[i] : kMenu[i];
         const float y = kTop + float(i) * 60; const bool on = tubeMenu_ && i == tubePlace_, here = i == tubeHere_; if (on) { ui.fill(60, y + 3, 276, 54, c.accent.alpha(.24f), r); ui.line(60, y + 3, 276, 54, c.accent, r, 2.4f); } else if (here) ui.fill(60, y + 3, 276, 54, c.accent.alpha(.10f), r);
-        ui.icon(row.icon, 78, y + 16, 28, on || here ? c.accent2 : c.label); ui.fit(t(!onTwitch() && i == YouTube::Account && v.signedIn ? tr::tubeOut : *row.name), 122, y + 17, 205, { on || here ? c.strong : c.body, 21, on ? c.heading : c.text });
+        ui.icon(row.icon, 78, y + 16, 28, on || here ? c.accent2 : c.label); ui.fit(t(i == (onTwitch() ? int(Twitch::Account) : int(YouTube::Account)) && v.signedIn ? tr::tubeOut : *row.name), 122, y + 17, 205, { on || here ? c.strong : c.body, 21, on ? c.heading : c.text });
     }
     if (!v.title.empty()) ui.text(cut(v.title, { c.head, 32 * c.headScale, c.heading }, 1100), kLeft, 112, { c.head, 32 * c.headScale, c.heading, c.bg.alpha(.8f), 3, c.headCaps });
     if (typing()) { drawKeys(); return; }
     const float mid = kLeft + (W - kLeft) / 2 - 20;
     if (!v.code.empty()) {
-        const float w = 1120, h = 420, x = mid - w / 2, y = 300; ui.fill(x, y, w, h, c.surfaceDeep.alpha(.97f), 22 * c.round); ui.line(x, y, w, h, set.theme == Retro ? rgb(0) : c.accent.alpha(.5f), 22 * c.round, 1.8f); ui.wrap(t(tr::tubeHow), mid, y + 48, w - 120, { c.body, 25, c.text }, Align::Center, 2);
-        ui.fit(v.address, mid, y + 138, w - 80, { c.strong, 36, c.accent2 }, Align::Center); ui.fit(v.code, mid, y + 220, w - 80, { MonoBold, 84, c.heading }, Align::Center); hints({ { "○", t(tr::back) } }, H - 58); return;
+        const float w = 1160, h = 430, x = mid - w / 2, y = 300; ui.fill(x, y, w, h, c.surfaceDeep.alpha(.97f), 22 * c.round); ui.line(x, y, w, h, set.theme == Retro ? rgb(0) : c.accent.alpha(.5f), 22 * c.round, 1.8f);
+        drawCode(mid, y + 50, w - 100, tr::tubeHow, v.address, v.code, v.link.empty() ? "https://" + v.address : v.link); hints({ { "○", t(tr::back) } }, H - 58); return;
     }
     if (tubeHere_ == siteOptions()) {
         const std::vector<std::string> o = tubeOptions(); const float w = 1060, h = float(o.size()) * 78 + 60, x = mid - w / 2, y = 230; ui.fill(x, y, w, h, c.surfaceDeep.alpha(.95f), 22 * c.round); ui.line(x, y, w, h, c.accent.alpha(.4f), 22 * c.round, 1.6f);

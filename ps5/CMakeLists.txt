@@ -95,6 +95,7 @@ target_compile_options(rcheevos PRIVATE -O2 -g1 -w -ffunction-sections -fdata-se
 add_library(samples OBJECT
 	${veyamux_sources}
 	${ROOT}/external/stb_vorbis.c
+	${ROOT}/external/qrcodegen/qrcodegen.cpp
 	${base_sources}
 	${third_party_sources}
 	${sample_sources}

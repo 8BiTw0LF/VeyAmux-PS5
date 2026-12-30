@@ -48,7 +48,7 @@ class Site {
 public:
     struct View {
         std::vector<TubeRow> rows; bool busy = false, signedIn = false; int number = 0;                // number: counts up when the rows are other ones
-        std::string code, address, title; const Text *message = nullptr;
+        std::string code, address, link, title; const Text *message = nullptr;
     };
     enum class State { None, Looking, Ready, Failed };
     virtual ~Site() = default;

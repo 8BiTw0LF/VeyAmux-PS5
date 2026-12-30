@@ -16,6 +16,7 @@ enum { LOOK, PEEK, BITS, LAYOUT, SEND, CHECK, WORK, CLOCK, COMPARE, SHOW, WATCH,
 #ifndef LOOKS
 #define LOOKS 900                                   /* a second or so each: a game can be dark for long while it starts */
 #endif
+enum { ALONE = 99 };                                /* `look`: only the small panel */
 enum { PLACES = 32 };                               /* where an old screen's small picture is compared */
 enum { SAMPLES = 16, TRIES = 90, PICTURES = 120 };
 static struct {
@@ -126,7 +127,7 @@ const char *director_learned(void) {
 /* the work is laid out and sent. what: how it is known what its pictures are like */
 static int lay_out(void) {
     const struct frames_tight t = tight(d.way), *const keys = d.h.tight ? &t : NULL;
-    const int e = d.look ? frames_crt(d.look, width(), height(), d.h.block, d.h.far, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, d.ten, keys, made, &d.frames) : frames_build(width(), height(), d.h.block, d.h.far, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, d.h.ours, d.h.each, d.ten, keys, made, &d.frames);
+    const int e = d.look == ALONE ? frames_alone(width(), height(), d.h.block, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, d.ten, made, &d.frames) : d.look ? frames_crt(d.look, width(), height(), d.h.block, d.h.far, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, d.ten, keys, made, &d.frames) : frames_build(width(), height(), d.h.block, d.h.far, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, d.h.ours, d.h.each, d.ten, keys, made, &d.frames);
     if (e) { over("the work could not be laid out", e); return 1; }
     d.tries = 0; d.stage_of = 0; say("the work: %zu bytes, %u commands", d.frames.size, d.frames.run[0].words_all); go(d.put ? LOAD : SEND); d.own_flips = d.h.flips; d.own_ms = 0; return 1;
 }
@@ -192,7 +193,8 @@ static int step(unsigned ms) {
         }
         const int may = d.h.block && d.h.first ? kernel_get_vmem_protection(d.game, (intptr_t)d.h.data[0], 16) : 0; if (d.h.block && d.h.first && (may < 0 || !(may & PROT_READ)) && d.age < 5000 && !(known.mark && (d.blind = 1, known.mark == mark_of()))) return 1;     /* (a game that starts may not have laid them out yet) */
         d.sets = d.h.sets; if (d.look < 0) { say("nothing is drawn in this game: only a screen of 120 Hz (offered: %d)", d.h.offers); go(ONLY); return 1; }
-        d.poor = d.h.block_why == BLOCK_FEW;
+        d.poor = d.h.block_why == BLOCK_FEW || d.h.only == BLOCK_FEW;
+        if (d.h.only) { say("no frame generation here: %s. The panel alone, in %u KiB%s (of the other kind of memory %llu MiB are there)", why[d.h.only < BLOCK_TAKEN ? d.h.only : BLOCK_FEW], d.h.bytes >> 10, d.h.flex ? " of the other kind" : "", (unsigned long long)d.h.left_of >> 20); if (!d.look) d.look = ALONE; }
         say("memory: %s%s; block %llx (%08x), 120 Hz offered %d set %08x, our pictures %08x from %u, %u for each%s", d.h.block_why < BLOCK_TAKEN ? why[d.h.block_why] : "taken", d.h.flex ? " of the other kind" : "", (unsigned long long)d.h.block, (unsigned)d.h.block_said, d.h.offers, (unsigned)d.h.configured, (unsigned)d.h.joined, d.h.first, d.h.each, d.h.turns ? ", two that take turns" : "");
         if (!d.look && d.h.block && !d.h.fn_rate) { over("the console has no pace to give", 0); return 1; }
         if (!d.h.block || !d.h.first) { over(d.look ? "an old screen is not for this game yet" : "frame generation is not for this game yet", d.h.block ? d.h.joined : (long)d.h.block_why); return 1; }
@@ -200,6 +202,7 @@ static int step(unsigned ms) {
         d.blind = d.h.tight || (!d.h.old && may < 0) || (!d.h.old && !(may & PROT_READ)); if (d.h.old && (may < 0 || !(may & PROT_READ))) { over("its pictures cannot be read", may); return 1; }
         if (d.blind && !d.h.tight) say("its pictures cannot be read by the processor (%x): the chip looks at them", (unsigned)may);
         if (!d.h.old && !d.look && known.mark && known.mark == mark_of() && !d.sure) { d.sure = 1; d.way = known.way; d.ten = known.way & 1; d.rough[0] = known.rough; say("known from the last time: %d bits a colour%s", d.ten ? 10 : 8, d.h.tight ? known.way & 2 ? ", the keys plainly" : ", the keys as the drawing half lays them" : ""); return lay_out(); }
+        if (d.blind && d.h.bytes < FRAMES_CRT_BYTES) { over("too little memory for the chip to look at them", (long)d.h.bytes); return 1; }
         d.tries = 0; if (!d.h.old && d.blind) { d.way = 0; d.same = 0; memset(d.ways, 0, sizeof(d.ways)); if (d.h.tight) say("its pictures are compressed (%x; the first at %llx, its keys at %llx; %llx)", (unsigned)d.h.attribute[6], (unsigned long long)d.h.data[0], (unsigned long long)d.h.meta[0], (unsigned long long)d.h.clear); go(PEEK); return 1; }
         if (!d.h.old) { go(BITS); return 1; }
         d.ten = (uint32_t)(d.h.attribute[4] >> 32) >> 24 == 0x88; d.as = (struct frames_old){ width(), height(), (uint32_t)d.h.attribute[1], !(d.h.attribute[0] >> 32), 0, d.ten }; go(LAYOUT); return 1;
@@ -300,7 +303,7 @@ static int step(unsigned ms) {
         d.strikes = 0;
         memset(d.sum, 0, sizeof(d.sum)); d.tries = 0; go(COMPARE); return 1;
     case COMPARE: if (d.look) {
-        if (d.blind) { go(SHOW); return 1; }      /* (it was looked at before: PEEK) */
+        if (d.blind || d.look == ALONE) { go(SHOW); return 1; }      /* (it was looked at before: PEEK) */
         float far, light; if (!alike(&far, &light)) return 1;
         if (d.tries % 15 == 0) say("the small picture against the game's: %.3f apart, brightness %.3f", (double)far, (double)light);
         if (light < .06f || far > .1f) { if (++d.tries > TRIES) { over("the small picture is not the game's", (long)(far * 1000)); return 1; } go(COMPARE); return 1; }      /* (dark, or it moves fast: once more) */
@@ -398,7 +401,7 @@ static int step(unsigned ms) {
             if (!d.asked && d.clock < (d.seconds < 5 ? 1000 : 10000)) return 2;
             if (!door(DOOR_GET, d.h.block + FRAMES_CLOCK, NULL, 16, 0, 0)) return 1;
             uint64_t two[2]; memcpy(two, came, 16); const float cost = two[1] > two[0] ? (float)(two[1] - two[0]) / 1e5f : 0.f, now = (float)(d.h.flips - d.flips) * 1000.f / (float)(d.clock ? d.clock : 1);
-            ++d.seconds; if (d.seconds == 1 || d.seconds == 5 || d.seconds % 30 == 0) say("the old screen costs %.2f ms; the game makes %.1f a second, %u left out", (double)cost, (double)now, d.h.late);
+            ++d.seconds; if (d.seconds == 1 || d.seconds == 5 || d.seconds % 30 == 0) say("%s costs %.2f ms; the game makes %.1f a second, %u left out", d.look == ALONE ? "the panel" : "the old screen", (double)cost, (double)now, d.h.late);
             d.clock = 0; d.flips = d.h.flips; d.slow = cost > 5.f ? d.slow + 1 : 0; if (d.slow >= 3) { over("it costs this game too much", (long)cost); return 1; }
             return 2;
         }

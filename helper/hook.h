@@ -30,6 +30,8 @@
  * as FGNG measured), so what an old screen needs comes from the other kind of memory there, which the game does not count */
 #define HOOK_VAST 0x40000000ull
 #define HOOK_ROOMY 0x4000000ull                     /* 64 MiB, if there are to be two of ours for one of the game's */
+#define HOOK_RESERVE_ALONE 0x100000ull              /* the panel alone takes 256 KiB */
+#define HOOK_RESERVE_FLEX 0x1000000ull              /* of the other kind, 16 MiB have to be left */
 #define HOOK_RESERVE_CRT 0x800000ull                /* an old screen takes so little that 8 are enough */
 enum { DOOR_PUT = 1, DOOR_GET, DOOR_CALL, DOOR_SUM };     /* SUM: `size` bytes at `at` go to memory, and are added up in `said` (door_sum) */
 static inline __attribute__((always_inline)) uint64_t door_sum(const volatile uint32_t *at, uint32_t size) { uint64_t a = 1, b = 0; for (uint32_t i = 0; i < size / 4; ++i) { a += at[i]; b += a; } return a ^ b << 24; }
@@ -56,6 +58,9 @@ struct hook {                                       /* in the game's memory. Sma
     volatile uint64_t block;                        /* our memory in the game; 0: none (block_said, block_why) */
     volatile int32_t block_said, offers, configured, joined;    /* the console's answers: the memory; a screen of 120 Hz, and the wish for it; our pictures beside the game's */
     volatile uint32_t block_why, first;             /* first: the number of our first picture on the screen, 0: they are not there */
+    /* the small panel alone, in a game that leaves no room for frame generation (alone: allowed; only: why it is so, a BLOCK_...; 0: it is not): crt is 1 then, and the block the smallest there is.
+     * fn_left: how much of the other kind of memory is there, left: what it said */
+    uint32_t alone, only; uint64_t fn_left; volatile uint64_t left_of;
     uint32_t flex;                                  /* 1: the block is of that other kind */
     volatile uint32_t run;                          /* 0 nothing, 1 the work without showing it, 2 shown */
     uint32_t old;                                   /* a PS4 game */
@@ -104,7 +109,7 @@ enum { HOOK_COUNT, HOOK_FRAMES, HOOK_CRT, HOOK_OLD, HOOK_SCREEN };    /* only co
 struct hook_room { uint64_t at, size; };            /* size 0: the end of the list */
 /* slot: the pointers, by function (as struct hook's fn; then fn_sent and fn_memory, which may be left out; the last only with a cut; then fn_pending and fn_output), 0: the end; code, data: rooms, the first one with a free stretch that can be read is taken; open: rooms behind any part
  * that is not code, for a game whose code is locked (every one from the store, from firmware 14.42 on): the first with a stretch is allowed what it lacks */
-struct hook_place { int kind; uint64_t slot[14][HOOK_SLOTS], cut, early; struct hook_room code[HOOK_ROOMS], data[HOOK_ROOMS], open[HOOK_OPEN]; };
+struct hook_place { int kind; uint64_t slot[14][HOOK_SLOTS], cut, early; struct hook_room code[HOOK_ROOMS], data[HOOK_ROOMS], open[HOOK_OPEN]; int alone; };
 enum { HOOK_IN, HOOK_BIG, HOOK_STOP, HOOK_READ, HOOK_FUNCTIONS, HOOK_CODE, HOOK_DATA, HOOK_WRITE, HOOK_SET, HOOK_FLIP, HOOK_BUSY, HOOK_WAIT };
 /* HOOK_FUNCTIONS: not linked yet, or another tool's; HOOK_BUSY: another tool holds the game right now; HOOK_WAIT: the room
  * cannot be read yet (a page of a big program is not there before it is used): try again. HOOK_IN: *data is where struct hook is */
