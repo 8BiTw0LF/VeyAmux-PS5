@@ -346,13 +346,13 @@ void App::button(const char *glyph, float x, float y, float size) {
 
 void App::hints(const std::vector<Hint> &list, float y) {
     const Theme &c = th();
-    const Ui::Style s{ c.body, 19, c.text };
+    const Ui::Style s{ c.body, 19, c.text }; const auto wide = [](const Hint &h) { return h.button[1] == '1' || h.button[1] == '3'; };      // L1, R3
     float w = 0;
-    for (const Hint &h : list) w += (h.button[1] == '1' ? 42.f : 28.f) + (h.text[0] ? 10 + ui.width(h.text, s) + 34 : 8);
+    for (const Hint &h : list) w += (wide(h) ? 42.f : 28.f) + (h.text[0] ? 10 + ui.width(h.text, s) + 34 : 8);
     float x = (W - w + 34) / 2;
     for (const Hint &h : list) {
         button(h.button, x, y, 28);
-        x += h.button[1] == '1' ? 42 : 28;
+        x += wide(h) ? 42 : 28;
         if (h.text[0]) x += 10 + ui.text(h.text, x + 10, y + 2, s) + 34; else x += 8;
     }
 }

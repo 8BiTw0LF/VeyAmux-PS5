@@ -44,11 +44,12 @@ bool Held(float2 q, float first, int n) {           // n x n looks, each at the 
     [loop] for (int k = 0; k < n * n; ++k) most = max(most, AT(stable, (at + float2(k % n, k / n) * (n > 2 ? 2.0 : 1.0)) * inv));
     return most > 0.12;
 }
-bool Touches(float2 q) { return hudThreshold > 0.0 && Near(q) && Held(q, -3.5, 4); }      // 8 x 8 pixels: also from inside a letter, whose edge alone is known to stand still
+bool Rests(int2 p) { return stable[p] > STILL; }      // it has not changed for a while: where a HUD is near, that is a flat part of it
+bool Touches(float2 q) { return hudThreshold > 0.0 && Near(q) && (Rests(int2(floor(q))) || Held(q, -3.5, 4)); }      // 8 x 8 pixels: also from inside a letter
 bool HudStatic(int2 pix) {
     const float2 q = float2(pix) + 0.5; if (!Near(q)) return false;
     if (Held(q, -0.5, 2)) return true;                // (and the pixel beside it: a soft edge has something of what moves behind it)
-    return Diff(cur[pix].rgb, prev[pix].rgb) <= 2.5 / 255.0 && Held(q, -3.5, 4);
+    return Diff(cur[pix].rgb, prev[pix].rgb) <= 2.5 / 255.0 && (Rests(pix) || Held(q, -3.5, 4));
 }
 #ifndef NETWORK
 // the small panel (panel.hlsl) lies on the picture before, but not yet on this one. p0: its left and top, p1: its right, p2: its bottom; p1 0: there is none

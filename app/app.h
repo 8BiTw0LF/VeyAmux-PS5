@@ -111,7 +111,7 @@ private:
     std::string qrText_; std::vector<std::string> qr_; int covered_ = 0, libraryAt_ = 0;
     void drawMedia(); void drawSignIn(); void drawCode(float mid, float y, float w, const Text &how, const std::string &address, const std::string &code, const std::string &link); void drawFilmChoice(); void drawFilm();
     MediaLibrary::Kind mediaKind_ = MediaLibrary::Kind::Jellyfin; MediaLibrary::View mediaView_; MediaItem chosenItem_, film_; std::vector<int> places_;      // places_: what was picked on each level above
-    int mediaPicked_ = 0, mediaNumber_ = -1, signRow_ = 0; float mediaScroll_ = 0, osd_ = 0, seekSoon_ = 0; double seekWanted_ = -1, skipTo_ = 0;
+    int mediaPicked_ = 0, mediaNumber_ = -1, signRow_ = 0; float mediaScroll_ = 0, osd_ = 0, seekSoon_ = 0, wordsShown_ = 0; double seekWanted_ = -1, skipTo_ = 0;
     bool mediaChosen_ = false, mediaStart_ = false, mediaPlaceKept_ = false, nextOffered_ = false, filmTold_ = false;
     // typing, netplay and RetroAchievements (online.cpp)
     enum class Typing { Nothing, Server, Pc, Host, RaUser, RaPassword, Search, Media };

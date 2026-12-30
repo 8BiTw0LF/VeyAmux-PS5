@@ -64,6 +64,7 @@ gcc -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover -g "$root/t
 gcc -D_GNU_SOURCE -O1 -Wall -Wextra -Werror -I"$root/tests/stubs" "$root/tests/director_test.c" "$work/hook0.o" -DLOOKS=90 "$root/helper/director.c" "${shaders[@]}" -o "$work/director"; "$work/director"
 # PS4 games: the shaders for that chip run in a model of it, then a made-up game the whole way
 gcc -O2 -Wall -Wextra -Werror -Wno-misleading-indentation "$root/tests/old_test.c" "${shaders[@]}" -lm -o "$work/old"; "$work/old"
+gcc -O3 -Wall -Wextra -Werror -Wno-misleading-indentation "$root/tests/old_fg_test.c" "${shaders[@]}" -lm -o "$work/oldfg"; "$work/oldfg"
 gcc -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -Wno-misleading-indentation -I"$root/tests/stubs" "$root/tests/old_game_test.c" "$work/hook0.o" -DLOOKS=90 "$root/helper/director.c" "${shaders[@]}" -lm -o "$work/oldgame"; "$work/oldgame"
 gcc -D_GNU_SOURCE -Wall -Wextra "$root/tests/dns_test.c" "$root/installer/dns_ps5.c" "$root/installer/dns_packet.c" -lpthread -o "$work/dns"; "$work/dns"
 "$root/installer/build.sh" pc "$work/installer"

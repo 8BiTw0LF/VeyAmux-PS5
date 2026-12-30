@@ -4,3 +4,4 @@
 #define TEX(type, name, n) [[vk::combinedImageSampler]][[vk::binding(n)]] Texture2D<type> name; [[vk::combinedImageSampler]][[vk::binding(n)]] SamplerState s_##name
 #define OUT(type, name, n) [[vk::binding(n)]] RWTexture2D<type> name
 #define AT(name, uv) name.SampleLevel(s_##name, uv, 0)
+#define STILL (4.5 / 255.0)                         // still.hlsl counts to 5 where nothing has changed but there is no edge either; 1 is what stands still for good

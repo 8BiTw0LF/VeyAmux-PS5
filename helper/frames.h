@@ -32,7 +32,7 @@ struct frames_run {                                 /* read by the code inside t
     uint32_t words_first, words_all, marks_first, marks_all;     /* first: only the brightness of this picture, when there is none before it; an old screen: only the small picture, which nobody sees */
     uint32_t raise, words_more, marks_more, unused; /* the counters go up by this much; more: with the second of two pictures in between (each) */
 };
-struct frames { size_t size; uint64_t panel, image[FG_IMAGES], when[FRAMES_PROGRAMS]; uint32_t width, height, pitch; struct frames_run run[FRAMES_PROGRAMS]; };     /* width, height, pitch: an old screen's small picture (image[0]) */
+struct frames { size_t size; uint64_t panel, image[FG_IMAGES], when[FRAMES_PROGRAMS]; uint32_t width, height, pitch; uint64_t large; struct frames_run run[FRAMES_PROGRAMS]; };     /* width, height, pitch: an old screen's small picture (image[0]) */
 /* the small panel (panel.h) over every picture that is shown: wanted from now on, or not. frames.panel: where its dots go, 1024 bytes; 0: none. ours, and the game's own: a
  * compressed one is written compressed (tight, its keys) */
 #define FRAMES_PANEL 0x2000u
@@ -56,8 +56,19 @@ int frames_peek(uint32_t width, uint32_t height, uint64_t base, const uint64_t *
 struct frames_old { uint32_t width, height, pitch; int tiled, neo, ten; };
 int frames_crt_old(int look, const struct frames_old *as, uint64_t base, const uint64_t *picture, uint32_t count, unsigned char *made, struct frames *out);
 uint64_t frames_old_at(const struct frames_old *as, uint32_t x, uint32_t y);       /* where the 8 x 8 pixels from (x, y) on are in such a picture, if tiled; else the pixel */
+/* Frame generation in a PS4 game: the same passes as in a PS5 game, and, if `large`, the game's picture and ours made as large as a 4K screen (SGSR 1; only pictures that fill 16:9 well and are
+ * at most 2560 across). far: where ours begin: the ones in between, one for each of the game's, as large as the game's; or with `large` one of those that nobody sees, then `count` large ones in
+ * between and `count` large ones of the game's own. run[c] as for frames_build; its first part ends with the game's own picture made large. out->width and so on: the large ones; image[FG_OURS]:
+ * the small one in between (the first), image[FG_IMAGES - 1] is not used for anything the caller needs: large_first is where the large ones begin */
+#define FRAMES_LARGE 3840u
+static inline __attribute__((always_inline)) uint32_t frames_large_height(uint32_t width, uint32_t height) { const uint32_t h = (FRAMES_LARGE * height / width + 1) & ~1u; return width <= 2560 && h <= 2160 && h >= 1600 ? h : 0; }
+static inline __attribute__((always_inline)) uint32_t frames_old_picture(uint32_t pitch, uint32_t height) { return ((pitch + 127) & ~127u) * ((height + 127) & ~127u) * 4; }
+static inline __attribute__((always_inline)) uint32_t frames_old_bytes(uint32_t width, uint32_t height, uint32_t pitch, uint32_t count, int large) {
+    return (FRAMES_HEAD + (large ? 1 : count) * frames_old_picture(pitch, height) + (large ? count * 2 * frames_old_picture(FRAMES_LARGE, frames_large_height(width, height)) : 0) + (width + 128) * height / 10 * 31 + 0x17ffff) & ~0xffffu; }
+int frames_build_old(const struct frames_old *as, int large, uint64_t base, uint64_t far, const uint64_t *picture, uint32_t count, unsigned char *made, struct frames *out);
 int frames_bits(const uint32_t *pixels, size_t count);     /* 8 or 10 bits a colour; 0: these do not tell */
 extern const unsigned char *const frames_shader[FG_SHADERS], *const frames_shader_end[FG_SHADERS];      /* shaders.c */
 extern const unsigned char *const frames_panel_shader, *const frames_panel_shader_end;
 extern const unsigned char *const frames_look[FRAMES_LOOKS], *const frames_look_end[FRAMES_LOOKS];             /* 0: the small picture */
+extern const unsigned char *const frames_old_shader[FG_SHADERS + 1], *const frames_old_shader_end[FG_SHADERS + 1];      /* frame generation for the older chip; the last one makes a picture large */
 extern const unsigned char *const frames_old_look[FRAMES_LOOKS], *const frames_old_look_end[FRAMES_LOOKS];     /* the same for the older chip */

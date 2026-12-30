@@ -271,6 +271,67 @@ int frames_crt_old(int look, const struct frames_old *as, uint64_t base, const u
     out->size = used; return FRAMES_OK;
 }
 
+/* a piece of memory as an image for that chip: the pictures as above, what we work with row by row */
+static void old_entry(uint32_t t[8], const struct old_picture *p, int format) {
+    static const uint32_t kinds[4] = { 0, 1u, 2u | 7u << 6, 12u | 7u << 6 }; old_image(t, p->at, p->width, p->height, p->pitch, p->ten, p->tiled, p->neo); if (format == FG_COLOUR) return;
+    t[1] = (t[1] & 0xff) | kinds[format] << 20; if (format != FG_RGBA16F) t[3] = (t[3] & ~0xfffu) | 4u | 1u << 9;       /* (one number: the others are 0, 0 and 1) */
+}
+static int old_job(struct making *m, int shader, uint64_t code, const uint32_t *number, size_t bytes, const struct old_picture *const *in, const uint8_t *format, int inputs, const struct old_picture *to, int as, uint32_t across, uint32_t down, unsigned char *made, size_t *used, size_t room, size_t *numbers_at) {
+    const struct ngs_header *const s = (const void *)frames_old_shader[shader]; const uint64_t here = m->base + FRAMES_MADE; const size_t table = UP(*used, 64), numbers = table + UP(s->table_bytes, 64); uint32_t entry[12] = { 0 }; unsigned found = 2;
+    const struct ngs_binding *const n = ng_shader_binding(s, 0), *const out = ng_shader_binding(s, 16); if (numbers + UP(bytes, 64) > room) return FRAMES_ROOM;
+    if (!n || !out || n->type != NGS_UNIFORM_BUFFER || out->type != NGS_STORAGE_IMAGE || s->wave_size != 64 || s->user_words != 3 || s->table_user_word != 2 || s->workgroup[2] != 1) return FRAMES_SHADER;
+    *used = numbers + UP(bytes, 64); *numbers_at = numbers; memcpy(made + numbers, number, bytes);
+    const uint32_t buffer[4] = { (uint32_t)(here + numbers), (uint32_t)((here + numbers) >> 32) & 0xffff, (uint32_t)bytes, 0x00027fac }; memcpy(made + table + n->offset, buffer, 16);
+    for (int k = 0; k < inputs; ++k) { const struct ngs_binding *const b = ng_shader_binding(s, 1u + (unsigned)k); if (!b) continue; if (b->type != NGS_SAMPLED_IMAGE) return FRAMES_SHADER; old_entry(entry, in[k], format[k]); entry[8] = 2u | 2u << 3 | 2u << 6; entry[9] = 0; entry[10] = 1u << 20 | 1u << 22; entry[11] = 0; memcpy(made + table + b->offset, entry, 48); ++found; }
+    old_entry(entry, to, as); memcpy(made + table + out->offset, entry, 32); if (found != s->binding_count) return FRAMES_SHADER;
+    PUT(m, PACKET(0x76, 3, 1), 0x20c, (uint32_t)(code >> 8), (uint32_t)(code >> 40), PACKET(0x76, 3, 1), 0x212, s->rsrc1, s->rsrc2, PACKET(0x76, 4, 1), 0x207, s->workgroup[0], s->workgroup[1], 1, PACKET(0x76, 4, 1), 0x240, 0, 0, (uint32_t)(here + table),
+        PACKET(0x15, 4, 1), across, down, 1, 1);
+    return m->w.overflow ? FRAMES_ROOM : FRAMES_OK;
+}
+int frames_build_old(const struct frames_old *as, int large, uint64_t base, uint64_t far, const uint64_t *picture, uint32_t count, unsigned char *made, struct frames *out) {
+    static struct fg_plan plan; static struct old_picture image[FG_IMAGES]; uint64_t code[FG_SHADERS + 1]; const uint64_t here = base + FRAMES_MADE; const size_t room = FRAMES_RING - FRAMES_MADE; size_t used = 0;
+    memset(out, 0, sizeof(*out)); memset(made, 0, FRAMES_HEAD - FRAMES_MADE); memset(image, 0, sizeof(image));
+    if (as->width < 1280 || as->width > 3840 || as->height < 720 || as->height > 2160 || as->pitch < as->width || as->pitch > 4096 || as->pitch % (as->tiled ? 128 : 64) || count < 2 || count > 4 || fg_plan_make(&plan, as->width, as->height)) return FRAMES_SIZE;
+    const uint32_t high = large ? frames_large_height(as->width, as->height) : 0; if (large && !high) return FRAMES_SIZE;
+    if ((base & 0xffff) || (far & 0xffff) || (base + FRAMES_HEAD) >> 32 != base >> 32) return FRAMES_PLACE;
+    for (uint32_t i = 0; i < count; ++i) if (!picture[i] || (picture[i] & 0xff) || (as->tiled && picture[i] & 0x7fff) || picture[i] >> 40 || picture[i] == picture[(i + 1) % count]) return FRAMES_PLACE;
+    const uint32_t whole = frames_old_picture(as->pitch, as->height), big = large ? frames_old_picture(FRAMES_LARGE, high) : 0; uint64_t at = far + (uint64_t)(large ? 1 : count) * whole; const uint64_t larges = at; at += (uint64_t)(large ? count * 2 : 0) * big;
+    for (int i = 0; i < plan.images; ++i) {
+        const struct fg_image *const p = &plan.image[i]; struct old_picture *const o = &image[i]; static const uint8_t bytes[4] = { 4, 1, 2, 8 };
+        if (i < FG_WORK) { *o = (struct old_picture){ i < FG_OURS ? picture[i] : far + (uint64_t)(large ? 0 : i - FG_OURS) * whole, as->width, as->height, as->pitch, as->ten, as->tiled, as->neo }; continue; }
+        *o = (struct old_picture){ at, p->width, p->height, UP(p->width, p->format == FG_R8 ? 256 : p->format == FG_R16F ? 128 : 64), 0, 0, 0 }; at += UP((uint64_t)o->pitch * o->height * bytes[p->format], 0x1000);
+    }
+    if (at + FRAMES_HEAD > far + frames_old_bytes(as->width, as->height, as->pitch, count, large)) return FRAMES_ROOM;
+    for (int i = 0; i < FG_IMAGES; ++i) out->image[i] = image[i].at;
+    out->width = large ? FRAMES_LARGE : 0; out->height = high; out->pitch = out->width; out->large = large ? larges : 0;
+    for (int i = 0; i < FG_SHADERS + large; ++i) {
+        const struct ngs_header *const s = (const void *)frames_old_shader[i]; if (ng_shader_check(frames_old_shader[i], (uint32_t)(frames_old_shader_end[i] - frames_old_shader[i])) || s->address32_hi != base >> 32) return FRAMES_SHADER;
+        used = UP(used, 256); if (used + s->code_bytes + 256 > room) return FRAMES_ROOM;
+        memcpy(made + used, frames_old_shader[i] + s->header_bytes, s->code_bytes); code[i] = here + used; used += s->code_bytes + 256;
+    }
+    for (uint32_t r = 0; r < (count & 1 ? count * 2 : count); ++r) {
+        const uint32_t now = r % count, c = count & 1 ? r / count : r & 1; image[FG_GAME + c].at = picture[now]; image[FG_GAME + (c ^ 1)].at = picture[(now + count - 1) % count]; image[FG_OURS + c].at = far + (uint64_t)(large ? 0 : now) * whole; size_t numbers; int e;
+        static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, 0, NULL }; struct frames_run *const run = &out->run[r]; const uint8_t colour = FG_COLOUR;
+        PUT(&m, PACKET(0x46, 1, 0), 0x407); old_wait(&m, base + FRAMES_FENCE); PUT(&m, PACKET(0x58, 6, 0), 0x82003fc0, whole >> 8, 0, (uint32_t)(picture[now] >> 8), (uint32_t)(picture[now] >> 40), 10); old_fresh(&m); old_note(&m, base + FRAMES_CLOCK, 3);      /* as in frames_crt_old */
+        for (int i = 0; i <= plan.passes[c]; ++i) {
+            const int end = i == plan.passes[c];
+            if (large && (i == plan.first[c] || end)) {        /* the game's own first, then the one in between */
+                const struct old_picture *const from = &image[end ? FG_OURS + c : FG_GAME + c], to = { larges + (uint64_t)(now + (end ? 0 : count)) * big, FRAMES_LARGE, high, FRAMES_LARGE, as->ten, as->tiled, as->neo }; const uint32_t number[8] = { as->width, as->height, to.width, to.height };
+                if ((e = old_job(&m, FG_SHADERS, code[FG_SHADERS], number, sizeof(number), &from, &colour, 1, &to, FG_COLOUR, ng_groups(to.width, 8), ng_groups(to.height, 8), made, &used, room, &numbers))) return e;
+            }
+            if (i == plan.first[c] || end) { old_note(&m, base + FRAMES_CLOCK + 8, 3); old_wait(&m, base + FRAMES_DONE); old_fresh(&m); if (end) { run->words_all = run->words_more = (uint32_t)(m.w.at - words); run->marks_all = run->marks_more = m.marked; break; } run->words_first = (uint32_t)(m.w.at - words); run->marks_first = m.marked; }
+            const struct fg_pass *const p = &plan.pass[c][i]; const struct old_picture *in[FG_INPUTS]; uint8_t format[FG_INPUTS]; for (int k = 0; k < p->inputs; ++k) { in[k] = &image[p->input[k]]; format[k] = plan.image[p->input[k]].format; }
+            if ((e = old_job(&m, p->shader, code[p->shader], &p->number[0].u, sizeof(p->number), in, format, p->inputs, &image[p->output], plan.image[p->output].format, p->across, p->down, made, &used, room, &numbers))) return e;
+            if (i + 1 == plan.passes[c]) out->when[r] = here + numbers + 48;
+            if (i + 1 != plan.passes[c] || large) { if (i + 1 != plan.first[c] || large) { old_wait(&m, base + FRAMES_FENCE); old_fresh(&m); } }
+        }
+        run->raise = m.count; used = UP(used, 64); if (m.w.overflow || used + run->words_all * 4u + m.marked * 4u > room) return FRAMES_ROOM;
+        memcpy(made + used, words, run->words_all * 4u); run->words = here + used; used += run->words_all * 4u;
+        memcpy(made + used, marks, m.marked * 4u); run->marks = here + used; used += m.marked * 4u;
+    }
+    out->size = used; return FRAMES_OK;
+}
+
 /* Some games say 10 bits a colour and store 8. With 8 the top byte is how solid the pixel is, with 10 it is two such bits and the upper six
  * of a colour. Some games leave anything at all there (MARVEL Tokon), so when that does not tell, the colours do: read the right way,
  * neighbours are alike. Four pixels in a row lie side by side in memory */

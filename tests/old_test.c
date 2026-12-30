@@ -6,7 +6,7 @@
 #include "gcn.h"
 static int bad; static void check(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); bad += !ok; }
 static unsigned char *load(const char *name, uint32_t *w, uint32_t *h) { FILE *f = fopen(name, "rb"); if (!f || fscanf(f, "P6 %u %u 255", w, h) != 2) { printf("no %s\n", name); exit(1); } fgetc(f); unsigned char *p = malloc((size_t)*w * *h * 3); if (fread(p, 3, (size_t)*w * *h, f) != (size_t)*w * *h) exit(1); fclose(f); return p; }
-static struct gcn_image screen(uint64_t at, const struct frames_old *as) { struct gcn_image i = { at, as->width, as->height, (uint32_t)as->ten, *as }; return i; }
+static struct gcn_image screen(uint64_t at, const struct frames_old *as) { struct gcn_image i = { at, as->width, as->height, (uint32_t)as->ten, 0, *as }; return i; }
 int main(int argc, char **argv) {
     unsigned char *const block = mmap((void *)0x280000000ull, FRAMES_CRT_BYTES, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0), *const picture = mmap((void *)0x300000000ull, 0x2200000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_NORESERVE, -1, 0);
     if (block != (void *)0x280000000ull || picture != (void *)0x300000000ull) { puts("FAIL no place"); return 1; }
