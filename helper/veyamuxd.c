@@ -98,7 +98,7 @@ static pid_t process(const char *id) {              /* the game with this title 
     free(all); return found;
 }
 enum { FG_OFF, FG_START, FG_LINK, FG_SET, FG_RUNS };
-static struct { char id[VEYD_TITLE + 1]; int vast, look_of, state, tries, waits, said, again; unsigned ms, age, next, look; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; int busy; } fg;
+static struct { char id[VEYD_TITLE + 1]; int vast, look_of, state, tries, waits, said, again, placed; unsigned ms, age, next, look; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; int busy; } fg;
 static int room_of(const char *id, const char *file, uint64_t base, struct hook_place *at, int *codes, int *datas) {     /* from the head of the file */
     static const char *const places[] = { "/mnt/sandbox/%s_000/app0/%s", "/mnt/sandbox/%s_001/app0/%s", "/system_ex/app/%s/%s", "/user/app/%s/%s" };
     int said = -9;
@@ -114,6 +114,12 @@ static int room_of(const char *id, const char *file, uint64_t base, struct hook_
         return 0;
     }
     return said;
+}
+/* a program that was made for one place: its tables count from 0 (imports.h) */
+static void fg_place(void) {
+    static const char *const places[] = { "/mnt/sandbox/%s_000/app0/eboot.bin", "/mnt/sandbox/%s_001/app0/eboot.bin", "/system_ex/app/%s/eboot.bin", "/user/app/%s/eboot.bin" }; uint64_t at = 0;
+    for (size_t i = 0; i < sizeof(places) / sizeof(places[0]); ++i) { char path[256]; unsigned char head[0x2000]; snprintf(path, sizeof(path), places[i], fg.id); FILE *f = fopen(path, "rb"); if (!f) continue; const size_t n = fread(head, 1, sizeof(head), f); fclose(f); at = room_lowest(head, n); if (at) record("fg: this program is made for one place, %llx", (unsigned long long)at); fg.placed = 1; break; }
+    imports_lowest(at);
 }
 static void fg_end(const char *why, int number) { record("fg: %s (%d)", why, number); fg.state = FG_OFF; }
 static const char *const looks[] = { "frame generation", "CRT-Geom", "CRT-Lottes", "CRT-Easymode", "zfast-CRT", "LCD" };
@@ -154,12 +160,14 @@ static int fg_slots(const struct import *all, int n) {
 static void fg_names(const struct import *all, int n) {      /* what the game uses instead, for the log */
     char text[400] = ""; size_t m = 0; for (int i = 0; i < n && m < sizeof(text); ++i) m += (size_t)snprintf(text + m, sizeof(text) - m, " %s (%s)", import_names[all[i].kind], all[i].module);
     record("fg: it uses%s", n > 0 ? text : " none of the functions that are known");
+    for (int i = 0; i < n && i < 12; ++i) if (!all[i].system && (!all[i].slot || !all[i].linked)) record("fg:   %s: the table has %llx, the module lies at %llx and is %llx large; the pointer %llx leads to %llx", import_names[all[i].kind], (unsigned long long)all[i].raw, (unsigned long long)all[i].base, (unsigned long long)all[i].size, (unsigned long long)all[i].slot, (unsigned long long)all[i].target);
 }
 /* the program is there within moments; then the console fills its pointers in. A game whose engine is a module of its own calls the console from there; and one
  * whose own code cannot be read has such modules too, with room behind theirs */
 static void fg_link(void) {
     static struct import all[64]; struct own own[24]; int modules, detail = 0, n = imports_find(fg.game, all, 64, &modules, IMPORTS_PROGRAM), there; if (n < 0) return;
     if (fg.age < fg.next) return;
+    if (!fg.placed) { fg_place(); if (fg.placed || fg.age < 2000) return; }      /* (then the tables are read anew) */
     there = fg_slots(all, n);
     if (there == 1) return;
     if (!there) {                                   /* (the list of modules changes while a game starts, so two looks have to agree) */
@@ -236,7 +244,7 @@ static void fg_step(unsigned ms) {
         if (!hook_alive(fg.game)) {                 /* (Grand Theft Auto IV: a small program first, which starts the game itself) */
             if (fg.again >= 3) { fg_end("the game ended while it started, before anything was changed", fg.again); return; }
             if (!fg.again++) record("fg: process %d ended while it started; is there another?", (int)fg.game);
-            const struct hook_place was = fg.at; memset(&fg.at, 0, sizeof(fg.at)); fg.at.kind = was.kind; fg.at.cut = was.cut; fg.at.early = was.early; fg.at.alone = was.alone; fg.tries = fg.waits = 0; fg.next = 0; fg.age = 0; fg.state = FG_START;
+            const struct hook_place was = fg.at; memset(&fg.at, 0, sizeof(fg.at)); fg.at.kind = was.kind; fg.at.cut = was.cut; fg.at.early = was.early; fg.at.alone = was.alone; fg.at.want = was.want; fg.tries = fg.waits = 0; fg.next = 0; fg.age = 0; fg.state = FG_START;
         } else if (fg.age > 20000) { if (fg.waits) record("fg: %s", hook_seen()); fg_end("the game was not ready in time", fg.waits); } else fg_link();
         return;
     }

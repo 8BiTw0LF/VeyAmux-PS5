@@ -11,11 +11,14 @@ struct import {
     int kind, system;                               /* system: the module is the console's own, not the game's */
     char module[64];
     uint64_t base, slot, target;                    /* slot: the pointer the calls go through; 0: imported, but no slot was found */
+    uint64_t raw, size;                             /* as the table has it, and how large the module is (for the log) */
     int linked;                                     /* the slot points out of the module: the console has filled it in */
 };
 /* How many were found (at most `most` are given), or -1: the tables could not be read. modules: how many were looked through. IMPORTS_PROGRAM:
  * just the game's own program, the first in the list; the rest of the list is not touched (it changes while a game starts). */
 enum { IMPORTS_ALL, IMPORTS_PROGRAM, IMPORTS_OWN };  /* the last: the program and the modules it brought along, not the console's. Only while the game is held still */
+/* Some older PS4 games are made for one place (0x400000 most often), and their tables count from 0, not from where the program begins. at: where the first part of its file wants to lie; 0: anywhere */
+void imports_lowest(uint64_t at);
 int imports_find(pid_t pid, struct import *out, int most, int *modules, int which);
 struct own { uint64_t base; char path[128]; };      /* a module the game brought along, as "sce_module/libc.prx": from the game's folder on, or its name alone */
 int imports_own(pid_t pid, struct own *out, int most);          /* the program itself comes first, as "eboot.bin"; only while the game is held still */

@@ -6,7 +6,7 @@
 #include <sys/mman.h>
 #include "gcn.h"
 static int bad; static void check(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); bad += !ok; }
-static uint32_t W = 1280, H = 720; static uint64_t base, far; static struct frames f; static struct old_gpu g = { .runs = 1 };
+static uint32_t W = 1280, H = 720; static uint64_t base, far; static struct frames f; static struct old_gpu g = { .runs = 1 };       /* (its shaders are run) */
 static unsigned char *load(const char *name) { FILE *const o = fopen(name, "rb"); uint32_t w, h; if (!o || fscanf(o, "P6 %u %u 255", &w, &h) != 2) { printf("no %s\n", name); exit(1); } fgetc(o); W = w; H = h; unsigned char *const p = malloc((size_t)w * h * 3); if (fread(p, 3, (size_t)w * h, o) != (size_t)w * h) exit(1); fclose(o); return p; }
 static struct gcn_image as_image(uint64_t at, const struct frames_old *as, uint32_t w, uint32_t h, uint32_t pitch) { struct gcn_image i = { .at = at, .width = w, .height = h, .ten = (uint32_t)as->ten, .as = *as }; i.as.width = w; i.as.height = h; i.as.pitch = pitch; return i; }
 static uint32_t rgb(const struct gcn_image *i, uint32_t x, uint32_t y) { const uint32_t v = *gcn_pixel(i, x, y); return i->ten ? (v >> 2 & 255) | (v >> 12 & 255) << 8 | (v >> 22 & 255) << 16 : v & 0xffffff; }
@@ -22,7 +22,7 @@ int main(int argc, char **argv) {
     if (block != (void *)0x280000000ull || pictures != (void *)0x300000000ull) { puts("FAIL no place"); return 1; }
     base = (uint64_t)block; far = base + FRAMES_HEAD; const uint64_t picture[4] = { 0x300000000ull, 0x302000000ull, 0x304000000ull, 0x306000000ull };
     unsigned char *a = NULL, *b = NULL, *want = NULL; if (argc > 3) { a = load(argv[1]); b = load(argv[2]); want = load(argv[3]); }
-    for (int way = argc == 2 ? atoi(argv[1]) : 0; way < (argc > 3 ? 1 : argc == 2 ? atoi(argv[1]) + 1 : 4); ++way) {   /* as on a PS4; a PS4 Pro, 10 bits, three pictures, large; row by row; a PS4, large */
+    for (int way = argc == 2 ? atoi(argv[1]) : getenv("ONLY_PANEL") ? 9 : 0; way < (argc > 3 ? 1 : argc == 2 ? atoi(argv[1]) + 1 : 4); ++way) {   /* as on a PS4; a PS4 Pro, 10 bits, three pictures, large; row by row; a PS4, large */
         const struct frames_old as = { W, H, (W + 127) & ~127u, way != 2, way == 1, way == 1 }; const uint32_t count = way == 1 ? 3 : 2; const int large = way == 1 || way == 3; char text[200];
         const int e = frames_build_old(&as, large, base, far, picture, count, block + FRAMES_MADE, &f); if (e) { printf("     %d\n", e); check(0, "laid out"); continue; }
         printf("     %zu bytes, %u and %u words, %u marks, block %u KiB\n", f.size, f.run[0].words_first, f.run[0].words_all, f.run[0].marks_all, frames_old_bytes(W, H, as.pitch, count, large) >> 10); memset(block, 0, 0x200); const char *wrong = NULL;
@@ -36,6 +36,21 @@ int main(int argc, char **argv) {
         if (argc > 4) { FILE *const o = fopen(argv[4], "wb"); fprintf(o, "P6 %u %u 255\n", w, h); for (uint32_t y = 0; y < h; ++y) for (uint32_t x = 0; x < w; ++x) { const uint32_t v = rgb(&mid, x, y); fwrite(&v, 1, 3, o); } fclose(o); }
         snprintf(text, sizeof(text), "%s%s, on the PS4's chip: finished, in order%s", way == 1 ? "a PS4 Pro's pictures, 10 bits, three of them" : way == 2 ? "pictures row by row" : "a PS4's pictures", large ? ", made as large as the screen" : "", want ? ", as Vulkan makes them" : ", and between the two");
         check(!wrong && (want ? off < .6 && over < all / 100 : off < still * (large ? .5 : .3) && self < (large ? 6 : 1)), text);
+    }
+    for (int large = 0; large < 2 && argc == 1; ++large) {      /* the small panel, over ours and the game's own: there, and nowhere else */
+        const struct frames_old as = { W, H, (W + 127) & ~127u, 1, 0, 0 }; frames_panel(1); const char *wrong = frames_build_old(&as, large, base, far, picture, 3, block + FRAMES_MADE, &f) ? "not laid out" : NULL; frames_panel(0); uint32_t in[4] = { 0 }, out[4] = { 0 };
+        struct gcn_image im[3]; for (uint32_t i = 0; i < 3; ++i) im[i] = as_image(picture[i], &as, W, H, as.pitch);
+        if (!wrong) for (uint32_t i = 0; i < 128; ++i) ((uint32_t *)f.panel)[i] = 0xffffffffu;      /* (every dot white) */
+        for (int alone = 0; alone < 2 && !wrong; ++alone) {
+            for (int t = 0; t < 2; ++t) for (uint32_t y = 0; y < H; ++y) for (uint32_t x = 0; x < W; ++x) set(&im[t], x, y, 90, 60, 30);
+            if (alone) wrong = play(6 + 1, 1); else { wrong = play(0, 0); if (!wrong) wrong = play(4, 1); }
+            const uint32_t w = large ? f.width : W, h = large ? f.height : H, s = h < 1080 ? 2 : h / 540; const uint64_t one = frames_old_picture(large ? f.pitch : as.pitch, h);
+            const struct gcn_image ours = as_image((large ? f.large : f.image[FG_OURS]) + one, &as, w, h, large ? f.pitch : as.pitch), own = large ? as_image(f.large + 4 * one, &as, w, h, f.pitch) : im[1];
+            for (int k = 0; k < 2 && !wrong; ++k) { const struct gcn_image *const p = k ? &own : &ours; if (alone && !k) continue; for (uint32_t y = 0; y < 60 * s; ++y) for (uint32_t x = 0; x < 170 * s; ++x) { const int there = x >= 16 * s && x < 144 * s && y >= 16 * s && y < 48 * s, white = (rgb(p, x, y) & 255) > 200; if (there) in[alone * 2 + k] += !white; else out[alone * 2 + k] += (rgb(p, x, y) & 255) != 90; } }
+        }
+        for (int k = 0; k < 4; ++k) if (in[k] || out[k]) { printf("     %d: %u missing, %u where there should be none\n", k, in[k], out[k]); wrong = "a panel that is not whole"; }
+        if (wrong) printf("     %s\n", wrong);
+        check(!wrong, large ? "the panel over large pictures, with ours and without" : "the panel over ours and over the game's own, and alone");
     }
     if (argc == 1) { const struct frames_old good = { 1920, 1080, 1920, 1, 0, 0 }, huge = { 3840, 2160, 3840, 1, 1, 1 }, odd = { 1920, 1080, 1984, 1, 0, 0 }; uint64_t off[2] = { picture[0], picture[1] + 0x100 };
         check(frames_build_old(&good, 1, base, far, picture, 4, block + FRAMES_MADE, &f) == FRAMES_OK && frames_build_old(&huge, 0, base, far, picture, 3, block + FRAMES_MADE, &f) == FRAMES_OK && frames_build_old(&huge, 1, base, far, picture, 2, block + FRAMES_MADE, &f) == FRAMES_SIZE && frames_build_old(&odd, 0, base, far, picture, 2, block + FRAMES_MADE, &f) == FRAMES_SIZE && frames_build_old(&good, 0, base, far, picture, 1, block + FRAMES_MADE, &f) == FRAMES_SIZE &&

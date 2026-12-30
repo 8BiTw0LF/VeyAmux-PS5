@@ -306,17 +306,17 @@ OLD static uint32_t old_place(const volatile uint32_t *w, uint32_t n) {
  * picture for one of the game's: *more words at *then are a list of its own for the second one, which is to show the game's (*second) */
 struct shown { uint64_t then; uint32_t more, to, second; };
 OLD static uint32_t old_work(struct hook *s, struct lists *l, struct shown *show, uint32_t count, const volatile uint64_t *at, const volatile uint32_t *size, const volatile uint64_t *constants, const volatile uint32_t *constant_size, uint32_t now) {
-    const uint32_t all = s->count; const int fg = !s->crt && (s->fg || s->run == 1), pair = fg && s->last == (now ? now : all) - 1, odd = !s->crt && all & 1; const uint32_t half = pair ? s->half ^ 1 : 0; const struct frames_run *const p = &s->program[odd && half ? now + all : now];
-    volatile uint32_t *const done = (volatile uint32_t *)(s->block + FRAMES_DONE); const int whole = s->crt ? s->run == 2 : pair; const uint32_t n = whole ? p->words_all : s->crt || fg ? p->words_first : p->words_more, marks = whole ? p->marks_all : s->crt || fg ? p->marks_first : p->marks_more, from = s->value;
+    const uint32_t all = s->count; const int fg = !s->crt && (s->fg || s->run == 1), pair = fg && s->last == (now ? now : all) - 1, odd = !s->crt && all & 1; const uint32_t half = pair ? s->half ^ 1 : 0; const struct frames_run *const p = &s->program[!s->crt && !fg ? frames_old_alone(all) + now : odd && half ? now + all : now];
+    volatile uint32_t *const done = (volatile uint32_t *)(s->block + FRAMES_DONE); const int whole = s->crt ? s->run == 2 : pair; const uint32_t n = whole ? p->words_all : p->words_first, marks = whole ? p->marks_all : p->marks_first, from = s->value;
     s->last = NONE; if (!n) return 0;
     fresh(done, 4); if ((int32_t)(from - *done) > (int32_t)(p->raise * (s->crt ? 6 : 3))) { ++s->late; return 0; }
-    const uint32_t last = count - 1, words = size[last] / 4; const volatile uint32_t *const w = (const volatile uint32_t *)at[last]; const uint32_t place = old_place(w, words), rest = words - place;
-    if (place == words || (!place && constants && constant_size && constants[last] && constant_size[last])) { ++s->odd; return 0; }
+    const uint32_t last = count ? count - 1 : 0, words = count ? size[last] / 4 : 64; const volatile uint32_t *const w = count ? (const volatile uint32_t *)at[last] : 0; const uint32_t place = count ? old_place(w, words) : 0, rest = words - place;      /* (no lists: the game asks for its picture itself, and the place is ours to make) */
+    if (place == words || (!place && count && constants && constant_size && constants[last] && constant_size[last])) { ++s->odd; return 0; }
     const uint32_t two = pair && s->run == 2, second = (n + rest + 15) & ~15u; if ((two ? second + rest : n + rest) * 4 > FRAMES_ROOM_BYTES) { ++s->full; s->run = 0; return 0; }
     volatile uint32_t *const out = (volatile uint32_t *)(s->block + FRAMES_RING + (uint64_t)(s->made & 7) * FRAMES_ROOM_BYTES); const volatile uint32_t *const from_us = (const volatile uint32_t *)p->words, *const mark = (const volatile uint32_t *)p->marks;
     for (uint32_t i = 0; i < n; ++i) out[i] = from_us[i];
     for (uint32_t i = 0; i < marks; ++i) out[mark[i] & 0xffff] = from + (mark[i] >> 16);
-    for (uint32_t i = 0; i < rest; ++i) { out[n + i] = w[place + i]; if (two) out[second + i] = w[place + i]; }
+    for (uint32_t i = 0; i < rest; ++i) { const uint32_t v = count ? w[place + i] : i ? i == 1 ? 0x68750777u : 0 : 0xc03e1000u; out[n + i] = v; if (two) out[second + i] = v; }
     fresh(out, (two ? second + rest : n + rest) * 4);
     volatile struct lists *const to = l; for (uint32_t i = 0; i < count; ++i) { to->at[i] = at[i]; to->size[i] = size[i]; to->constants[i] = constants ? constants[i] : 0; to->constant_size[i] = constant_size ? constant_size[i] : 0; }
     const uint32_t ours_at = place ? count : last; if (place) to->size[last] = place * 4;
@@ -339,8 +339,9 @@ OLD static uint32_t old_picture(struct hook *s, struct lists *l, struct shown *s
         const uint32_t n = size[count - 1] / 4; const volatile uint32_t *const w = (const volatile uint32_t *)at[count - 1]; const uint32_t place = old_place(w, n); s->lists = count; s->words = n; s->place = n - place;
         for (uint32_t i = 0; i < 4; ++i) { s->ends[i] = n >= 64 ? w[(place < n ? place : n - 64) + i] : 0; s->ends[4 + i] = n >= 64 ? w[n - 4 + i] : 0; }
     }
+    if (s->gauge) { volatile uint64_t about[32]; if ((int32_t)((flip_fn)s->fn_look)(s->handle, (uint64_t)about, 0, 0, 0, 0) >= 0) { const uint32_t k = s->seen_at & 31; s->seen[k][0] = (uint32_t)about[0]; s->seen[k][1] = (uint32_t)about[1]; ++s->seen_at; } }      /* as in hook_flip */
     const uint32_t now = index - s->start; if (!s->run || !s->first || now >= s->count || now >= HOOK_BUFFERS) { s->last = NONE; return 0; }
-    if (!whole) { ++s->odd; s->last = NONE; return 0; }
+    if (!whole && !(way == 2 && s->fn_give)) { ++s->odd; s->last = NONE; return 0; }
     if (s->large && s->run == 2) old_hold(s);
     return old_work(s, l, show, count, at, size, constants, constant_size, now);
 }
@@ -356,9 +357,15 @@ OLD static uint64_t old_workload(uint64_t work, uint64_t count, uint64_t at, uin
     const uint64_t said = ((workload_fn)s->fn_workload)(work, n, (uint64_t)l.at, (uint64_t)l.size, constants ? (uint64_t)l.constants : 0, constant_size ? (uint64_t)l.constant_size : 0, handle, show.to, mode, arg);
     return show.more ? ((workload_fn)s->fn_workload)(work, 1, (uint64_t)&show.then, (uint64_t)&show.more, 0, 0, handle, show.second, mode, arg) : said;
 }
-OLD static uint64_t old_video(uint64_t handle, uint64_t index, uint64_t mode, uint64_t arg, uint64_t e, uint64_t f) {      /* (the chip has finished the picture, or not: nothing of ours can be put in front) */
-    struct hook *const s = ours(); struct lists l; struct shown show; old_picture(s, &l, &show, 2, 0, 0, 0, 0, 0, (uint32_t)index, (uint32_t)mode);
-    return ((flip_fn)s->fn_video)(handle, index, mode, arg, e, f);
+/* The picture is finished, and the game asks for it itself. While pairs are shown every one of them waits for its refresh (mode 1), whatever the game wants for its own */
+OLD static uint64_t old_video(uint64_t handle, uint64_t index, uint64_t mode, uint64_t arg, uint64_t e, uint64_t f) {
+    struct hook *const s = ours(); struct lists l; struct shown show; uint64_t at = index;
+    if (old_picture(s, &l, &show, 2, 0, 0, 0, 0, 0, (uint32_t)index, (uint32_t)mode)) {
+        uint64_t said = ((submit_fn)s->fn_give)(1, (uint64_t)l.at, (uint64_t)l.size, 0, 0, handle, show.to, show.more ? 1 : mode, arg);
+        if ((int32_t)said >= 0) { if (!show.more) return said; at = show.second; mode = 1; said = ((submit_fn)s->fn_give)(1, (uint64_t)&show.then, (uint64_t)&show.more, 0, 0, handle, at, 1, arg); if ((int32_t)said >= 0) return said; }
+        s->give_said = (int32_t)said; s->run = 0;      /* (the game's own way, then) */
+    }
+    return ((flip_fn)s->fn_video)(handle, at, mode, arg, e, f);
 }
 /* 32 bits a pixel in one of the two layouts for a screen, the older chip's descriptions (frames.c) can name both */
 OLD static uint32_t old_kind(const struct hook *s, uint32_t count, const volatile uint32_t *about) {
@@ -574,6 +581,7 @@ int hook_enter(pid_t game, const struct hook_place *at, uint64_t *data, int *det
             if ((s.crt || s.alone) && !old) s.fn_flex = function(game, kernel, "sceKernelMapFlexibleMemory");
             if (old) { s.fn_neo = function(game, kernel, "sceKernelIsNeoMode"); if (s.want) { s.fn_sleep = function(game, kernel, "sceKernelUsleep"); s.fn_leave = function(game, video, "sceVideoOutUnregisterBuffers"); } } else s.fn_room = function(game, agc, "sceAgcCbNop");
         }
+        if (old && at->kind) { s.fn_give = function(game, gnm, "sceGnmSubmitAndFlipCommandBuffers"); s.fn_look = function(game, video, "sceVideoOutGetFlipStatus"); }
         if (s.want) {                               /* a PS4 game: its library may have the PS5's calls for the screen, or others: the log says which */
             static const char *const calls_of[] = { "sceVideoOutIsOutputSupported", "sceVideoOutConfigureOutput", "sceVideoOutGetResolutionStatus", "sceVideoOutGetVblankStatus", "sceVideoOutConfigureOutputMode_", "sceVideoOutModeSetAny_", "sceVideoOutGetDeviceCapabilityInfo_", "sceVideoOutAddBuffer4k2kPrivilege_", "sceVideoOutConfigureOutputModeEnum" };
             for (k = 0; k < (int)(sizeof(calls_of) / sizeof(calls_of[0])); ++k) if (function(game, video, calls_of[k])) s.more_calls |= 1u << k;

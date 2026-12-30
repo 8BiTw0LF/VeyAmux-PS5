@@ -197,7 +197,7 @@ static int step(unsigned ms) {
             if (d.h.flips < 128) return 1;
             if (d.h.fn_neo && !d.neo) { if (!door(DOOR_CALL, d.h.fn_neo, NULL, 0, 0, 0)) return 1; d.neo = d.h.door.said == 1 ? 2 : 1; say("%s", d.neo > 1 ? "it runs as on a PS4 Pro" : "it runs as on a PS4"); }
             say("shown by %u, %u and %u calls; %u lists, the last of %u words, the console's place %u from its end, there %08x %08x %08x %08x, at the end %08x %08x %08x %08x", d.h.ways[0], d.h.ways[1], d.h.ways[2], d.h.lists, d.h.words, d.h.place, d.h.ends[0], d.h.ends[1], d.h.ends[2], d.h.ends[3], d.h.ends[4], d.h.ends[5], d.h.ends[6], d.h.ends[7]);
-            if (d.h.ways[2] > d.h.ways[0] + d.h.ways[1]) { d.sets = d.h.sets; over("this PS4 game shows its pictures without the chip's help: nothing can be put into it yet", (long)d.h.ways[2]); return 1; }
+            if (d.h.ways[2] > d.h.ways[0] + d.h.ways[1]) { if (!d.h.fn_give) { d.sets = d.h.sets; over("this PS4 game asks for its pictures itself, and the console has no call for ours", (long)d.h.ways[2]); return 1; } say("it asks for its pictures itself: ours go to the chip as lists of their own"); }
         }
         const int may = d.h.block && d.h.first ? kernel_get_vmem_protection(d.game, (intptr_t)d.h.data[0], 16) : 0; if (d.h.block && d.h.first && (may < 0 || !(may & PROT_READ)) && d.age < 5000 && !(known.mark && (d.blind = 1, known.mark == mark_of()))) return 1;     /* (a game that starts may not have laid them out yet) */
         d.sets = d.h.sets; if (d.look < 0) { say("nothing is drawn in this game: only a screen of 120 Hz (offered: %d)", d.h.offers); go(ONLY); return 1; }
@@ -298,6 +298,7 @@ static int step(unsigned ms) {
         say("sent and read back; the game makes %.1f a second; the graphics chip starts, unseen", (double)d.usual); go(WORK); d.made = d.h.made; d.few = d.h.few; if (run(1) != 0) over("it could not be started", 0);
         return 1; }
     case WORK:
+        if (d.h.give_said) { over("the console did not take our commands", (long)d.h.give_said); return 1; }
         if (d.h.full) { over("the game has no room for our commands", (long)d.h.made); return 1; }
         if (d.h.odd > PICTURES && d.h.made - d.made < PICTURES / 4) { say("%u lists, the last of %u words, there %08x %08x, at the end %08x %08x %08x %08x", d.h.lists, d.h.words, d.h.ends[0], d.h.ends[1], d.h.ends[4], d.h.ends[5], d.h.ends[6], d.h.ends[7]); over("the console's place in its commands was not found", (long)d.h.odd); return 1; }
         const uint32_t enough = d.sure ? 30u : d.h.old ? (uint32_t)PICTURES : 60u;
@@ -373,7 +374,7 @@ static int step(unsigned ms) {
             if (d.h.old && !d.fg) {
                 if (!d.asked) d.wish = d.h.wish;
                 if (d.h.twice || d.free) { if (!door(DOOR_CALL, d.h.fn_rate, NULL, 0, d.h.handle, own())) return 1; d.free = d.h.twice != 0; }
-                if (run(d.h.large ? 2 : 0) != 0) { over("it could not be shown", 0); return 1; }
+                if (run(d.h.large || d.frames.panel ? 2 : 0) != 0) { over("it could not be shown", 0); return 1; }
                 if (!d.seconds) say("%d Hz, the game wants pace %d and makes %.1f; its own pictures%s", d.h.twice ? 120 : 60, d.wish, (double)d.usual, d.h.large ? ", made large" : "");
                 go(WATCH); d.slow = d.fast = 0; return 1;
             }
@@ -415,7 +416,7 @@ static int step(unsigned ms) {
         }
         if (d.h.old && !d.look && !d.fg && d.probe < 5) {          /* its own pictures: is there a place for ours by now? */
             if (d.h.wish != d.wish) { go(SHOW); d.part = 3; return 1; }
-            if (!d.h.run && d.h.large) { over("no room for our commands", (long)d.h.full); return 1; }
+            if (!d.h.run && (d.h.large || d.frames.panel)) { over(d.h.give_said ? "the console did not take our commands" : "no room for our commands", d.h.give_said ? (long)d.h.give_said : (long)d.h.full); return 1; }
             if (!d.asked && d.clock < 1000) return 2;
             if (d.h.large && d.seconds % 10 == 0) {
                 if (!door(DOOR_GET, d.h.block + FRAMES_CLOCK, NULL, 16, 0, 0)) return 1;
@@ -436,7 +437,7 @@ static int step(unsigned ms) {
             return 2;
         }
         if (d.look) {                               /* what the chip needs for it is asked now and then: no need to take it away to see that */
-            if (!d.h.run) { over("the game has no room for our commands", (long)d.h.full); return 1; }
+            if (!d.h.run) { over(d.h.give_said ? "the console did not take our commands" : "the game has no room for our commands", d.h.give_said ? (long)d.h.give_said : (long)d.h.full); return 1; }
             if (!d.asked && d.clock < (d.seconds < 5 ? 1000 : 10000)) return 2;
             if (!door(DOOR_GET, d.h.block + FRAMES_CLOCK, NULL, 16, 0, 0)) return 1;
             uint64_t two[2]; memcpy(two, came, 16); const float cost = two[1] > two[0] ? (float)(two[1] - two[0]) / 1e5f : 0.f, now = (float)(d.h.flips - d.flips) * 1000.f / (float)(d.clock ? d.clock : 1);
@@ -475,7 +476,7 @@ static int step(unsigned ms) {
         ++d.seconds; if (d.seconds == 5 || d.seconds == 30 || d.seconds % 300 == 0) say("after %u s: the game %.1f a second, %u shown, %u left out, %u lists of our own", d.seconds, (double)now, d.h.shown, d.h.late, d.h.mine);
         if (d.seconds >= 5 && !d.learned) d.learned = 1;
         if (d.h.missed) { over("the game's list of commands did not come as it was seen to", (long)d.h.mine); return 1; }
-        if (!d.h.run) { over("the game has no room for our commands", (long)d.h.full); return 1; }
+        if (!d.h.run) { over(d.h.give_said ? "the console did not take our commands" : "the game has no room for our commands", d.h.give_said ? (long)d.h.give_said : (long)d.h.full); return 1; }
         if (d.h.old && d.screen == 1 && now > 40.f) { d.usual = now; d.soon = 0; go(SHOW); d.part = 0; return 1; }      /* (then ours have no place) */
         if (d.h.old && d.screen == 1 && d.wish < 1) { if (!d.soon) d.soon = 10; if (++d.waits >= d.soon) { d.probe = 5; d.waits = 0; d.soon = d.soon < 60 ? d.soon * 2 : 120; } }
         else if (d.pace == 1 && d.wish < 1) { if (!d.soon) d.soon = 5; if (++d.waits >= d.soon) { d.probe = 1; d.waits = 0; d.soon = d.soon < 15 ? d.soon * 2 : 30; } }

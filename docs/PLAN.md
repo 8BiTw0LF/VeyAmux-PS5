@@ -86,7 +86,7 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
      også når der står indstillinger bagefter). Fra VCFG (MIT): kommandoernes rækkefølge, T#/V#/S# og Pro-bitten; fra OpenGNM (MIT): hvordan billedet ligger (kontrolleret mod dens
      kode for alle felter i fire størrelser). Shaderne er de samme, oversat til GFX7 (`built/ps4`, `tools/ps4-shaders.patch`). `tests/gcn.h` kører dem for alvor: højst 0,4 af 255 fra
      Vulkan i snit. Om billedet ligger som på PS4 eller PS4 Pro, spørges konsollen om, og billedet selv skal sige det samme. Først usynligt, så sammenlignet, så vist. **Ikke prøvet på en konsol.**
-   - Spil, der viser billedet med `sceVideoOutSubmitFlip` fra processoren, kan ikke få det endnu; loggen siger det.
+   - Spil, der selv beder om billedet med `sceVideoOutSubmitFlip` (The Order: 1886), får vores arbejde som en liste for sig (hjælper 0.38).
 3d. **Én indgang til alle PS5-spil** (28. december 2026). Krogen leder nu både efter funktionerne og efter plads i spillets egne moduler (`imports_own`, `struct hook_place`), ikke kun i
    `eboot.bin`. GTA VI's egen kode kan ikke læses, men dens `libc.prx` og lignende kan muligvis (ViceTuner bruger den plads på 14.42). Sidetabellerne røres ikke (`HOOK_BY_TABLES` = 0). **Ikke
    prøvet på en konsol.** Hvert modul, plads og grund står i loggen (`fg:`). Tilbage: spil der viser billedet fra processoren.
@@ -203,6 +203,10 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
      - Med store billeder vises spillets egne buffere aldrig, så det kan ikke selv mærke, hvor langt skærmen er: det holdes i stedet igen, når for meget venter (`old_hold`).
      - Siger konsollen nej til 4K (et spil, der kører som på en almindelig PS4), bruges frame generation uden opskalering; koden står i loggen.
      - 120 Hz bruges, hvis konsollens bibliotek til PS4-spil har samme kald som til PS5-spil og tilbyder det; loggen siger, hvilke kald der er. Ellers er 60 Hz grænsen: 30 bliver til 60, og et spil på 60 får kun opskalering, indtil det falder.
+   - **30/12 kl. 22, de første PS4-logge (hjælper 0.38):** HUD-lås, R3 og SGSR 1 i retro virker på konsollen; ingen af de to PS4-spil fik frame generation.
+     - *The Order: 1886:* krogen kom ind, men spillet viser alle sine billeder med `sceVideoOutSubmitFlip` (mode 3). `old_video` sender nu vores arbejde med `sceGnmSubmitAndFlipCommandBuffers`, med en plads til konsollen, vi selv laver (NOP `c03e1000 68750777`, 64 ord). Siger konsollen nej, bruges spillets egen vej.
+     - *Watch Dogs:* mindst én af pegepindene blev ikke fundet. Den sandsynlige grund er, at ældre PS4-programmer er lavet til ét sted (`0x400000`), så deres tabeller tæller fra 0: `room_lowest` læser det fra filens hoved. *Ikke bekræftet:* findes pegepinden stadig ikke, skriver loggen tabellens tal.
+     - *Panelet* er med i PS4-spil, også med CRT, og også når ingen af vores billeder vises.
    - **Opskalering er kun til PS4-spil, retro, film og streams.** PS5-spillene i loggene tegner alle 3840 x 2160 selv. Retrospil har SGSR 1 som eneste valg ved siden af skarpe punkter og CRT (`Crt::enlarge`), også sammen med frame generation.
    - **Næste:** en log fra PS4-spil på konsollen. Og 40 billeder i sekundet jævnt på VRR.
    - Prøvet på pc: `tests/frames_test.c` og `tests/director_test.c` med et opdigtet spil, en model af chippen og af skærmen, og 14 slags fejl.

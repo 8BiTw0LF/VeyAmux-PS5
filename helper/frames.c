@@ -242,6 +242,23 @@ static int old_pass(struct making *m, int look, uint64_t code, const struct old_
         PACKET(0x15, 4, 1), ng_groups(to->width, 8), ng_groups(to->height, 8), 1, 1);
     return m->w.overflow ? FRAMES_ROOM : FRAMES_OK;
 }
+struct old_panel { uint64_t code, numbers; uint32_t scale; };     /* the small panel: numbers and dots once, a table for each picture it goes over */
+static int old_panel_lay(struct old_panel *p, uint64_t base, uint32_t height, int ten, unsigned char *made, size_t *used, size_t room, uint64_t *dots) {
+    const struct ngs_header *const s = (const void *)frames_old_shader[FG_SHADERS + 1]; const uint64_t here = base + FRAMES_MADE; if (ng_shader_check(frames_old_shader[FG_SHADERS + 1], (uint32_t)(frames_old_shader_end[FG_SHADERS + 1] - frames_old_shader[FG_SHADERS + 1])) || s->address32_hi != base >> 32) return FRAMES_SHADER;
+    const size_t code = UP(*used, 256), numbers = UP(code + s->code_bytes + 256, 64); if (numbers + 1040 > room) return FRAMES_ROOM;
+    p->scale = height < 1080 ? 2 : height / 540; const struct { uint32_t left, top, scale; float light; } number = { p->scale * 16, p->scale * 16, p->scale, ten ? .58f : .9f };
+    memcpy(made + code, frames_old_shader[FG_SHADERS + 1] + s->header_bytes, s->code_bytes); memcpy(made + numbers, &number, sizeof(number)); p->code = here + code; p->numbers = here + numbers; *dots = here + numbers + 16; *used = numbers + 1040; return FRAMES_OK;
+}
+static int old_panel_draw(struct making *m, const struct old_panel *p, const struct old_picture *to, unsigned char *made, size_t *used, size_t room) {
+    const struct ngs_header *const s = (const void *)frames_old_shader[FG_SHADERS + 1]; const struct ngs_binding *const n = ng_shader_binding(s, 0), *const out = ng_shader_binding(s, 16); const size_t table = UP(*used, 64); uint32_t entry[8];
+    if (!n || !out || n->type != NGS_UNIFORM_BUFFER || out->type != NGS_STORAGE_IMAGE || s->binding_count != 2 || s->user_words != 3 || s->table_user_word != 2) return FRAMES_SHADER;
+    if (table + s->table_bytes > room) return FRAMES_ROOM;
+    *used = table + s->table_bytes; const uint32_t buffer[4] = { (uint32_t)p->numbers, (uint32_t)(p->numbers >> 32) & 0xffff, 1040, 0x00027fac }; memcpy(made + table + n->offset, buffer, 16);
+    old_image(entry, to->at, to->width, to->height, to->pitch, to->ten, to->tiled, to->neo); memcpy(made + table + out->offset, entry, 32);
+    PUT(m, PACKET(0x76, 3, 1), 0x20c, (uint32_t)(p->code >> 8), (uint32_t)(p->code >> 40), PACKET(0x76, 3, 1), 0x212, s->rsrc1, s->rsrc2, PACKET(0x76, 4, 1), 0x207, 8, 8, 1, PACKET(0x76, 4, 1), 0x240, 0, 0, (uint32_t)(m->base + FRAMES_MADE + table),
+        PACKET(0x15, 4, 1), ng_groups(PANEL_X * p->scale, 8), ng_groups(PANEL_Y * p->scale, 8), 1, 1);
+    return m->w.overflow ? FRAMES_ROOM : FRAMES_OK;
+}
 int frames_crt_old(int look, const struct frames_old *as, uint64_t base, const uint64_t *picture, uint32_t count, unsigned char *made, struct frames *out) {
     uint64_t code[2]; size_t used = 0; const uint64_t here = base + FRAMES_MADE; const size_t room = FRAMES_RING - FRAMES_MADE;
     memset(out, 0, sizeof(*out)); memset(made, 0, FRAMES_HEAD - FRAMES_MADE);
@@ -255,6 +272,7 @@ int frames_crt_old(int look, const struct frames_old *as, uint64_t base, const u
         used = UP(used, 256); if (used + s->code_bytes + 256 > room) return FRAMES_ROOM;
         memcpy(made + used, frames_old_look[k] + s->header_bytes, s->code_bytes); code[i] = here + used; used += s->code_bytes + 256;
     }
+    struct old_panel panel; if (panel_on) { const int e = old_panel_lay(&panel, base, as->height, as->ten, made, &used, room, &out->panel); if (e) return e; }
     for (uint32_t c = 0; c < count; ++c) {
         static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, 0, NULL }; struct frames_run *const run = &out->run[c]; int e;
         const struct old_picture whole = { picture[c], as->width, as->height, as->pitch, as->ten, as->tiled, as->neo }; const uint64_t bytes = (uint64_t)as->pitch * UP(as->height, 128) * 4;
@@ -263,6 +281,7 @@ int frames_crt_old(int look, const struct frames_old *as, uint64_t base, const u
         if ((e = old_pass(&m, 0, code[0], &whole, &small, made, &used, room))) return e;
         old_note(&m, base + FRAMES_CLOCK + 8, 3); old_wait(&m, base + FRAMES_DONE); old_fresh(&m); run->words_first = (uint32_t)(m.w.at - words); run->marks_first = m.marked;
         if ((e = old_pass(&m, look, code[1], &small, &whole, made, &used, room))) return e;
+        if (panel_on) { old_wait(&m, base + FRAMES_FENCE); old_fresh(&m); if ((e = old_panel_draw(&m, &panel, &whole, made, &used, room))) return e; }
         old_note(&m, base + FRAMES_CLOCK + 8, 3); old_wait(&m, base + FRAMES_DONE); old_fresh(&m); run->words_all = (uint32_t)(m.w.at - words); run->marks_all = m.marked; run->words_more = run->words_all; run->marks_more = run->marks_all; run->raise = m.count;
         used = UP(used, 64); if (m.w.overflow || used + run->words_all * 4u + m.marked * 4u > room) return FRAMES_ROOM;
         memcpy(made + used, words, run->words_all * 4u); run->words = here + used; used += run->words_all * 4u;
@@ -309,20 +328,29 @@ int frames_build_old(const struct frames_old *as, int large, uint64_t base, uint
         used = UP(used, 256); if (used + s->code_bytes + 256 > room) return FRAMES_ROOM;
         memcpy(made + used, frames_old_shader[i] + s->header_bytes, s->code_bytes); code[i] = here + used; used += s->code_bytes + 256;
     }
-    for (uint32_t r = 0; r < (count & 1 ? count * 2 : count); ++r) {
-        const uint32_t now = r % count, c = count & 1 ? r / count : r & 1; image[FG_GAME + c].at = picture[now]; image[FG_GAME + (c ^ 1)].at = picture[(now + count - 1) % count]; image[FG_OURS + c].at = far + (uint64_t)(large ? 0 : now) * whole; size_t numbers; int e;
+    const uint32_t alone = frames_old_alone(count); struct old_panel panel; if (panel_on) { const int e = old_panel_lay(&panel, base, large ? high : as->height, as->ten, made, &used, room, &out->panel); if (e) return e; }
+    for (uint32_t r = 0; r < alone + (large || panel_on ? count : 0); ++r) {
+        const int only = r >= alone; const uint32_t now = only ? r - alone : r % count, c = only ? 0 : count & 1 ? r / count : r & 1; image[FG_GAME + c].at = picture[now]; image[FG_GAME + (c ^ 1)].at = picture[(now + count - 1) % count]; image[FG_OURS + c].at = far + (uint64_t)(large ? 0 : now) * whole; size_t numbers; int e;
         static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, 0, NULL }; struct frames_run *const run = &out->run[r]; const uint8_t colour = FG_COLOUR;
         PUT(&m, PACKET(0x46, 1, 0), 0x407); old_wait(&m, base + FRAMES_FENCE); PUT(&m, PACKET(0x58, 6, 0), 0x82003fc0, whole >> 8, 0, (uint32_t)(picture[now] >> 8), (uint32_t)(picture[now] >> 40), 10); old_fresh(&m); old_note(&m, base + FRAMES_CLOCK, 3);      /* as in frames_crt_old */
         for (int i = 0; i <= plan.passes[c]; ++i) {
-            const int end = i == plan.passes[c];
+            const int end = i == plan.passes[c]; const struct old_picture shown = large ? (struct old_picture){ larges + (uint64_t)(now + (end ? 0 : count)) * big, FRAMES_LARGE, high, FRAMES_LARGE, as->ten, as->tiled, as->neo } : image[(end ? FG_OURS : FG_GAME) + c];
             if (large && (!i || end)) {                        /* the game's own first, then the one in between */
-                const struct old_picture *const from = &image[end ? FG_OURS + c : FG_GAME + c], to = { larges + (uint64_t)(now + (end ? 0 : count)) * big, FRAMES_LARGE, high, FRAMES_LARGE, as->ten, as->tiled, as->neo }; const uint32_t number[8] = { as->width, as->height, to.width, to.height };
-                if ((e = old_job(&m, FG_SHADERS, code[FG_SHADERS], number, sizeof(number), &from, &colour, 1, &to, FG_COLOUR, ng_groups(to.width, 8), ng_groups(to.height, 8), made, &used, room, &numbers))) return e;
-                if (!end) { old_note(&m, base + FRAMES_CLOCK + 8, 3); old_wait(&m, base + FRAMES_DONE); old_fresh(&m); run->words_more = (uint32_t)(m.w.at - words); run->marks_more = m.marked; }      /* (a list may end here) */
+                const struct old_picture *const from = &image[(end ? FG_OURS : FG_GAME) + c]; const uint32_t number[8] = { as->width, as->height, shown.width, shown.height };
+                if ((e = old_job(&m, FG_SHADERS, code[FG_SHADERS], number, sizeof(number), &from, &colour, 1, &shown, FG_COLOUR, ng_groups(shown.width, 8), ng_groups(shown.height, 8), made, &used, room, &numbers))) return e;
+                if (panel_on || !(end || only)) { old_wait(&m, base + FRAMES_FENCE); old_fresh(&m); }
             }
+            if (panel_on && (end || (!i && (large || only)))) {      /* over what is shown; over the game's own, where that is it, only once everything is made from it */
+                if (!large && end) { old_wait(&m, base + FRAMES_FENCE); old_fresh(&m); if ((e = old_panel_draw(&m, &panel, &image[FG_GAME + c], made, &used, room))) return e; old_wait(&m, base + FRAMES_FENCE); old_fresh(&m); }
+                if ((e = old_panel_draw(&m, &panel, &shown, made, &used, room))) return e;
+                if (!end && !only) { old_wait(&m, base + FRAMES_FENCE); old_fresh(&m); }
+            }
+            if (only) { old_note(&m, base + FRAMES_CLOCK + 8, 3); old_wait(&m, base + FRAMES_DONE); old_fresh(&m); run->words_first = run->words_all = (uint32_t)(m.w.at - words); run->marks_first = run->marks_all = m.marked; break; }
             if (i == plan.first[c] || end) { old_note(&m, base + FRAMES_CLOCK + 8, 3); old_wait(&m, base + FRAMES_DONE); old_fresh(&m); if (end) { run->words_all = (uint32_t)(m.w.at - words); run->marks_all = m.marked; break; } run->words_first = (uint32_t)(m.w.at - words); run->marks_first = m.marked; }
-            const struct fg_pass *const p = &plan.pass[c][i]; const struct old_picture *in[FG_INPUTS]; uint8_t format[FG_INPUTS]; for (int k = 0; k < p->inputs; ++k) { in[k] = &image[p->input[k]]; format[k] = plan.image[p->input[k]].format; }
-            if ((e = old_job(&m, p->shader, code[p->shader], &p->number[0].u, sizeof(p->number), in, format, p->inputs, &image[p->output], plan.image[p->output].format, p->across, p->down, made, &used, room, &numbers))) return e;
+            const struct fg_pass *const p = &plan.pass[c][i]; const struct old_picture *in[FG_INPUTS]; uint8_t format[FG_INPUTS]; uint32_t number[sizeof(p->number) / 4]; memcpy(number, p->number, sizeof(number));
+            if (panel_on && !large && p->shader == FG_BETWEEN) { const float at[3] = { 16.f * (float)panel.scale, (float)((16 + PANEL_X) * panel.scale), (float)((16 + PANEL_Y) * panel.scale) }; memcpy(&number[13], at, sizeof(at)); }      /* (it lies on the picture before) */
+            for (int k = 0; k < p->inputs; ++k) { in[k] = &image[p->input[k]]; format[k] = plan.image[p->input[k]].format; }
+            if ((e = old_job(&m, p->shader, code[p->shader], number, sizeof(number), in, format, p->inputs, &image[p->output], plan.image[p->output].format, p->across, p->down, made, &used, room, &numbers))) return e;
             if (i + 1 == plan.passes[c]) out->when[r] = here + numbers + 48;
             if (i + 1 != plan.first[c] && (i + 1 != plan.passes[c] || large)) { old_wait(&m, base + FRAMES_FENCE); old_fresh(&m); }
         }

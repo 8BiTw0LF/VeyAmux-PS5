@@ -34,8 +34,11 @@ static void *whole(uint64_t at, uint64_t size, uint64_t most) {
     all[size] = 0; return all;
 }
 
-/* the slots of the wanted symbols in one table; where[k] is the symbol's number, 0: not wanted or found already */
-static void look(uint64_t at, uint64_t size, uint32_t where[FLIP_KINDS], uint64_t slots[FLIP_KINDS]) {
+/* the slots of the wanted symbols in one table; where[k]: the symbol's numbers (a program may name a function twice, once for each library it could come from, and use only one of them), all 0: not wanted or found already */
+enum { TWICE = 4 };
+static uint64_t lowest;                             /* where the game's program wants to lie (imports.h) */
+void imports_lowest(uint64_t at) { lowest = at; }
+static void look(uint64_t at, uint64_t size, uint32_t where[FLIP_KINDS][TWICE], uint64_t slots[FLIP_KINDS]) {
     enum { ROOM = 2048 }; struct relocation *some = malloc(ROOM * sizeof(*some)); if (!some) return;
     size = size / sizeof(*some) * sizeof(*some); if (size > (96u << 20)) size = 0;
     for (uint64_t done = 0; done < size;) {
@@ -44,9 +47,9 @@ static void look(uint64_t at, uint64_t size, uint32_t where[FLIP_KINDS], uint64_
         for (uint64_t i = 0; i < part / sizeof(*some); ++i) {
             const uint32_t type = (uint32_t)some[i].info, symbol = (uint32_t)(some[i].info >> 32);
             if (!symbol || (type != JUMP_SLOT && type != GLOB_DAT && type != ADDRESS)) continue;
-            for (int k = 0; k < FLIP_KINDS; ++k) if (where[k] == symbol) { slots[k] = some[i].at; where[k] = 0; }
+            for (int k = 0; k < FLIP_KINDS; ++k) for (int q = 0; q < TWICE; ++q) if (where[k][q] == symbol) { slots[k] = some[i].at; memset(where[k], 0, sizeof(where[k])); }
         }
-        for (int k = 0; k < FLIP_KINDS; ++k) left |= where[k] != 0;
+        for (int k = 0; k < FLIP_KINDS; ++k) left |= where[k][0] != 0;
         if (!left) break;
         done += part;
     }
@@ -85,22 +88,23 @@ int imports_find(pid_t pid, struct import *out, int most, int *modules, int whic
         if (get(at + TABLES_AT, &tables, sizeof(tables)) != 0 || get(tables, &t, sizeof(t)) != 0) continue;
         ++*modules;
         struct symbol *symbols = whole(t.symbols, t.symbols_size, 64u << 20); char *names = symbols ? whole(t.names, t.names_size, 64u << 20) : NULL;
-        uint32_t where[FLIP_KINDS] = { 0 }; uint64_t slots[FLIP_KINDS] = { 0 }; int wanted[FLIP_KINDS] = { 0 }, any = 0;
+        uint32_t where[FLIP_KINDS][TWICE] = { { 0 } }; uint64_t slots[FLIP_KINDS] = { 0 }; int wanted[FLIP_KINDS] = { 0 }, any = 0;
         if (names) for (uint32_t i = 1; i < t.symbols_size / sizeof(*symbols); ++i) {
             if (symbols[i].value || symbols[i].name >= t.names_size || t.names_size - symbols[i].name < 11) continue;   /* (with a value: its own, not an import) */
             const char *name = names + symbols[i].name;
-            for (int k = 0; k < FLIP_KINDS; ++k) if (!wanted[k] && strncmp(name, codes[k], 11) == 0 && (name[11] == 0 || name[11] == '#')) { wanted[k] = any = 1; where[k] = i; }
+            for (int k = 0; k < FLIP_KINDS; ++k) if (wanted[k] < TWICE && strncmp(name, codes[k], 11) == 0 && (name[11] == 0 || name[11] == '#')) { where[k][wanted[k]++] = i; any = 1; }
         }
         free(names); free(symbols); if (!any) continue;
         look(t.calls, t.calls_size, where, slots);
-        any = 0; for (int k = 0; k < FLIP_KINDS; ++k) any |= where[k] != 0;
+        any = 0; for (int k = 0; k < FLIP_KINDS; ++k) any |= where[k][0] != 0;
         if (any) look(t.others, t.others_size, where, slots);          /* (a big game's second table is long: only when needed) */
         for (int k = 0; k < FLIP_KINDS && found < most; ++k) if (wanted[k]) {
             struct import *const o = &out[found++]; memset(o, 0, sizeof(*o)); o->kind = k; o->base = m.base;
             const char *last = strrchr(path, '/'); last = last ? last + 1 : path; const size_t length = strlen(last) < sizeof(o->module) ? strlen(last) : sizeof(o->module) - 1; memcpy(o->module, last, length);
             o->system = consoles(path);
-            if (slots[k] && slots[k] < m.size) {
-                o->slot = m.base + slots[k];
+            const uint64_t from = n ? 0 : lowest; o->raw = slots[k]; o->size = m.size;
+            if (slots[k] > from && slots[k] - from < m.size) {
+                o->slot = m.base + (slots[k] - from);
                 if (careful_read(pid, o->slot, &o->target, sizeof(o->target)) != 0) o->target = 0;
                 o->linked = o->target && (o->target < m.base || o->target >= m.base + m.size);
             }

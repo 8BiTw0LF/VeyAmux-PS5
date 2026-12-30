@@ -101,6 +101,9 @@ struct hook {                                       /* in the game's memory. Sma
      * the game's next one; refused: what the console said to the large ones; slept: how often the game was held as its pictures were more than the screen takes: it cannot see that by its own
      * buffers, which are never on the screen then. more_calls: which other calls the console's library has (for the log) */
     uint32_t want; volatile uint32_t fg, large, slept; volatile int32_t refused, leave; uint64_t fn_sleep, fn_leave; uint32_t more_calls;
+    /* some games finish a picture first and then ask for it themselves (sceVideoOutSubmitFlip; The Order: 1886): there our work goes to the chip as a list of its own, by the call that also changes
+     * the picture. give_said: what it said when it would not */
+    uint64_t fn_give; volatile int32_t give_said;
     struct frames_run program[FRAMES_PROGRAMS];
     struct door door;
 };

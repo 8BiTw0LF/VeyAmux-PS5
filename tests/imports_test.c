@@ -49,6 +49,13 @@ int main(void) {
     f[1].symbols[1].value = 99; n = imports_find(7, a, 8, &m, IMPORTS_ALL); check(n == 1 && a[0].system, "a function a module has itself is not an import"); f[1].symbols[1].value = 0;
     f[1].calls[3].at = sizeof(f[1].image) + 8; n = imports_find(7, a, 8, &m, IMPORTS_ALL); check(n == 2 && a[0].slot == 0, "a slot outside the module is not believed");
     f[1].tables[5] = 0x1234; f[2].tables[8] = 1ull << 60; n = imports_find(7, a, 8, &m, IMPORTS_ALL); check(n == 0, "broken tables are left alone");
+    {   /* an older PS4 game (Watch Dogs): made for one place, so its table counts from 0, and one function named twice, of which the second is used */
+        const char *const old[] = { "xbxNatawohc#A#B", "w3BY+tAEiQY#C#D", "w3BY+tAEiQY#E#F" }; const uint64_t wants = 0x400000; make(0, "/app0/eboot.bin", old, 3); chain(1);
+        f[0].calls[0] = (struct rel){ wants + 64, 1ull << 32 | 7, 0 }; f[0].calls[1] = (struct rel){ wants + 72, 3ull << 32 | 7, 0 }; f[0].image[8] = 0x812345678; f[0].image[9] = 0x912345678;
+        n = imports_find(7, a, 8, &m, IMPORTS_PROGRAM); x = of(a, n, FLIP_GNM); check(n == 2 && x && !x->slot && x->raw == wants + 64, "a program made for one place, taken for one that is not: nothing is believed");
+        imports_lowest(wants); n = imports_find(7, a, 8, &m, IMPORTS_PROGRAM); x = of(a, n, FLIP_GNM); const struct import *const y = of(a, n, FLIP_BUFFERS); imports_lowest(0);
+        check(n == 2 && x && x->slot == P(&f[0].image[8]) && x->linked && y && y->slot == P(&f[0].image[9]) && y->target == 0x912345678, "... and with its place known; a function that is named twice");
+    }
     chain(0); check(imports_find(7, a, 8, &m, IMPORTS_ALL) == 0 && imports_find(8, a, 8, &m, IMPORTS_ALL) == -1, "no modules; no such process");
     return bad != 0;
 }
