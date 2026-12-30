@@ -31,7 +31,9 @@ namespace vey {
 
 enum class Page { Start, GameList, RetroList, Remote, Stream, Play, Demo, Settings, Update, Media, Film, Moon, Live, Tube };
 
-struct Settings { int theme = Vice, language = 0, volume = 5, crt = 0; bool covers = false, music = true, moving = true, smooth = true, smoothGames = true, rewind = true, tests = false, fps = false; std::map<std::string, std::string> core; std::map<std::string, int> ways; std::map<std::string, buttons::Map> pads; std::string server, host; int speakers = 1, liveHeight = 1080, liveRate = 60, liveSpeed = 0; bool liveNumbers = false; int words = 1; int tubeHeight = 2160, tubeSkip = 1; bool twitchOwn = false, twitchChat = true; bool tubeTitles = true, tubeShorts = false, tubeUnseen = false; };   // server, host: the addresses typed last; speakers: a film's sound: 0 stereo, 1 7.1, 2 made for headphones; core: the one picked for a system; frames: the PS5 games with frame generation
+// what a console game can start with (Games::start): 0 as usual, 1 frame generation, 1 + n old screen n, and in a PS4 game: frame generation and larger pictures, or only these
+enum { WayBoth = CrtLooks + 1, WayLarge, Ways };
+struct Settings { int theme = Vice, language = 0, volume = 5, crt = 0; bool covers = false, music = true, moving = true, smooth = true, smoothGames = true, sgsr = false, rewind = true, tests = false, fps = false; std::map<std::string, std::string> core; std::map<std::string, int> ways; std::map<std::string, buttons::Map> pads; std::string server, host; int speakers = 1, liveHeight = 1080, liveRate = 60, liveSpeed = 0; bool liveNumbers = false; int words = 1; int tubeHeight = 2160, tubeSkip = 1; bool twitchOwn = false, twitchChat = true; bool tubeTitles = true, tubeShorts = false, tubeUnseen = false; };   // server, host: the addresses typed last; speakers: a film's sound: 0 stereo, 1 7.1, 2 made for headphones; core: the one picked for a system; frames: the PS5 games with frame generation
 
 struct Demo {
     int look = 0;                                      // an old screen (crt.h) instead of frame generation: one or the other
@@ -138,11 +140,13 @@ private:
     bool servicePage() const { return page == Page::Remote || page == Page::Stream; }
     bool about_ = false;                               // where a missing one comes from is on the screen
     Game chosen_;                                      // the game whose choices are open (empty: none)
-    // what a game can start with: 0 as usual, 1 frame generation, 1 + n old screen n: one of them, never two. `by`: the next one it can have
+    // one of the ways, never two. `by`: the next one this game can have. A PS5 game draws for 4K itself: nothing to enlarge
     int way(const Game &g) const { const auto w = set.ways.find(g.id); return w == set.ways.end() || !wayFits(g, w->second) ? 0 : w->second; }
-    static bool wayFits(const Game &g, int way) { return way != 1 || framesFit(g); }
-    void nextWay(const Game &g, int by) { int w = way(g); do w = (w + by + CrtLooks + 1) % (CrtLooks + 1); while (!wayFits(g, w)); if (w) set.ways[g.id] = w; else set.ways.erase(g.id); save(); }
-    static bool framesFit(const Game &g) { return g.id.compare(0, 4, "PPSA") == 0; }    // (PS4 games show their picture another way)
+    static bool wayFits(const Game &g, int way) { return way < WayBoth || g.id.compare(0, 4, "CUSA") == 0; }
+    void nextWay(const Game &g, int by) {
+        static constexpr int order[Ways] = { 0, 1, WayBoth, WayLarge, 1 + CrtGeom, 1 + CrtLottes, 1 + CrtEasymode, 1 + CrtZfast, 1 + CrtLcd }; int at = int(std::find(order, order + Ways, way(g)) - order) % Ways;
+        do at = (at + by + Ways) % Ways; while (!wayFits(g, order[at])); if (order[at]) set.ways[g.id] = order[at]; else set.ways.erase(g.id); save();
+    }
     Games::State state_ = Games::State::Looking;
     // retro games
     std::vector<RetroSystem> systems_;

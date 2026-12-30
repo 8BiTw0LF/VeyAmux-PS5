@@ -6,6 +6,7 @@
  *   ICON <id>      -> "OK <bytes>", then the PNG
  *   LAUNCH <id>    -> "OK 0": the game starts as soon as VeyAmux has closed itself. A PS5 game gets a screen of 120 Hz with a variable refresh rate; nothing else in it is touched
  *   LAUNCH <id> FG -> the same, with frame generation (veyamuxd.c)
+ *   LAUNCH <id> FGS, SGS -> in a PS4 game: frame generation and its pictures made as large as a 4K screen (SGSR 1), or only that
  *   ... FG+, ... CRT<n>+ -> the same, with a small panel over the picture: the game's pictures a second, all that are shown, and how evenly they come
  *   LAUNCH <id> CRT<1 to 5> -> the same, with an old screen instead (the numbers are app/crt_looks.h's): one or the other, never both
  *   STOP           -> "OK 0", and the helper ends, so that a newer one can take its place
@@ -15,5 +16,6 @@
 #define VEYD_TITLE 9u
 #define VEYD_LOADER_PORT 9021   /* the console's ELF loader */
 #define VEYD_SELF "PPSA99271"
-#define VEYD_VERSION "0.36"                        /* raise it whenever the helper changes, so VeyAmux loads the new helper */
+#define VEYD_VERSION "0.37"                        /* raise it whenever the helper changes, so VeyAmux loads the new helper */
 #define VEYD_MAX_BODY (16u * 1024u * 1024u)
+enum { OLD_FRAMES = 1, OLD_LARGE = 2 };             /* what a PS4 game starts with: frame generation, large pictures (hook.h: want) */

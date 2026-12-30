@@ -36,7 +36,7 @@
 
 static const char *root = "";                       /* "" on the console */
 static char pending[VEYD_TITLE + 1];                /* the game to start when VeyAmux is gone */
-static int pending_ticks, pending_fg, pending_panel;                /* pending_fg: 1 with frame generation, 1 + n with old screen n */
+static int pending_ticks, pending_fg, pending_panel;                /* pending_fg: 1 with frame generation, 1 + n with old screen n, 10 + hook.h's OLD_... in a PS4 game */
 
 static void note(const char *format, ...) __attribute__((format(printf, 1, 2)));
 static void note(const char *format, ...) { va_list a; va_start(a, format); printf("[veyamuxd] "); vprintf(format, a); printf("\n"); va_end(a); fflush(stdout); }
@@ -137,15 +137,17 @@ static const char *fg_put(const void *bytes, size_t size, int keep) {     /* a f
     for (int k = 0; k < 6; ++k) { snprintf(path, sizeof(path), "/mnt/sandbox/%s_%03d%s/veyamux-work.bin", fg.id, k / 3, places[k % 3]); FILE *const f = fopen(path, "wb"); if (!f) continue; const size_t n = fwrite(bytes, 1, size, f); if (fclose(f) == 0 && n == size) { chmod(path, 0644); snprintf(seen, sizeof(seen), "%s/veyamux-work.bin", places[k % 3]); return seen; } unlink(path); }
     path[0] = 0; return NULL;
 }
-static void fg_begin(const char *id, int how) { char name[256]; memset(&fg, 0, sizeof(fg)); if (how == 1 && id[0] == 'P' && is_tight(id) > 0) { fg.at.cut = TIGHT_CUT; fg.at.early = ((uint64_t)frames_bytes(3840, 2160, 2) + 2 * frames_keys(3840, 2160) + 0x1ffff) & ~0x1ffffull; record("---- %s: %llu MiB of the graphics memory are taken before the game takes the rest (%s)", id, (unsigned long long)fg.at.early >> 20, TIGHT); } fg.at.alone = how == 1 && pending_panel; fg.look_of = how - 1; fg.at.kind = id[0] == 'C' ? HOOK_OLD : !how ? HOOK_SCREEN : how > 1 ? HOOK_CRT : HOOK_FRAMES; snprintf(fg.id, sizeof(fg.id), "%s", id); fg.state = FG_START; game_name(id, name, sizeof(name)); record("---- %s (%s), firmware %08x: %s; attribute3 %llx", id, name, kernel_get_fw_version(), how ? looks[fg.look_of] : "120 Hz", (unsigned long long)game_screen(id)); }
+static void fg_begin(const char *id, int how) { char name[256]; memset(&fg, 0, sizeof(fg)); if (how == 1 && id[0] == 'P' && is_tight(id) > 0) { fg.at.cut = TIGHT_CUT; fg.at.early = ((uint64_t)frames_bytes(3840, 2160, 2) + 2 * frames_keys(3840, 2160) + 0x1ffff) & ~0x1ffffull; record("---- %s: %llu MiB of the graphics memory are taken before the game takes the rest (%s)", id, (unsigned long long)fg.at.early >> 20, TIGHT); } fg.at.alone = how == 1 && pending_panel; if (how >= 10) { fg.at.want = (uint32_t)how - 10; how = 1; } else if (how == 1 && id[0] == 'C') fg.at.want = OLD_FRAMES; fg.look_of = how - 1; fg.at.kind = id[0] == 'C' ? HOOK_OLD : !how ? HOOK_SCREEN : how > 1 ? HOOK_CRT : HOOK_FRAMES; snprintf(fg.id, sizeof(fg.id), "%s", id); fg.state = FG_START; game_name(id, name, sizeof(name)); record("---- %s (%s), firmware %08x: %s; attribute3 %llx", id, name, kernel_get_fw_version(), how ? looks[fg.look_of] : "120 Hz", (unsigned long long)game_screen(id)); }
 static int fg_full(const char *id) { if (!is_full(id)) return 0; record("---- %s: it needs all of the memory itself, so it starts without frame generation (%s)", id, FULL); return 1; }
 static int fg_quick(void) { return fg.state == FG_START || fg.state == FG_LINK || (fg.state != FG_OFF && fg.busy == 1); }
 static void fg_told(const char *text) { record("%s", text); }
 /* the pointers among `all` that this kind of game needs. 2: all there and linked, 1: not linked yet, 0: they are not all there */
+static void add_slot(int k, uint64_t slot) { int to = 0; while (to < HOOK_SLOTS && fg.at.slot[k][to]) ++to; if (to < HOOK_SLOTS) fg.at.slot[k][to] = slot; }
 static int fg_slots(const struct import *all, int n) {
     static const int kinds[2][4] = { { FLIP_AGC, FLIP_BUFFERS2, FLIP_RATE, FLIP_STATUS }, { FLIP_GNM, FLIP_GNM_WORK, FLIP_VIDEO, FLIP_BUFFERS } }; const int old = fg.at.kind == HOOK_OLD; int linked = 1; memset(fg.at.slot, 0, sizeof(fg.at.slot));
-    for (int i = 0; i < n; ++i) for (int k = 0; k < 4; ++k) if (all[i].kind == kinds[old][k] && all[i].slot && !all[i].system) { int to = 0; while (to < HOOK_SLOTS && fg.at.slot[k][to]) ++to; if (to < HOOK_SLOTS) { fg.at.slot[k][to] = all[i].slot; linked &= all[i].linked; } }
-    if (!old) for (int i = 0; i < n; ++i) if (all[i].kind >= FLIP_SENT && all[i].kind < FLIP_WAITS && (all[i].kind < FLIP_MEMORY || all[i].kind >= FLIP_PENDING || fg.at.cut) && all[i].slot && !all[i].system && all[i].linked) { const int k = 4 + all[i].kind - FLIP_SENT; int to = 0; while (to < HOOK_SLOTS && fg.at.slot[k][to]) ++to; if (to < HOOK_SLOTS) fg.at.slot[k][to] = all[i].slot; }
+    for (int i = 0; i < n; ++i) for (int k = 0; k < 4; ++k) if (all[i].kind == kinds[old][k] && all[i].slot && !all[i].system) { add_slot(k, all[i].slot); linked &= all[i].linked; }
+    if (old && fg.at.want) for (int i = 0; i < n; ++i) if ((all[i].kind == FLIP_RATE || all[i].kind == FLIP_STATUS || all[i].kind == FLIP_PENDING) && all[i].slot && !all[i].system) { add_slot(all[i].kind == FLIP_RATE ? 4 : all[i].kind == FLIP_STATUS ? 5 : 12, all[i].slot); linked &= all[i].linked; }
+    if (!old) for (int i = 0; i < n; ++i) if (all[i].kind >= FLIP_SENT && all[i].kind < FLIP_WAITS && (all[i].kind < FLIP_MEMORY || all[i].kind >= FLIP_PENDING || fg.at.cut) && all[i].slot && !all[i].system && all[i].linked) add_slot(4 + all[i].kind - FLIP_SENT, all[i].slot);
     if (old ? !fg.at.slot[3][0] || !(fg.at.slot[0][0] || fg.at.slot[1][0] || fg.at.slot[2][0]) : !fg.at.slot[0][0] || !fg.at.slot[1][0]) return 0;
     return linked ? 2 : 1;
 }
@@ -445,6 +447,11 @@ static void serve(int client) {
         snprintf(pending, sizeof(pending), "%s", id); pending_ticks = 0; pending_fg = 1;
         answer(client, "OK 0\n", NULL, 0); note("%s starts with frame generation when VeyAmux has closed", id);
     }
+    else if (strcmp(line, "LAUNCH") == 0 && id && strlen(id) == VEYD_TITLE + 4 && id[0] == 'C' && (strcmp(id + VEYD_TITLE, " FGS") == 0 || strcmp(id + VEYD_TITLE, " SGS") == 0)) {
+        const int large = id[VEYD_TITLE + 1] == 'S'; id[VEYD_TITLE] = 0; if (!valid(id)) { answer(client, "ERR not a request\n", NULL, 0); return; }
+        snprintf(pending, sizeof(pending), "%s", id); pending_ticks = 0; pending_fg = 10 + (large ? OLD_LARGE : OLD_LARGE | OLD_FRAMES);
+        answer(client, "OK 0\n", NULL, 0); note("%s starts with large pictures%s when VeyAmux has closed", id, large ? "" : " and frame generation");
+    }
     else if (strcmp(line, "LAUNCH") == 0 && id && strlen(id) == VEYD_TITLE + 5 && strncmp(id + VEYD_TITLE, " CRT", 4) == 0 && id[VEYD_TITLE + 4] >= '1' && id[VEYD_TITLE + 4] <= '5') {
         const int look = id[VEYD_TITLE + 4] - '0'; id[VEYD_TITLE] = 0; if (!valid(id)) { answer(client, "ERR not a request\n", NULL, 0); return; }
         snprintf(pending, sizeof(pending), "%s", id); pending_ticks = 0; pending_fg = 1 + look;
@@ -500,7 +507,7 @@ int main(int argc, char **argv) {
         if (pending[0]) {                           /* wait until nothing runs in front, at most 20 s */
             char id[32];
             if (!running(id, sizeof(id)) && ++pending_ticks >= 2) {
-                if (pending_fg == 1 && fg_full(pending)) pending_fg = 0;
+                if ((pending_fg == 1 || pending_fg >= 10) && fg_full(pending)) pending_fg = 0;
                 char name[256]; const int screen = pending[0] == 'P' && !title_of(pending, name, sizeof(name)); if (screen) gate_open(pending);      /* every PS5 game gets 120 Hz and a variable refresh rate; media apps are left alone */
                 const int said = launch(pending); note("start %s: 0x%08x", pending, (unsigned)said);
                 if ((pending_fg || screen) && said >= 0) fg_begin(pending, pending_fg);

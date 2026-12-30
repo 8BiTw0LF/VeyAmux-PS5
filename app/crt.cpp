@@ -9,7 +9,7 @@
 
 namespace vey {
 
-namespace { const char *const kFiles[CrtLooks] = { "shrink", "geom", "lottes", "easymode", "zfast", "lcd" }; constexpr uint32_t kNumbers = 256; }
+namespace { const char *const kFiles[CrtLooks + 1] = { "shrink", "geom", "lottes", "easymode", "zfast", "lcd", "fg-enlarge" }; constexpr uint32_t kNumbers = 256; }
 
 bool Crt::prepare() {
     if (tried_) return ready_;
@@ -18,8 +18,8 @@ bool Crt::prepare() {
     const VkDescriptorSetLayoutBinding b[] = { { 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr }, { 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr }, { 16, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr } };
     VkDescriptorSetLayoutCreateInfo l{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO }; l.bindingCount = 3; l.pBindings = b; ok = ok && vkCreateDescriptorSetLayout(d, &l, nullptr, &layout_) == VK_SUCCESS;
     VkPipelineLayoutCreateInfo pl{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO }; pl.setLayoutCount = 1; pl.pSetLayouts = &layout_; ok = ok && vkCreatePipelineLayout(d, &pl, nullptr, &pipeLayout_) == VK_SUCCESS;
-    for (int i = 0; i < CrtLooks && ok; ++i) {
-        std::ifstream f(shaders_ + kFiles[i] + ".spv", std::ios::binary); const std::vector<char> code{ std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>() }; if (code.size() < 20 || code.size() % 4) { logLine("old screens: %s is missing", kFiles[i]); ok = false; break; }
+    for (int i = 0; i <= CrtLooks && ok; ++i) {
+        std::ifstream f((i < CrtLooks ? shaders_ : shaders_.substr(0, shaders_.rfind('/') + 1)) + kFiles[i] + ".spv", std::ios::binary); const std::vector<char> code{ std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>() }; if (code.size() < 20 || code.size() % 4) { logLine("old screens: %s is missing", kFiles[i]); ok = false; break; }
         std::vector<uint32_t> words(code.size() / 4); std::memcpy(words.data(), code.data(), code.size()); VkShaderModuleCreateInfo m{ VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO }; m.codeSize = code.size(); m.pCode = words.data(); VkShaderModule module; ok = vkCreateShaderModule(d, &m, nullptr, &module) == VK_SUCCESS; if (!ok) break;
         VkComputePipelineCreateInfo c{ VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO }; c.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, module, "main", nullptr }; c.layout = pipeLayout_; ok = vkCreateComputePipelines(d, VK_NULL_HANDLE, 1, &c, nullptr, &pipe_[i]) == VK_SUCCESS; vkDestroyShaderModule(d, module, nullptr);
     }
@@ -53,6 +53,11 @@ Picture *Crt::draw(VkCommandBuffer cmd, uint32_t slot, int look, Picture &from, 
     if ((small && !fit(grid_, w, h)) || !fit(out_, width, height)) { logLine("old screens: no room for %u x %u", width, height); return nullptr; }
     if (small) run(cmd, slot, 0, 0, from, grid_);
     run(cmd, slot, 1, look, small ? grid_ : from, out_); return &out_;
+}
+
+bool Crt::enlarge(VkCommandBuffer cmd, uint32_t slot, Picture &from, Picture &to) {
+    if (!device_ || slot >= slots_ || !prepare()) return false;
+    run(cmd, slot, 0, CrtLooks, from, to); return true;
 }
 
 }  // namespace vey

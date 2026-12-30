@@ -21,6 +21,7 @@
 #include <sys/types.h>
 
 #include "frames.h"
+#include "protocol.h"
 
 #define HOOK_MAGIC 0x334b4f4f48594556ull
 #define HOOK_BUFFERS 6u
@@ -95,6 +96,11 @@ struct hook {                                       /* in the game's memory. Sma
     uint64_t fn_pending, fn_look; volatile uint32_t looked[2];                     /* how often the game asked what is on the screen, and how many wait */
     /* for the small panel (panel.h), if it is wanted: at each of the game's pictures the console's count of all shown, and when the last one was */
     volatile uint32_t gauge, seen_at, seen[32][2];
+    /* a PS4 game with frame generation and pictures made as large as the screen (frames_build_old). want: OLD_FRAMES, OLD_LARGE; first: ours on the console's list, as many as the game's, then, if
+     * `large`, the game's own made large: these are shown in place of the game's. fg: pairs are shown (director.c: the screen may have no place for them). leave: our registration, taken back before
+     * the game's next one; refused: what the console said to the large ones; slept: how often the game was held as its pictures were more than the screen takes: it cannot see that by its own
+     * buffers, which are never on the screen then. more_calls: which other calls the console's library has (for the log) */
+    uint32_t want; volatile uint32_t fg, large, slept; volatile int32_t refused, leave; uint64_t fn_sleep, fn_leave; uint32_t more_calls;
     struct frames_run program[FRAMES_PROGRAMS];
     struct door door;
 };
@@ -109,7 +115,7 @@ enum { HOOK_COUNT, HOOK_FRAMES, HOOK_CRT, HOOK_OLD, HOOK_SCREEN };    /* only co
 struct hook_room { uint64_t at, size; };            /* size 0: the end of the list */
 /* slot: the pointers, by function (as struct hook's fn; then fn_sent and fn_memory, which may be left out; the last only with a cut; then fn_pending and fn_output), 0: the end; code, data: rooms, the first one with a free stretch that can be read is taken; open: rooms behind any part
  * that is not code, for a game whose code is locked (every one from the store, from firmware 14.42 on): the first with a stretch is allowed what it lacks */
-struct hook_place { int kind; uint64_t slot[14][HOOK_SLOTS], cut, early; struct hook_room code[HOOK_ROOMS], data[HOOK_ROOMS], open[HOOK_OPEN]; int alone; };
+struct hook_place { int kind; uint64_t slot[14][HOOK_SLOTS], cut, early; struct hook_room code[HOOK_ROOMS], data[HOOK_ROOMS], open[HOOK_OPEN]; int alone; uint32_t want; };       /* want: as struct hook's. In a PS4 game slot[4] and [5] are the pace and the question what is on the screen */
 enum { HOOK_IN, HOOK_BIG, HOOK_STOP, HOOK_READ, HOOK_FUNCTIONS, HOOK_CODE, HOOK_DATA, HOOK_WRITE, HOOK_SET, HOOK_FLIP, HOOK_BUSY, HOOK_WAIT };
 /* HOOK_FUNCTIONS: not linked yet, or another tool's; HOOK_BUSY: another tool holds the game right now; HOOK_WAIT: the room
  * cannot be read yet (a page of a big program is not there before it is used): try again. HOOK_IN: *data is where struct hook is */

@@ -52,6 +52,7 @@ check(log.count('would start') == 3 and log.count('frame generation in') == 1 an
 check(log.count('a screen of 120 Hz in PPSA00003') == 1 and '120 Hz for PPSA00001' in log, 'every PS5 game gets a screen of 120 Hz')
 check(ask(b'LAUNCH PPSA00001 CRT4\n') == b'OK 0\n', 'with an old screen'); time.sleep(1.2); log = open(work+'/log').read(); check(log.count('an old screen in PPSA00001') == 1 and log.count('frame generation in') == 1, 'an old screen, and then no frame generation')
 check(ask(b'LAUNCH PPSA00001 FG+\n') == b'OK 0\n' and ask(b'LAUNCH PPSA00001 FGX+\n')[:3] == b'ERR' and ask(b'LAUNCH +\n')[:3] == b'ERR', 'with the small panel'); time.sleep(1.2)
+check(ask(b'LAUNCH CUSA00002 FGS\n') == b'OK 0\n' and ask(b'LAUNCH CUSA00002 SGS+\n') == b'OK 0\n' and all(ask(b'LAUNCH '+w+b'\n')[:3] == b'ERR' for w in (b'PPSA00001 FGS', b'PPSA00001 SGS', b'CUSA00002 FGX', b'CUSA00002 SG')), 'larger pictures in a PS4 game, and only there'); time.sleep(1.2)
 check(ask(b'LAUNCH PPSA00001 LS\n')[:3] == b'ERR', 'a way that is gone is not taken')
 check(ask(b'STOP\n') == b'OK 0\n' and p.wait(3) == 0, 'it ends when a newer one is to take over')
 p.kill(); sys.exit(bad != 0)

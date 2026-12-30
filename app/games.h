@@ -26,7 +26,7 @@ public:
     void want(const std::string &id);                          // fetch this game's picture (once)
     void forget(const std::string &id);                       // its picture is gone: want() fetches it again
     bool take(Picture &out);                                   // a picture that has arrived
-    void start(const std::string &id, int way, bool panel = false);        // way: 0 as usual, 1 with frame generation, 1 + n with old screen n (crt_looks.h); panel: how many pictures a second, over the game
+    void start(const std::string &id, int way, bool panel = false);        // way: 0 as usual, 1 with frame generation, 1 + n with old screen n (crt_looks.h), then frame generation and SGSR 1, and SGSR 1 alone (app.h's Way...); panel: how many pictures a second, over the game
     enum class Launch { None, Asked, Accepted, Refused };
     Launch launch(std::string *why = nullptr);
     static constexpr int kPicture = 512;

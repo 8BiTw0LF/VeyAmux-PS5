@@ -76,7 +76,7 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
      34,94 dB for vores egen. På tegnet pixelgrafik (256 x 224 forstørret 4 gange) giver vores 35,1 dB. Farten på konsollen er ikke målt.
 3b. **Frame generation vælges i spillisten**, før spillet starter (27. december 2026). Der er ingen menu i selve spillet: et vindue ovenpå kan
    ikke lave billeder, og menuen krævede kode i konsollens brugerflade. Den kode er fjernet. Valget huskes for hvert spil.
-   - Uden valget rører VeyAmux ikke spillet. PS4-spil kan få CRT (3c), ikke frame generation endnu.
+   - Uden valget rører VeyAmux ikke spillet. PS4-spil kan få CRT (3c), frame generation og SGSR 1.
 3c. **CRT-look eller frame generation, aldrig begge** (28. december 2026). De fem fra Linux (`framegen/crt`, `app/crt.*`) til retro-spil, Abyssal Garden og PS5-spil.
    - *PS5-spil:* samme krog som frame generation (`helper/hook.c`, `crt`), men enklere: lige før spillets billede vises, gøres det lille (480 linjer, `shrink`) og
      tegnes igen i spillets egen buffer. Ingen ekstra billeder, ingen 120 Hz, 1-6 buffere, 2,75 MiB hukommelse. Først kun det lille billede, som ingen ser; det
@@ -197,8 +197,14 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
    - **30/12, biblioteker:** FFmpeg 7.1.6, dav1d 1.6.0, curl 8.24.0, Mbed TLS 3.6.8, moonlight-common-c 44e770a. Den nye curl giver op, hvis den ikke kan lave et rør eller sætte SO_NOSIGPIPE; begge dele er taget ud i `installer/net.sh`, og `tests/title_net.c` nægter dem nu.
    - **30/12, nyt i appen:** film og streams forstørres langs kanterne (SGSR 1, `shaders/glsl/veyamux/sgsr.glsl`); lyden fra Moonlight har sit eget lager (`app/live/reserve.h`); touchpad og bevægelse sendes til PC'en; ni gemmepladser med billede, spol tilbage (`app/rewind.h`) og egne knapper i retrospil; søgning i Jellyfin og Plex, *Mine film* fra konsollen og USB (`app/media/files.cpp`), undertekster i fire størrelser.
    - **30/12 aften, HUD-lås (hjælper 0.36):** en video fra GTA III viste, at kun *kanterne* blev låst: fyldet i hjerte, knytnæve og plade blev regnet for verden og trukket med, når kameraet drejede (ca. 95 punkter pr. billede). `held.hlsl` regner nu også et ensfarvet, stillestående felt for HUD, når det er omsluttet af låste kanter på mindst tre sider (op til 256 punkter væk i 4K), og `between.hlsl` tager hverken bevægelse fra eller til det. En himmel står også stille, men er ikke omsluttet, så tynde master på den forsvinder ikke. Efterprøvet på spillets egne billeder fra videoen; HUD-klippet 41,39 -> 42,23 dB.
-   - **30/12 aften, PS4-spil:** frame generation og SGSR 1 er skrevet som PS4-kommandoer (`frames_build_old`) og giver det samme som Vulkan i en model af chippen (`tests/old_fg_test.c`, 0,06 af 255 fra). Krogen og valget i appen mangler.
-   - **Næste:** PS4-spil, men først når CRT-vejen i dem er set virke på konsollen, for det er samme indgang. Og 40 billeder i sekundet jævnt på VRR.
+   - **30/12 aften, PS4-spil (hjælper 0.37):** frame generation og SGSR 1, valgt for hvert spil. *Ikke set på konsollen endnu.*
+     - `frames_build_old` lægger de samme trin som i PS5-spil til PS4'ens chip og kan gøre både vores og spillets eget billede 3840 bredt. I en model af chippen (`tests/gcn.h`, `tests/old_fg_test.c`) er resultatet det samme som Vulkans (0,06 af 255 fra).
+     - `hook.c` (`old_*`): vores billeder får deres egne pladser sidst blandt konsollens 16. For hvert af spillets billeder går der to lister afsted: vores arbejde og skiftet til vores, så en liste med kun konsollens plads til spillets eget. Spillet ser hverken vores billeder eller deres antal. Tager spillet sine skærmbilleder forfra, meldes vores ud først.
+     - Med store billeder vises spillets egne buffere aldrig, så det kan ikke selv mærke, hvor langt skærmen er: det holdes i stedet igen, når for meget venter (`old_hold`).
+     - Siger konsollen nej til 4K (et spil, der kører som på en almindelig PS4), bruges frame generation uden opskalering; koden står i loggen.
+     - 120 Hz bruges, hvis konsollens bibliotek til PS4-spil har samme kald som til PS5-spil og tilbyder det; loggen siger, hvilke kald der er. Ellers er 60 Hz grænsen: 30 bliver til 60, og et spil på 60 får kun opskalering, indtil det falder.
+   - **Opskalering er kun til PS4-spil, retro, film og streams.** PS5-spillene i loggene tegner alle 3840 x 2160 selv. Retrospil har SGSR 1 som eneste valg ved siden af skarpe punkter og CRT (`Crt::enlarge`), også sammen med frame generation.
+   - **Næste:** en log fra PS4-spil på konsollen. Og 40 billeder i sekundet jævnt på VRR.
    - Prøvet på pc: `tests/frames_test.c` og `tests/director_test.c` med et opdigtet spil, en model af chippen og af skærmen, og 14 slags fejl.
    - **Ukendt på konsollen:** farten på base-PS5, hviletilstand mens det kører, HDR, og om spillet tåler to visninger pr. billede.
    - Plads: noterne fylder nu 1,8 KB, så i GTA VI ved siden af Leonida er der ikke plads til begge.

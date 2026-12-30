@@ -27,7 +27,7 @@ It is the console's side of [VeyAmux for Linux](https://github.com/8BiTw0LF/VeyA
 
 <p align="center"><img src="docs/images/demo.jpg" width="860" alt="The frame generation demo: 40 fps on the left, 120 fps with VeyAmux on the right"></p>
 
-Frame generation and CRT looks in the console's own PS5 games are a test: one or the other, chosen for each game before it starts.
+Frame generation and CRT looks in the console's own games are a test: one or the other, chosen for each game before it starts. PS4 games can also have their picture enlarged to 4K (Snapdragon Game Super Resolution 1), with or without frame generation; that part has not been seen on a console yet.
 
 The CRT looks are ports of shaders from [libretro/slang-shaders](https://github.com/libretro/slang-shaders): CRT-Geom by cgwg, Themaister and DOLLS (GPL-2.0-or-later), CRT-Easymode by EasyMode (GPL), zfast-CRT and
 zfast-LCD by Greg Hogan (GPL-2.0-or-later), and CRT-Lottes by Timothy Lottes (public domain).

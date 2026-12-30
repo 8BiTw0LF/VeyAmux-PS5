@@ -315,15 +315,16 @@ int frames_build_old(const struct frames_old *as, int large, uint64_t base, uint
         PUT(&m, PACKET(0x46, 1, 0), 0x407); old_wait(&m, base + FRAMES_FENCE); PUT(&m, PACKET(0x58, 6, 0), 0x82003fc0, whole >> 8, 0, (uint32_t)(picture[now] >> 8), (uint32_t)(picture[now] >> 40), 10); old_fresh(&m); old_note(&m, base + FRAMES_CLOCK, 3);      /* as in frames_crt_old */
         for (int i = 0; i <= plan.passes[c]; ++i) {
             const int end = i == plan.passes[c];
-            if (large && (i == plan.first[c] || end)) {        /* the game's own first, then the one in between */
+            if (large && (!i || end)) {                        /* the game's own first, then the one in between */
                 const struct old_picture *const from = &image[end ? FG_OURS + c : FG_GAME + c], to = { larges + (uint64_t)(now + (end ? 0 : count)) * big, FRAMES_LARGE, high, FRAMES_LARGE, as->ten, as->tiled, as->neo }; const uint32_t number[8] = { as->width, as->height, to.width, to.height };
                 if ((e = old_job(&m, FG_SHADERS, code[FG_SHADERS], number, sizeof(number), &from, &colour, 1, &to, FG_COLOUR, ng_groups(to.width, 8), ng_groups(to.height, 8), made, &used, room, &numbers))) return e;
+                if (!end) { old_note(&m, base + FRAMES_CLOCK + 8, 3); old_wait(&m, base + FRAMES_DONE); old_fresh(&m); run->words_more = (uint32_t)(m.w.at - words); run->marks_more = m.marked; }      /* (a list may end here) */
             }
-            if (i == plan.first[c] || end) { old_note(&m, base + FRAMES_CLOCK + 8, 3); old_wait(&m, base + FRAMES_DONE); old_fresh(&m); if (end) { run->words_all = run->words_more = (uint32_t)(m.w.at - words); run->marks_all = run->marks_more = m.marked; break; } run->words_first = (uint32_t)(m.w.at - words); run->marks_first = m.marked; }
+            if (i == plan.first[c] || end) { old_note(&m, base + FRAMES_CLOCK + 8, 3); old_wait(&m, base + FRAMES_DONE); old_fresh(&m); if (end) { run->words_all = (uint32_t)(m.w.at - words); run->marks_all = m.marked; break; } run->words_first = (uint32_t)(m.w.at - words); run->marks_first = m.marked; }
             const struct fg_pass *const p = &plan.pass[c][i]; const struct old_picture *in[FG_INPUTS]; uint8_t format[FG_INPUTS]; for (int k = 0; k < p->inputs; ++k) { in[k] = &image[p->input[k]]; format[k] = plan.image[p->input[k]].format; }
             if ((e = old_job(&m, p->shader, code[p->shader], &p->number[0].u, sizeof(p->number), in, format, p->inputs, &image[p->output], plan.image[p->output].format, p->across, p->down, made, &used, room, &numbers))) return e;
             if (i + 1 == plan.passes[c]) out->when[r] = here + numbers + 48;
-            if (i + 1 != plan.passes[c] || large) { if (i + 1 != plan.first[c] || large) { old_wait(&m, base + FRAMES_FENCE); old_fresh(&m); } }
+            if (i + 1 != plan.first[c] && (i + 1 != plan.passes[c] || large)) { old_wait(&m, base + FRAMES_FENCE); old_fresh(&m); }
         }
         run->raise = m.count; used = UP(used, 64); if (m.w.overflow || used + run->words_all * 4u + m.marked * 4u > room) return FRAMES_ROOM;
         memcpy(made + used, words, run->words_all * 4u); run->words = here + used; used += run->words_all * 4u;

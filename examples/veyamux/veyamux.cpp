@@ -468,7 +468,7 @@ private:
         enlarged_ = std::clamp(1100u / std::max(h, 1u), 1u, 8u); while (enlarged_ > 1 && w * enlarged_ > 3840) --enlarged_;
         const VkImageUsageFlags use = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         bool ok = gpu_.make(small_, w, h, VK_FORMAT_R8G8B8A8_UNORM, use | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
-        for (Picture &p : large_) ok = ok && gpu_.make(p, w * enlarged_, h * enlarged_, VK_FORMAT_R8G8B8A8_UNORM, use);
+        for (Picture &p : large_) ok = ok && gpu_.make(p, w * enlarged_, h * enlarged_, VK_FORMAT_R8G8B8A8_UNORM, use | VK_IMAGE_USAGE_STORAGE_BIT);
         ok = ok && gpu_.make(between_, w * enlarged_, h * enlarged_, VK_FORMAT_R8G8B8A8_UNORM, use | VK_IMAGE_USAGE_STORAGE_BIT);
         gameCount_ = 0;
         if (!ok) closeGamePictures();
@@ -497,12 +497,15 @@ private:
             VkBufferImageCopy r{}; r.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }; r.imageExtent = { small_.width, small_.height, 1 };
             vkCmdCopyBufferToImage(cmd, staging.buffer, small_.image, small_.layout, 1, &r);
             Gpu::to(cmd, small_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-            Picture &to = large_[++gameCount_ % 3];
+            Picture &to = large_[++gameCount_ % 3]; bool soft = false;
+            if (app_.set.sgsr && !app_.set.crt) { Gpu::to(cmd, small_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL); soft = crt_.enlarge(cmd, currentBuffer, small_, to); if (!soft) Gpu::to(cmd, small_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL); }
+            if (!soft) {
             Gpu::to(cmd, to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, true);
             VkImageBlit b{}; b.srcSubresource = b.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
             b.srcOffsets[1] = { int32_t(small_.width), int32_t(small_.height), 1 }; b.dstOffsets[1] = { int32_t(to.width), int32_t(to.height), 1 };
             vkCmdBlitImage(cmd, small_.image, small_.layout, to.image, to.layout, 1, &b, VK_FILTER_NEAREST);
             Gpu::to(cmd, to, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            }
             gameCut_ = cut_.see(game_.rgba.data(), game_.w, game_.h) || gameCount_ < 2;
             app_.playAspect = game_.aspect; app_.playLines = game_.h; app_.playPicture = true;
         }

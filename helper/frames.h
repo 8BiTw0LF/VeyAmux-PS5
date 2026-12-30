@@ -58,8 +58,8 @@ int frames_crt_old(int look, const struct frames_old *as, uint64_t base, const u
 uint64_t frames_old_at(const struct frames_old *as, uint32_t x, uint32_t y);       /* where the 8 x 8 pixels from (x, y) on are in such a picture, if tiled; else the pixel */
 /* Frame generation in a PS4 game: the same passes as in a PS5 game, and, if `large`, the game's picture and ours made as large as a 4K screen (SGSR 1; only pictures that fill 16:9 well and are
  * at most 2560 across). far: where ours begin: the ones in between, one for each of the game's, as large as the game's; or with `large` one of those that nobody sees, then `count` large ones in
- * between and `count` large ones of the game's own. run[c] as for frames_build; its first part ends with the game's own picture made large. out->width and so on: the large ones; image[FG_OURS]:
- * the small one in between (the first), image[FG_IMAGES - 1] is not used for anything the caller needs: large_first is where the large ones begin */
+ * between and `count` large ones of the game's own. run[c] as for frames_build; with `large` its words_more are the least there can be: only the game's own picture made large (0: nothing). out->width and so on: the large ones; image[FG_OURS]:
+ * the small one in between (the first); large: where the large ones begin, 0: there are none */
 #define FRAMES_LARGE 3840u
 static inline __attribute__((always_inline)) uint32_t frames_large_height(uint32_t width, uint32_t height) { const uint32_t h = (FRAMES_LARGE * height / width + 1) & ~1u; return width <= 2560 && h <= 2160 && h >= 1600 ? h : 0; }
 static inline __attribute__((always_inline)) uint32_t frames_old_picture(uint32_t pitch, uint32_t height) { return ((pitch + 127) & ~127u) * ((height + 127) & ~127u) * 4; }

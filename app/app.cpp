@@ -42,6 +42,7 @@ void App::load() {
         if (key == "server") { f >> set.server; continue; }
         if (key == "host") { f >> set.host; continue; }
         if (key == "frames") { std::string id; f >> id; if (id.size() == 9) set.ways[id] = 1; continue; }
+        if (key == "large") { std::string id; int frames = 0; f >> id >> frames; if (id.size() == 9) set.ways[id] = frames ? WayBoth : WayLarge; continue; }
         if (key == "lossless") { std::string id; f >> id; if (id.size() == 9) set.ways[id] = 1; continue; }
         if (key == "pad") { std::string id; buttons::Map m; f >> id; for (uint8_t &b : m) { int n = 99; f >> n; b = uint8_t(std::clamp(n, 0, 99)); } if (buttons::good(m)) set.pads[id] = m; continue; }
         if (key == "crt") { std::string id; int look = 0; f >> id >> look; if (id.size() == 9 && look > CrtOff && look < CrtLooks) set.ways[id] = 1 + look; continue; }
@@ -55,6 +56,7 @@ void App::load() {
         else if (key == "fps") set.fps = v != 0;
         else if (key == "tv") set.crt = std::clamp(int(v), 0, int(CrtLooks) - 1);
         else if (key == "rewind") set.rewind = v != 0;
+        else if (key == "sgsr") set.sgsr = v != 0;
         else if (key == "smoothGames") set.smoothGames = v != 0;
         else if (key == "liveHeight") set.liveHeight = v == 720 || v == 1440 || v == 2160 ? v : 1080;
         else if (key == "liveRate") set.liveRate = v == 30 || v == 120 ? v : 60;
@@ -77,12 +79,12 @@ void App::save() const {
     if (test) return;
     const std::string part = settingsPath + ".new";
     { std::ofstream f(part);
-      f << "theme " << set.theme << "\nlanguage " << set.language << "\nvolume " << set.volume << "\nmusic " << int(set.music) << "\ncovers " << int(set.covers) << "\nmoving " << int(set.moving) << "\nfps " << int(set.fps) << "\ntv " << set.crt << "\nrewind " << int(set.rewind) << "\nsmoothGames " << int(set.smoothGames) << "\nsmooth " << int(set.smooth) << "\nspeakers " << set.speakers << "\nwords " << set.words << "\nliveHeight " << set.liveHeight << "\nliveRate " << set.liveRate << "\nliveSpeed " << set.liveSpeed << "\nliveNumbers " << int(set.liveNumbers) << "\ntwitchOwn " << int(set.twitchOwn) << "\ntwitchChat " << int(set.twitchChat) << "\ntubeHeight " << set.tubeHeight << "\ntubeSkip " << set.tubeSkip << "\ntubeTitles " << int(set.tubeTitles) << "\ntubeShorts " << int(set.tubeShorts) << "\ntubeUnseen " << int(set.tubeUnseen) << "\ntests " << int(set.tests) << "\n";
+      f << "theme " << set.theme << "\nlanguage " << set.language << "\nvolume " << set.volume << "\nmusic " << int(set.music) << "\ncovers " << int(set.covers) << "\nmoving " << int(set.moving) << "\nfps " << int(set.fps) << "\ntv " << set.crt << "\nrewind " << int(set.rewind) << "\nsgsr " << int(set.sgsr) << "\nsmoothGames " << int(set.smoothGames) << "\nsmooth " << int(set.smooth) << "\nspeakers " << set.speakers << "\nwords " << set.words << "\nliveHeight " << set.liveHeight << "\nliveRate " << set.liveRate << "\nliveSpeed " << set.liveSpeed << "\nliveNumbers " << int(set.liveNumbers) << "\ntwitchOwn " << int(set.twitchOwn) << "\ntwitchChat " << int(set.twitchChat) << "\ntubeHeight " << set.tubeHeight << "\ntubeSkip " << set.tubeSkip << "\ntubeTitles " << int(set.tubeTitles) << "\ntubeShorts " << int(set.tubeShorts) << "\ntubeUnseen " << int(set.tubeUnseen) << "\ntests " << int(set.tests) << "\n";
       for (const auto &c : set.core) f << "core " << c.first << " " << c.second << "\n";
       if (!set.server.empty()) f << "server " << set.server << "\n";
       if (!set.host.empty()) f << "host " << set.host << "\n";
       for (const auto &[id, m] : set.pads) if (m != buttons::usual()) { f << "pad " << id; for (const uint8_t b : m) f << " " << int(b); f << "\n"; }
-      for (const auto &[id, way] : set.ways) if (way == 1) f << "frames " << id << "\n"; else f << "crt " << id << " " << way - 1 << "\n";
+      for (const auto &[id, way] : set.ways) if (way == 1) f << "frames " << id << "\n"; else if (way >= WayBoth) f << "large " << id << " " << int(way == WayBoth) << "\n"; else f << "crt " << id << " " << way - 1 << "\n";
       if (!f.flush()) return; }
     chmod(part.c_str(), 0666);                         // (the console's FTP server is another process)
     std::rename(part.c_str(), settingsPath.c_str());
@@ -550,9 +552,9 @@ void App::drawGames() {
 
 void App::drawChoice() {                               // before a game starts: as usual, with frame generation, or as an old screen shows it
     const Theme &c = th(); const int now = way(chosen_);
-    const char *const about = t(now > 1 ? tr::crtOn : now ? tr::framesOn : tr::framesOff);
+    const char *const about = t(now == WayBoth ? tr::bothOn : now == WayLarge ? tr::largeOn : now > 1 ? tr::crtOn : now ? tr::framesOn : tr::framesOff);
     const Ui::Style s{ c.body, 22, c.label };
-    float text = 0; for (const Text *each : { &tr::crtOn, &tr::framesOn, &tr::framesOff }) text = std::max(text, ui.wrap(t(*each), 0, 0, 820, s, Align::Center, 0, true));   // (the panel keeps its size)
+    float text = 0; for (const Text *each : { &tr::crtOn, &tr::framesOn, &tr::framesOff, &tr::bothOn, &tr::largeOn }) text = std::max(text, ui.wrap(t(*each), 0, 0, 820, s, Align::Center, 0, true));   // (the panel keeps its size)
     const float w = 960, pic = 200, h = 500 + text, x = (W - w) / 2, y = (H - h) / 2 - 20, r = 22 * c.round;
     ui.fill(0, 0, W, H, rgb(0, .62f));
     ui.fill(x, y, w, h, c.surfaceDeep.alpha(.98f), r); ui.line(x, y, w, h, set.theme == Retro ? rgb(0) : c.accent.alpha(.5f), r, 1.8f);
@@ -564,8 +566,8 @@ void App::drawChoice() {                               // before a game starts: 
     ui.text(chosen_.id[0] == 'P' ? "PS5" : "PS4", px + pic + 36, py + pic - 38, { c.strong, 21, c.accent2 });
     const float ry = py + pic + 32;                    // the choice
     ui.fill(x + 48, ry, w - 96, 78, c.accent.alpha(.20f), 14 * c.round); ui.line(x + 48, ry, w - 96, 78, c.accent, 14 * c.round, 2.4f);
-    ui.icon(now > 1 ? icon::tv : icon::sparkles, x + 72, ry + 22, 34, c.accent2); ui.fit(t(tr::frames), x + 126, ry + 24, 300, { c.strong, 26, c.text });
-    const float vx = x + w - 260; ui.fit(now > 1 ? kCrtNames[now - 1] : now ? t(tr::framesName) : t(tr::off), vx, ry + 24, 300, { c.strong, 26, c.heading }, Align::Center);
+    ui.icon(now > 1 && now < WayBoth ? icon::tv : icon::sparkles, x + 72, ry + 22, 34, c.accent2); ui.fit(t(tr::frames), x + 126, ry + 24, 300, { c.strong, 26, c.text });
+    const float vx = x + w - 260; ui.fit(now == WayBoth ? std::string(t(tr::framesName)) + " + SGSR 1" : now == WayLarge ? "SGSR 1" : now > 1 ? kCrtNames[now - 1] : now ? t(tr::framesName) : t(tr::off), vx, ry + 24, 300, { c.strong, 26, c.heading }, Align::Center);
     ui.text("‹", vx - 178, ry + 19, { Bold, 34, c.accent2 }); ui.text("›", vx + 166, ry + 19, { Bold, 34, c.accent2 });
     ui.wrap(about, W / 2, ry + 98, 820, s, Align::Center);
     primary(W / 2 - 170, y + h - 86, 340, 58, t(tr::start), true);
@@ -612,7 +614,7 @@ void App::menuPress(int dx, bool ok) {
     const int item = menuItems()[size_t(menuRow_)];
     const auto resume = [&] { menu_ = false; waitRelease_ = true; retro.pause(false); };
     // (an old screen or frame generation: choosing one turns the other off)
-    if (item == MenuScreen && (dx || ok)) { set.crt = (set.crt + (dx ? dx : 1) + CrtLooks) % CrtLooks; if (set.crt) set.smoothGames = false; save(); }
+    if (item == MenuScreen && (dx || ok)) { const int n = CrtLooks + 1, was = set.crt ? set.crt + 1 : set.sgsr, now = (was + (dx ? dx : 1) + n) % n; set.sgsr = now == 1; set.crt = now > 1 ? now - 1 : 0; if (set.crt) set.smoothGames = false; save(); }       // sharp, SGSR 1, then the old screens
     if (item == MenuSmooth && (dx || ok)) { set.smoothGames = !set.smoothGames; if (set.smoothGames) set.crt = 0; save(); }
     if (item == MenuBack && (dx || ok)) { set.rewind = !set.rewind; save(); }
     if ((item == MenuSave || item == MenuLoad) && dx) slot_ = (slot_ + dx + RetroPlayer::kSlots) % RetroPlayer::kSlots;
@@ -767,7 +769,7 @@ void App::drawPlay() {
         for (int i = 0; i < int(items.size()); ++i) {
             const auto &l = looks[items[size_t(i)]]; const float ry = y + 108 + float(i) * rowH; const bool on = i == menuRow_;
             if (on) { ui.fill(x + 16, ry + 4, w - 32, rowH - 8, c.accent.alpha(.22f), 13 * c.round); ui.line(x + 16, ry + 4, w - 32, rowH - 8, c.accent, 13 * c.round, 2.4f); }
-            const std::string value = items[size_t(i)] == MenuScreen ? (set.crt ? kCrtNames[set.crt] : t(tr::sharp)) : items[size_t(i)] == MenuSmooth ? t(set.smoothGames ? tr::on : tr::off) : items[size_t(i)] == MenuDisc ? std::to_string(retro.disc() + 1) + " / " + std::to_string(retro.discs()) : items[size_t(i)] == MenuSave || items[size_t(i)] == MenuLoad ? "‹ " + std::to_string(slot_ + 1) + " / " + std::to_string(RetroPlayer::kSlots) + " ›" : items[size_t(i)] == MenuBack ? t(set.rewind ? tr::on : tr::off) : items[size_t(i)] == MenuNet ? t(retro.net() != Netplay::Off ? tr::on : tr::off) : "";
+            const std::string value = items[size_t(i)] == MenuScreen ? (set.crt ? kCrtNames[set.crt] : set.sgsr ? "SGSR 1" : t(tr::sharp)) : items[size_t(i)] == MenuSmooth ? t(set.smoothGames ? tr::on : tr::off) : items[size_t(i)] == MenuDisc ? std::to_string(retro.disc() + 1) + " / " + std::to_string(retro.discs()) : items[size_t(i)] == MenuSave || items[size_t(i)] == MenuLoad ? "‹ " + std::to_string(slot_ + 1) + " / " + std::to_string(RetroPlayer::kSlots) + " ›" : items[size_t(i)] == MenuBack ? t(set.rewind ? tr::on : tr::off) : items[size_t(i)] == MenuNet ? t(retro.net() != Netplay::Off ? tr::on : tr::off) : "";
             ui.icon(l.icon, x + 42, ry + 21, 32, on ? c.accent2 : c.label); ui.fit(t(*l.name), x + 96, ry + 21, value.empty() ? w - 140 : w - 400, { on ? c.strong : c.body, 24, c.text });
             if (!value.empty()) ui.fit(value, x + w - 160, ry + 21, 250, { c.strong, 23, on ? c.heading : c.label }, Align::Center);
         }
