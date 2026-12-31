@@ -6,6 +6,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <ps5/kernel.h>
+#include "careful.h"
 #include "director.h"
 #include "fgng/gpu/ng_gpu.h"
 #include "frames.h"
@@ -66,12 +67,18 @@ static void allow_own(void) {
 static int run(uint32_t how) { return hook_send(d.game, d.data, offsetof(struct hook, run), &how, 4); }
 /* a PS4 game: are pairs shown, or only its own pictures (made large, if that is wanted)? */
 static int pairs(int yes) { const uint32_t fg = (uint32_t)yes; d.fg = yes; return d.h.fg == fg ? 0 : hook_send(d.game, d.data, offsetof(struct hook, fg), &fg, sizeof(fg)); }
+/* a PS4 game's chip that is not done: how far did it come? */
+static void chip_said(void) {
+    uint32_t at[2] = { 0, 0 }; uint64_t clock[2] = { 0, 0 }; const int e = careful_read(d.game, d.h.block + FRAMES_FENCE, &at[0], 4) | careful_read(d.game, d.h.block + FRAMES_DONE, &at[1], 4) | careful_read(d.game, d.h.block + FRAMES_CLOCK, clock, 16);
+    say("the chip: %u works given, the last to stage %u; it stands at %u, done %u, of %u; begun %llx, ended %llx (%d)", d.h.made, d.h.stage, at[0], at[1], d.h.value, (unsigned long long)clock[0], (unsigned long long)clock[1], e);
+}
 static void over(const char *why, long number) {
     run(0); say("%s (%ld); the game runs on without it", why, number); go(OVER); d.ending = d.free; }     /* (then the game's own pace again) */
 
 static uint64_t sample(uint64_t picture, uint32_t i, uint32_t width, uint32_t height) {    /* places spread over a picture */
     const uint64_t size = (uint64_t)((width + 127) / 128) * ((height + 127) / 128) * 0x10000; return picture + (size * (2 * i + 1) / (2 * SAMPLES) & ~(uint64_t)(HOOK_CHUNK - 1));
 }
+static void not_taken(void) { if (d.h.give_said == OLD_SLOW) { chip_said(); over("the chip was not done with ours in time", (long)d.h.made); } else over("the console did not take our commands", (long)d.h.give_said); }
 static void add(float sum[3], const unsigned char *at) {
     for (uint32_t i = 0; i < HOOK_CHUNK / 4; ++i) { uint32_t v; memcpy(&v, at + i * 4, 4); for (int k = 0; k < 3; ++k) sum[k] += d.ten ? (float)(v >> (10 * k) & 1023) / 1023.f : (float)(v >> (8 * k) & 255) / 255.f; }
 }
@@ -299,7 +306,7 @@ static int step(unsigned ms) {
         say("sent and read back; the game makes %.1f a second; the graphics chip starts, unseen", (double)d.usual); go(WORK); d.made = d.h.made; d.few = d.h.few; if (run(1) != 0) over("it could not be started", 0);
         return 1; }
     case WORK:
-        if (d.h.give_said) { over("the console did not take our commands", (long)d.h.give_said); return 1; }
+        if (d.h.give_said) { not_taken(); return 1; }
         if (d.h.full) { over("the game has no room for our commands", (long)d.h.made); return 1; }
         if (d.h.odd > PICTURES && d.h.made - d.made < PICTURES / 4) { say("%u lists, the last of %u words, there %08x %08x, at the end %08x %08x %08x %08x", d.h.lists, d.h.words, d.h.ends[0], d.h.ends[1], d.h.ends[4], d.h.ends[5], d.h.ends[6], d.h.ends[7]); over("the console's place in its commands was not found", (long)d.h.odd); return 1; }
         const uint32_t enough = d.sure ? 30u : d.h.old ? (uint32_t)PICTURES : 60u;
@@ -308,7 +315,7 @@ static int step(unsigned ms) {
             d.few = d.h.few; d.made = d.h.made; return 1;      /* (its lists are being followed: soon ours can go behind them) */
         }
         if (d.h.missed) { over("the game's list of commands did not come as it was seen to", (long)d.h.mine); return 1; }
-        if (d.h.made - d.made < enough) { if (d.age > 30000) over("the chip does not keep up", (long)d.h.late); return 1; }
+        if (d.h.made - d.made < enough) { if (d.age > 30000) { chip_said(); over("the chip does not keep up", (long)d.h.late); } return 1; }
         d.sum[1][0] = (float)(d.h.flips - d.flips) * 1000.f / (float)(d.age ? d.age : 1); go(CLOCK); return 1;
     case CLOCK:
         if (!door(DOOR_GET, d.h.block + FRAMES_CLOCK, NULL, 16, 0, 0)) return 1;
@@ -417,7 +424,7 @@ static int step(unsigned ms) {
         }
         if (d.h.old && !d.look && !d.fg && d.probe < 5) {          /* its own pictures: is there a place for ours by now? */
             if (d.h.wish != d.wish) { go(SHOW); d.part = 3; return 1; }
-            if (!d.h.run && (d.h.large || d.frames.panel)) { over(d.h.give_said ? "the console did not take our commands" : "no room for our commands", d.h.give_said ? (long)d.h.give_said : (long)d.h.full); return 1; }
+            if (!d.h.run && (d.h.large || d.frames.panel)) { if (d.h.give_said) not_taken(); else over("no room for our commands", (long)d.h.full); return 1; }
             if (!d.asked && d.clock < 1000) return 2;
             if (d.h.large && d.seconds % 10 == 0) {
                 if (!door(DOOR_GET, d.h.block + FRAMES_CLOCK, NULL, 16, 0, 0)) return 1;
@@ -438,7 +445,7 @@ static int step(unsigned ms) {
             return 2;
         }
         if (d.look) {                               /* what the chip needs for it is asked now and then: no need to take it away to see that */
-            if (!d.h.run) { over(d.h.give_said ? "the console did not take our commands" : "the game has no room for our commands", d.h.give_said ? (long)d.h.give_said : (long)d.h.full); return 1; }
+            if (!d.h.run) { if (d.h.give_said) not_taken(); else over("the game has no room for our commands", (long)d.h.full); return 1; }
             if (!d.asked && d.clock < (d.seconds < 5 ? 1000 : 10000)) return 2;
             if (!door(DOOR_GET, d.h.block + FRAMES_CLOCK, NULL, 16, 0, 0)) return 1;
             uint64_t two[2]; memcpy(two, came, 16); const float cost = two[1] > two[0] ? (float)(two[1] - two[0]) / 1e5f : 0.f, now = (float)(d.h.flips - d.flips) * 1000.f / (float)(d.clock ? d.clock : 1);
@@ -477,7 +484,7 @@ static int step(unsigned ms) {
         ++d.seconds; if (d.seconds == 5 || d.seconds == 30 || d.seconds % 300 == 0) say("after %u s: the game %.1f a second, %u shown, %u left out, %u lists of our own", d.seconds, (double)now, d.h.shown, d.h.late, d.h.mine);
         if (d.seconds >= 5 && !d.learned) d.learned = 1;
         if (d.h.missed) { over("the game's list of commands did not come as it was seen to", (long)d.h.mine); return 1; }
-        if (!d.h.run) { over(d.h.give_said ? "the console did not take our commands" : "the game has no room for our commands", d.h.give_said ? (long)d.h.give_said : (long)d.h.full); return 1; }
+        if (!d.h.run) { if (d.h.give_said) not_taken(); else over("the game has no room for our commands", (long)d.h.full); return 1; }
         if (d.h.old && d.screen == 1 && now > 40.f) { d.usual = now; d.soon = 0; go(SHOW); d.part = 0; return 1; }      /* (then ours have no place) */
         if (d.h.old && d.screen == 1 && d.wish < 1) { if (!d.soon) d.soon = 10; if (++d.waits >= d.soon) { d.probe = 5; d.waits = 0; d.soon = d.soon < 60 ? d.soon * 2 : 120; } }
         else if (d.pace == 1 && d.wish < 1) { if (!d.soon) d.soon = 5; if (++d.waits >= d.soon) { d.probe = 1; d.waits = 0; d.soon = d.soon < 15 ? d.soon * 2 : 30; } }

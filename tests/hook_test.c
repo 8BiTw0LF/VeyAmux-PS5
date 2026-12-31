@@ -17,7 +17,7 @@
 #include "../helper/raw.h"
 
 enum { PAGE = 0x4000 };
-#define PLACE(f, r, c, cn, d, dn, k) { k, { { f }, { r } }, 0, 0, { { c, cn } }, { { d, dn } }, { { 0, 0 } }, 0, 0, 0 }
+#define PLACE(f, r, c, cn, d, dn, k) { k, { { f }, { r } }, 0, 0, { { c, cn } }, { { d, dn } }, { { 0, 0 } }, 0, 0, 0, 0 }
 static struct shared { volatile uint32_t turn, done, flips, registers, wrong, refuse; volatile uint64_t args[6], work; } *c;
 static unsigned char *code, *data, *module; static uint64_t *slots;     /* slots[3]: flip, slots[700]: register */
 static uint64_t game_flip(uint64_t a, uint64_t b, uint64_t d, uint64_t e, uint64_t f, uint64_t g) { const uint64_t v[6] = { a, b, d, e, f, g }; for (int i = 0; i < 6; ++i) c->args[i] = v[i]; ++c->flips; return 0x1122334455667788ull; }

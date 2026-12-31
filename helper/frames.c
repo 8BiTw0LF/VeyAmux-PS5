@@ -225,6 +225,8 @@ static void old_wait(struct making *m, uint64_t at) {                  /* everyt
     w = m->w.at; PUT(m, PACKET(0x3c, 6, 0), 0x13, (uint32_t)at, (uint32_t)(at >> 32), 0, 0xffffffffu, 10); if (!m->w.overflow) mark(m, w + 4);
 }
 static void old_fresh(struct making *m) { PUT(m, PACKET(0x58, 6, 0), 0x80c40000, 1, 0, 0, 0, 10); }        /* the shaders' caches: what is written goes to memory, what was read is forgotten */
+/* All of the chip may work on it. A game sets that at the beginning of its own lists, but nothing says it still is so where ours stand alone: with none of its parts allowed the chip waits for ever */
+static void old_ready(struct making *m) { PUT(m, PACKET(0x76, 4, 1), 0x204, 0, 0, 0, PACKET(0x76, 4, 1), 0x215, 0x170, 0xffffffffu, 0xffffffffu, PACKET(0x76, 3, 1), 0x219, 0xffffffffu, 0xffffffffu); }
 static void old_image(uint32_t t[8], uint64_t at, uint32_t width, uint32_t height, uint32_t pitch, int ten, int tiled, int neo) {
     t[0] = (uint32_t)(at >> 8); t[1] = (uint32_t)(at >> 40 & 0xff) | (ten ? 9u : 10u) << 20; t[2] = (width - 1) | (height - 1) << 14; t[3] = 4u | 5u << 3 | 6u << 6 | 7u << 9 | (tiled ? 10u : 8u) << 20 | 9u << 28; t[4] = (pitch - 1) << 13; t[5] = 0; t[6] = tiled && neo ? 1u << 24 : 0; t[7] = 0;
 }
@@ -276,7 +278,7 @@ int frames_crt_old(int look, const struct frames_old *as, uint64_t base, const u
     for (uint32_t c = 0; c < count; ++c) {
         static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, 0, NULL }; struct frames_run *const run = &out->run[c]; int e;
         const struct old_picture whole = { picture[c], as->width, as->height, as->pitch, as->ten, as->tiled, as->neo }; const uint64_t bytes = (uint64_t)as->pitch * UP(as->height, 128) * 4;
-        PUT(&m, PACKET(0x46, 1, 0), 0x407); old_wait(&m, base + FRAMES_FENCE);         /* the game's own work is finished, and what it drew is in memory */
+        PUT(&m, PACKET(0x46, 1, 0), 0x407); old_ready(&m); old_wait(&m, base + FRAMES_FENCE);         /* the game's own work is finished, and what it drew is in memory */
         PUT(&m, PACKET(0x58, 6, 0), 0x82003fc0, (uint32_t)(bytes >> 8), 0, (uint32_t)(picture[c] >> 8), (uint32_t)(picture[c] >> 40), 10); old_fresh(&m); old_note(&m, base + FRAMES_CLOCK, 3);
         if ((e = old_pass(&m, 0, code[0], &whole, &small, made, &used, room))) return e;
         old_note(&m, base + FRAMES_CLOCK + 8, 3); old_wait(&m, base + FRAMES_DONE); old_fresh(&m); run->words_first = (uint32_t)(m.w.at - words); run->marks_first = m.marked;
@@ -332,7 +334,7 @@ int frames_build_old(const struct frames_old *as, int large, uint64_t base, uint
     for (uint32_t r = 0; r < alone + (large || panel_on ? count : 0); ++r) {
         const int only = r >= alone; const uint32_t now = only ? r - alone : r % count, c = only ? 0 : count & 1 ? r / count : r & 1; image[FG_GAME + c].at = picture[now]; image[FG_GAME + (c ^ 1)].at = picture[(now + count - 1) % count]; image[FG_OURS + c].at = far + (uint64_t)(large ? 0 : now) * whole; size_t numbers; int e;
         static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, 0, NULL }; struct frames_run *const run = &out->run[r]; const uint8_t colour = FG_COLOUR;
-        PUT(&m, PACKET(0x46, 1, 0), 0x407); old_wait(&m, base + FRAMES_FENCE); PUT(&m, PACKET(0x58, 6, 0), 0x82003fc0, whole >> 8, 0, (uint32_t)(picture[now] >> 8), (uint32_t)(picture[now] >> 40), 10); old_fresh(&m); old_note(&m, base + FRAMES_CLOCK, 3);      /* as in frames_crt_old */
+        PUT(&m, PACKET(0x46, 1, 0), 0x407); old_ready(&m); old_wait(&m, base + FRAMES_FENCE); PUT(&m, PACKET(0x58, 6, 0), 0x82003fc0, whole >> 8, 0, (uint32_t)(picture[now] >> 8), (uint32_t)(picture[now] >> 40), 10); old_fresh(&m); old_note(&m, base + FRAMES_CLOCK, 3);      /* as in frames_crt_old */
         for (int i = 0; i <= plan.passes[c]; ++i) {
             const int end = i == plan.passes[c]; const struct old_picture shown = large ? (struct old_picture){ larges + (uint64_t)(now + (end ? 0 : count)) * big, FRAMES_LARGE, high, FRAMES_LARGE, as->ten, as->tiled, as->neo } : image[(end ? FG_OURS : FG_GAME) + c];
             if (large && (!i || end)) {                        /* the game's own first, then the one in between */

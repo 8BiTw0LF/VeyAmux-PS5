@@ -102,9 +102,10 @@ struct hook {                                       /* in the game's memory. Sma
      * the game's next one; refused: what the console said to the large ones; slept: how often the game was held as its pictures were more than the screen takes: it cannot see that by its own
      * buffers, which are never on the screen then. more_calls: which other calls the console's library has (for the log) */
     uint32_t want; volatile uint32_t fg, large, slept; volatile int32_t refused, leave; uint64_t fn_sleep, fn_leave; uint32_t more_calls;
-    /* some games finish a picture first and then ask for it themselves (sceVideoOutSubmitFlip; The Order: 1886): there our work goes to the chip as a list of its own, by the call that also changes
-     * the picture. give_said: what it said when it would not */
-    uint64_t fn_give; volatile int32_t give_said;
+    /* some games finish a picture first and then ask for it themselves (sceVideoOutSubmitFlip; The Order: 1886): there our work goes to the chip as a list of its own, and once it is done
+     * the pictures are asked for as the game does. fn_give: sceGnmSubmitCommandBuffers, the game's own if it has one. give_said: what it said when it would not, or OLD_SLOW: the chip was not done in
+     * time, three times in a row (behind). stage: how far the last one came: 1 given to the chip, 2 taken, 3 done, 4 shown */
+    uint64_t fn_give; volatile int32_t give_said; volatile uint32_t behind, stage;
     /* a PS4 game that waits for a refresh, or counts them, on a screen of 120 Hz: waited: how often it did either; halved: it is told of 60 a second since halved_time, when there were halved_at; hidden: how many it was never told of; waited_at: when its last wait ended */
     uint64_t fn_wait; volatile uint32_t waited[2], halved; volatile uint64_t halved_at, halved_time, hidden, waited_at; uint64_t fn_time;
     /* the same game's pace: its library knows only 0 to 2, too few for 30 a second on such a screen, so it is held itself until its picture's time has come: when the last one's was */
@@ -115,6 +116,7 @@ struct hook {                                       /* in the game's memory. Sma
     struct door door;
 };
 enum { BLOCK_NOT_ASKED, BLOCK_KIND, BLOCK_COMPRESSED, BLOCK_FEW, BLOCK_REFUSED, BLOCK_PLACE, BLOCK_TAKEN };    /* block_why */
+enum { OLD_SLOW = -100 };                           /* give_said */
 _Static_assert(HOOK_BUFFERS == FRAMES_SETS && HOOK_BUFFERS <= FRAMES_PROGRAMS, "as many pictures as there are programs");
 enum { HOOK_COUNT, HOOK_FRAMES, HOOK_CRT, HOOK_OLD, HOOK_SCREEN };    /* only count the pictures; with what frame generation needs; what an old screen needs; the same in a PS4 game; only a screen of 120 Hz */
 #define HOOK_OWN_ROOM 0x4000u                       /* four of them, in the last quarter of the block's head */
@@ -125,11 +127,18 @@ enum { HOOK_COUNT, HOOK_FRAMES, HOOK_CRT, HOOK_OLD, HOOK_SCREEN };    /* only co
 struct hook_room { uint64_t at, size; };            /* size 0: the end of the list */
 /* slot: the pointers, by function (as struct hook's fn; then fn_sent and fn_memory, which may be left out; the last only with a cut; then fn_pending and fn_output), 0: the end; code, data: rooms, the first one with a free stretch that can be read is taken; open: rooms behind any part
  * that is not code, for a game whose code is locked (every one from the store, from firmware 14.42 on): the first with a stretch is allowed what it lacks */
-struct hook_place { int kind; uint64_t slot[14][HOOK_SLOTS], cut, early; struct hook_room code[HOOK_ROOMS], data[HOOK_ROOMS], open[HOOK_OPEN]; int alone; uint32_t want; int other_only; };       /* want: as struct hook's. In a PS4 game slot[4] and [5] are the pace and the question what is on the screen, [6] and [7] the wait for a refresh and how many there were */
+struct hook_place { int kind; uint64_t slot[14][HOOK_SLOTS], cut, early; struct hook_room code[HOOK_ROOMS], data[HOOK_ROOMS], open[HOOK_OPEN]; int alone; uint32_t want; int other_only; uint64_t send; };       /* want: as struct hook's. In a PS4 game slot[4] and [5] are the pace and the question what is on the screen, [6] and [7] the wait for a refresh and how many there were; send: where it calls sceGnmSubmitCommandBuffers from, or 0 */
 enum { HOOK_IN, HOOK_BIG, HOOK_STOP, HOOK_READ, HOOK_FUNCTIONS, HOOK_CODE, HOOK_DATA, HOOK_WRITE, HOOK_SET, HOOK_FLIP, HOOK_BUSY, HOOK_WAIT };
 /* HOOK_FUNCTIONS: not linked yet, or another tool's; HOOK_BUSY: another tool holds the game right now; HOOK_WAIT: the room
  * cannot be read yet (a page of a big program is not there before it is used): try again. HOOK_IN: *data is where struct hook is */
 int hook_enter(pid_t game, const struct hook_place *at, uint64_t *data, int *detail);   /* else where it stopped, with the game as it was */
+/* A PS4 game whose code has less room than ours takes (Watch Dogs: 5 KB): a few lines go in first, in place of its registration of pictures. The game's own thread gets memory by them and waits
+ * there, 3 s at the most, while everything else is put into that memory (hook_enter, with it as the room), and then goes on by the new pointer. hook_ask: HOOK_IN: they are there.
+ * hook_asked: 1: it waits, and its pointers are the console's again; *room is HOOK_ASK_BYTES that can be run; 0: not yet; -1: it got none, and goes on as if nothing had been. hook_go: it goes on */
+enum { HOOK_ASK_BYTES = 0x10000 };
+int hook_ask(pid_t game, const struct hook_place *at, uint64_t *asker, int *detail);
+int hook_asked(pid_t game, const struct hook_place *at, uint64_t asker, uint64_t *room);
+int hook_go(pid_t game, const struct hook_place *at, uint64_t asker);
 int hook_look(pid_t game, uint64_t data, struct hook *out);     /* 1: it is ours and was read */
 int hook_send(pid_t game, uint64_t data, size_t at, const void *from, size_t size);    /* write a part of struct hook; 0: it is there */
 int hook_hold(pid_t game);                          /* 0: it stands still until hook_free; HOOK_BUSY, HOOK_STOP */
