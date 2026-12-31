@@ -24,7 +24,7 @@ public:
     bool loadLayers(Picture &p, const std::vector<std::string> &files);
     // everything before is finished with the picture before anything after touches it
     static void to(VkCommandBuffer cmd, Picture &p, VkImageLayout layout, bool forget = false);
-    static void begin(VkCommandBuffer cmd, Picture &p);     // drawing into it, its old content forgotten
+    static void begin(VkCommandBuffer cmd, Picture &p, bool clear = false);     // drawing into it, its old content forgotten (clear: black)
     vks::VulkanDevice *device() const { return vk_; }
 private:
     vks::VulkanDevice *vk_ = nullptr;

@@ -65,6 +65,7 @@
 #include "../../app/abyssal/AbyssalAudio.h"
 #include "../../app/abyssal/AbyssalScene.h"
 #include "../../app/app.h"
+#include "../../app/screen.h"
 #include "../../app/gpu.h"
 #include "../../app/music.h"
 #include "../../app/pacing.h"

@@ -342,6 +342,13 @@ void VulkanSwapChain::create(uint32_t& width, uint32_t& height, bool vsync, bool
 	if (surfaceCaps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT) {
 		swapchainCI.imageUsage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 	}
+	// The images can also be seen as 10 bits a colour (VeyAmux)
+	const VkFormat seenAs[] = { colorFormat, deepFormat };
+	const VkImageFormatListCreateInfo formatList{ .sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO, .viewFormatCount = 2, .pViewFormats = seenAs };
+	if (wantDeep) {
+		swapchainCI.pNext = &formatList;
+		swapchainCI.flags |= VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR;
+	}
 	VK_CHECK_RESULT(vkCreateSwapchainKHR(device, &swapchainCI, nullptr, &swapChain));
 
 	// If an existing swap chain is re-created, destroy the old swap chain and the ressources owned by the application (image views, images are owned by the swap chain)
@@ -349,6 +356,8 @@ void VulkanSwapChain::create(uint32_t& width, uint32_t& height, bool vsync, bool
 		for (auto i = 0; i < images.size(); i++) {
 			vkDestroyImageView(device, imageViews[i], nullptr);
 		}
+		for (VkImageView view : deepViews) vkDestroyImageView(device, view, nullptr);
+		deepViews.clear();
 		vkDestroySwapchainKHR(device, oldSwapchain, nullptr);
 	}
 	// Get the (new) swap chain images
@@ -375,6 +384,12 @@ void VulkanSwapChain::create(uint32_t& width, uint32_t& height, bool vsync, bool
 			},
 		};
 		VK_CHECK_RESULT(vkCreateImageView(device, &colorAttachmentView, nullptr, &imageViews[i]));
+		if (wantDeep) {
+			colorAttachmentView.format = deepFormat;
+			VkImageView view{ VK_NULL_HANDLE };
+			VK_CHECK_RESULT(vkCreateImageView(device, &colorAttachmentView, nullptr, &view));
+			deepViews.push_back(view);
+		}
 	}
 }
 
@@ -396,6 +411,8 @@ void VulkanSwapChain::cleanup()
 		for (auto i = 0; i < images.size(); i++) {
 			vkDestroyImageView(device, imageViews[i], nullptr);
 		}
+		for (VkImageView view : deepViews) vkDestroyImageView(device, view, nullptr);
+		deepViews.clear();
 		vkDestroySwapchainKHR(device, swapChain, nullptr);
 	}
 	if (surface != VK_NULL_HANDLE) {

@@ -141,8 +141,9 @@ static void game(void) {
         const uint64_t arg = 0x1122334455667788ull, i = t % 3 + 1; void *const *const k = c->how.constants ? constants : NULL; const uint32_t *const ks = c->how.constants ? constant_sizes : NULL; uint64_t said;
         if (c->how.empty) said = ((s_fn)at[0])(1, only, tail, k, ks, 5, i, 1, arg); else said = c->how.way == 0 ? ((s_fn)at[0])(2, lists, sizes, k, ks, 5, i, 1, arg) : c->how.way == 1 ? ((w_fn)at[1])(77, 2, lists, sizes, k, ks, 5, i, 1, arg) : ((v_fn)at[2])(5, i, 3, arg);
         if (said != 0x99) wrong("the game's flip was answered wrongly");
+        if (c->how.want && (t == 1 || (c->how.falls && t == (uint32_t)c->how.falls))) ((v_fn)at[4])(5, (uint64_t)(c->how.falls > (int)t ? 0 : c->how.wish), 0, 0);
         if (!c->how.look) {                         /* it asks how far the screen is: it must not see ours */
-            uint64_t about[32]; if (t == 1 || (c->how.falls && t == (uint32_t)c->how.falls)) ((v_fn)at[4])(5, (uint64_t)(c->how.falls > (int)t ? 0 : c->how.wish), 0, 0);
+            uint64_t about[32];
             if (c->second) wrong("ours was shown, and nothing of the game's after it");
             for (int early = 0; early < 2; ++early) {    /* early: the last one still waits, and what was before it is on the screen */
                 const int32_t shown_now = c->screen_now, many = c->joined == 4 ? 6 : 3; const int pair = c->pairs && c->between == c->turn && c->joined && c->own != c->alone + c->total; if (early && (!pair || c->total == c->own)) break;
@@ -204,6 +205,10 @@ int main(void) {
     play("panel", (struct how){ .want = 1, .falls = 1, .wish = 1, .panel = 1 }, 1500); check(FINE(!ended && c->pairs > 200 && c->panels > c->pairs * 2 - 10), "the small panel over ours and over its own");
     play("panel alone", (struct how){ .want = 1, .panel = 1 }, 1800); check(FINE(!ended && !c->pairs && c->panels > 200), "a game that fills the screen has it, too, though none of ours is shown");
     play("no", (struct how){ .want = 1, .falls = 1, .way = 2, .no_give = 1 }, 1500); check(FINE(ended && !c->pairs && c->own > 1000 && SAID("did not take our commands")), "a console that says no to our list: the game's own way, and nothing is lost");
+    play("only a screen", (struct how){ .look = -1, .want = OLD_SCREEN | OLD_ONLY, .hz = 1 }, 1500); check(FINE(!ended && !c->more && c->configured == 1 && c->rate == 1 && SAID("after 5 s")), "a PS4 game with nothing chosen: a screen of 120 Hz, and each of its pictures for two refreshes");
+    play("only a screen, 30", (struct how){ .look = -1, .want = OLD_SCREEN | OLD_ONLY, .hz = 1, .falls = 1, .wish = 1, .way = 2 }, 1200); check(FINE(!ended && !c->more && c->configured == 1 && c->rate == 3), "... and for four if it wants 30");
+    play("CRT at 120", (struct how){ .look = 1, .want = OLD_SCREEN, .hz = 1 }, 1800); check(FINE(!ended && c->drawn > 100 && c->configured == 1 && c->rate == 1), "an old screen in a PS4 game, on a screen of 120 Hz");
+    play("no room, 120 all the same", (struct how){ .want = 1 | OLD_SCREEN, .hz = 1, .few = 1 }, 1500); check(FINE(!ended && !c->more && c->configured == 1 && SAID("too little memory")), "a game that leaves no memory has the screen of 120 Hz all the same");
     play("60", (struct how){ .want = 1 }, 1800); check(FINE(!ended && !c->pairs && SAID("ours are shown when it does not")), "one that makes 60 on a screen of 60 Hz: nothing is shown, it is only watched");
     play("60, then 30", (struct how){ .want = 1, .falls = 1200, .wish = 1, .way = 1, .neo = 1, .ten = 1, .constants = 1 }, 2200); check(FINE(!ended && c->pairs > 300 && SAID("ours are shown\n")), "... and when it falls to 30, ours are there");
     play("30, then 60", (struct how){ .want = 1, .falls = 1, .rises = 1200 }, 3600); check(FINE(!ended && c->pairs > 200 && SAID("the game makes 6")), "a game that was only slow for a while gets its 60 back");

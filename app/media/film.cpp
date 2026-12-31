@@ -43,16 +43,17 @@ void Film::free() {
 }
 
 bool Film::prepare(const AVFrame *f) {
-    if (f->format == format_ && f->width == width_ && f->height == height_) return !failed_;
-    const VkDevice d = device_->logicalDevice; vkDeviceWaitIdle(d); free(); failed_ = true; format_ = f->format; width_ = f->width; height_ = f->height;
+    const bool deep = hdr && (f->color_trc == AVCOL_TRC_SMPTE2084 || f->color_trc == AVCOL_TRC_ARIB_STD_B67);
+    if (deep == deep_ && f->format == format_ && f->width == width_ && f->height == height_) return !failed_;
+    const VkDevice d = device_->logicalDevice; vkDeviceWaitIdle(d); free(); failed_ = true; deep_ = deep; format_ = f->format; width_ = f->width; height_ = f->height;
     const AVPixFmtDescriptor *k = av_pix_fmt_desc_get(AVPixelFormat(f->format)); const char *const name = k ? k->name : "?";
     if (!k || !(k->flags & AV_PIX_FMT_FLAG_PLANAR) || (k->flags & (AV_PIX_FMT_FLAG_RGB | AV_PIX_FMT_FLAG_BE | AV_PIX_FMT_FLAG_HWACCEL)) || k->nb_components < 3 || (k->comp[1].step != (k->comp[0].depth > 8 ? 2 : 1) && k->comp[1].plane != k->comp[2].plane) || f->width < 16 || f->height < 16 || f->width > 8192 || f->height > 8192) { logLine("film: pictures of the kind %s, %d x %d, cannot be shown", name, f->width, f->height); return false; }
     // what is small is enlarged on the way (frame generation needs some room), what is larger than the screen made to fit
     double by = f->height < 720 && f->width < 1280 ? std::min(3., 720. / f->height) : 1; by = std::min({ by, 3840. / f->width, 2160. / f->height });
     const uint32_t w = uint32_t(f->width * by + .5) & ~1u, h = uint32_t(f->height * by + .5) & ~1u; const VkFormat one = k->comp[0].depth > 8 ? VK_FORMAT_R16_UNORM : VK_FORMAT_R8_UNORM, two = k->comp[0].depth > 8 ? VK_FORMAT_R16G16_UNORM : VK_FORMAT_R8G8_UNORM; planes_ = k->comp[1].plane == k->comp[2].plane ? 2 : 3; const uint32_t cw = uint32_t(AV_CEIL_RSHIFT(f->width, k->log2_chroma_w)), ch = uint32_t(AV_CEIL_RSHIFT(f->height, k->log2_chroma_h));
-    const VkImageUsageFlags in = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, out = in | VK_IMAGE_USAGE_STORAGE_BIT; bool ok = true;
-    for (int i = 0; i < 3; ++i) ok = ok && (i >= planes_ || gpu_.make(plane_[i], i ? cw : uint32_t(f->width), i ? ch : uint32_t(f->height), i && planes_ == 2 ? two : one, in)) && gpu_.make(raw_[i], w, h, VK_FORMAT_R8G8B8A8_UNORM, out) && gpu_.make(real_[i], w, h, VK_FORMAT_R8G8B8A8_UNORM, out);
-    ok = ok && gpu_.make(made_, w, h, VK_FORMAT_R8G8B8A8_UNORM, out);
+    const VkImageUsageFlags in = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, out = in | VK_IMAGE_USAGE_STORAGE_BIT; bool ok = true; const VkFormat colour = deep ? VK_FORMAT_A2B10G10R10_UNORM_PACK32 : VK_FORMAT_R8G8B8A8_UNORM;
+    for (int i = 0; i < 3; ++i) ok = ok && (i >= planes_ || gpu_.make(plane_[i], i ? cw : uint32_t(f->width), i ? ch : uint32_t(f->height), i && planes_ == 2 ? two : one, in)) && gpu_.make(raw_[i], w, h, colour, out) && gpu_.make(real_[i], w, h, colour, out);
+    ok = ok && gpu_.make(made_, w, h, colour, out);
     VkSamplerCreateInfo si{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO }; si.magFilter = si.minFilter = VK_FILTER_LINEAR; si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE; ok = ok && vkCreateSampler(d, &si, nullptr, &sampler_) == VK_SUCCESS;
     std::vector<VkDescriptorSetLayoutBinding> b{ { 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr }, { 16, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr } }; for (uint32_t i = 1; i <= 3; ++i) b.push_back({ i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr });
     VkDescriptorSetLayoutCreateInfo l{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO }; l.bindingCount = uint32_t(b.size()); l.pBindings = b.data(); ok = ok && vkCreateDescriptorSetLayout(d, &l, nullptr, &layout_) == VK_SUCCESS;
@@ -68,7 +69,7 @@ bool Film::prepare(const AVFrame *f) {
     const VkMemoryPropertyFlags host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT; ok = ok && device_->createBuffer(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, host, &numbers_, VkDeviceSize(n) * kNumbers) == VK_SUCCESS && numbers_.map() == VK_SUCCESS;
     staging_.assign(n, {}); timed_.assign(slots_, 0); const VkQueryPoolCreateInfo q{ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, nullptr, 0, VK_QUERY_TYPE_TIMESTAMP, 2 * slots_, 0 }; if (vkCreateQueryPool(d, &q, nullptr, &timer_) != VK_SUCCESS) timer_ = VK_NULL_HANDLE;
     if (!ok) { logLine("film: no room for its pictures (%d x %d)", f->width, f->height); return false; }
-    failed_ = false; logLine("film: %s, shown at %u x %u", name, w, h); return true;
+    failed_ = false; logLine("film: %s, shown at %u x %u%s", name, w, h, deep ? " in HDR" : ""); return true;
 }
 
 bool Film::convert(VkCommandBuffer cmd, uint32_t slot, uint32_t set, const AVFrame *f, Picture &to) {
@@ -101,7 +102,7 @@ bool Film::convert(VkCommandBuffer cmd, uint32_t slot, uint32_t set, const AVFra
     Numbers v{}; v.size[0] = float(to.width); v.size[1] = float(to.height); v.size[2] = float(f->width); v.size[3] = float(f->height);
     v.luma[0] = float((full ? 0 : 16 * step) / most); v.luma[1] = float(most / (full ? whole : 219 * step)); v.chroma[0] = float(128 * step / most); v.chroma[1] = float(most / (full ? whole : 224 * step));
     v.red[1] = float(2 * (1 - kr)); v.green[0] = float(-2 * (1 - kb) * kb / kg); v.green[1] = float(-2 * (1 - kr) * kr / kg); v.blue[0] = float(2 * (1 - kb));
-    v.kind[0] = f->color_trc == AVCOL_TRC_SMPTE2084 ? 1 : f->color_trc == AVCOL_TRC_ARIB_STD_B67 ? 2 : 0; v.kind[1] = bits > 8; v.kind[2] = k->log2_chroma_w; v.kind[3] = planes_ == 2;
+    v.kind[0] = f->color_trc == AVCOL_TRC_SMPTE2084 ? 1 : f->color_trc == AVCOL_TRC_ARIB_STD_B67 ? 2 : 0; v.luma[2] = deep_; v.kind[1] = bits > 8; v.kind[2] = k->log2_chroma_w; v.kind[3] = planes_ == 2;
     std::memcpy(static_cast<char *>(numbers_.mapped) + size_t(n) * kNumbers, &v, sizeof(v)); Gpu::to(cmd, to, VK_IMAGE_LAYOUT_GENERAL, true);
     const VkDescriptorBufferInfo nb{ numbers_.buffer, VkDeviceSize(n) * kNumbers, sizeof(v) }; VkDescriptorImageInfo im[4]; VkWriteDescriptorSet w[5];
     for (uint32_t i = 0; i < 5; ++i) {
@@ -122,7 +123,7 @@ Picture *Film::draw(VkCommandBuffer cmd, uint32_t slot, const Player::Moment &m,
     const double every = 1 / std::max(refresh, 24.); generating_ = smooth && fits && m.step > every * 1.4; double part = m.part;
     if (twice && generating_) { part = .5; if (m.part < .5 - every / m.step * .1) return &from; }                            // one picture between two, each for as long as the other
     if (!generating_ || part < every / m.step * .2) return &from;
-    if (!tried_) { tried_ = true; std::string error; const bool made = between_.open(device_, shaders_ + "fg-", from.width, from.height, slots_, error, true, slow_ ? "" : network_); if (!error.empty()) logLine("film: %s", error.c_str()); added_ = 0; if (made) logLine("film: frame generation at %u x %u%s", from.width, from.height, between_.network() ? ", with MihawkGen" : ""); }
+    if (!tried_) { tried_ = true; std::string error; const bool made = between_.open(device_, shaders_ + "fg-", from.width, from.height, slots_, error, true, slow_ ? "" : network_, from.format); if (!error.empty()) logLine("film: %s", error.c_str()); added_ = 0; if (made) logLine("film: frame generation at %u x %u%s", from.width, from.height, between_.network() ? ", with MihawkGen" : ""); }
     // more than half of the time a picture has, again and again: the network is left out, then
     if (between_.network() && ms_ > 550 * m.step) { if (++busy_ > 60) { logLine("film: %.1f ms for each added picture is too much: without MihawkGen", double(ms_)); slow_ = true; busy_ = 0; ms_ = 0; vkDeviceWaitIdle(device_->logicalDevice); between_.close(); tried_ = false; generating_ = false; return &from; } } else busy_ = 0;
     if (!between_.ready()) { generating_ = false; return &from; }

@@ -16,6 +16,8 @@
 #define VEYD_TITLE 9u
 #define VEYD_LOADER_PORT 9021   /* the console's ELF loader */
 #define VEYD_SELF "PPSA99271"
-#define VEYD_VERSION "0.38"                        /* raise it whenever the helper changes, so VeyAmux loads the new helper */
+#define VEYD_VERSION "0.39"                        /* raise it whenever the helper changes, so VeyAmux loads the new helper */
 #define VEYD_MAX_BODY (16u * 1024u * 1024u)
-enum { OLD_FRAMES = 1, OLD_LARGE = 2 };             /* what a PS4 game starts with: frame generation, large pictures (hook.h: want) */
+enum { OLD_FRAMES = 1, OLD_LARGE = 2, OLD_SCREEN = 4, OLD_ONLY = 8 };      /* what a PS4 game starts with: frame generation, large pictures; a screen of 120 Hz, and nothing but that (hook.h: want) */
+/* PS4 or PS5? By the beginning of the title id (playstationdev.wiki, psdevwiki.com) */
+static inline int veyd_ps4(const char *id) { static const char ps5[4][5] = { "PPSA", "ECAS", "ELAS", "ELJM" }; for (int k = 0; k < 4; ++k) if (id[0] == ps5[k][0] && id[1] == ps5[k][1] && id[2] == ps5[k][2] && id[3] == ps5[k][3]) return 0; return 1; }

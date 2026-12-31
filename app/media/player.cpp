@@ -168,6 +168,8 @@ void Player::read(Reel reel, std::string path) {
     };
     place();
     videoBase_ = av_q2d(vs->time_base); if (reel.duration <= 0) duration_ = f->duration == AV_NOPTS_VALUE ? 0 : double(f->duration) / AV_TIME_BASE;
+    // (VP9 has no word for its curve: ten bits with the wide colours are HDR10, unless the file says something else)
+    if (AVCodecParameters *p = vs->codecpar; p->color_trc == AVCOL_TRC_UNSPECIFIED && (p->color_space == AVCOL_SPC_BT2020_NCL || p->color_primaries == AVCOL_PRI_BT2020)) if (const AVPixFmtDescriptor *d = av_pix_fmt_desc_get(AVPixelFormat(p->format)); d && d->comp[0].depth > 8) p->color_trc = AVCOL_TRC_SMPTE2084;
     video_ = avcodec_alloc_context3(k); avcodec_parameters_to_context(video_, vs->codecpar); video_->pkt_timebase = vs->time_base; video_->thread_count = std::thread::hardware_concurrency() < 4 ? 8 : std::min(int(std::thread::hardware_concurrency()) - 2, 10); video_->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
     if (room && !ChipDecoder::given()) { std::string no; auto chip = std::make_shared<ChipDecoder>(); if (chip->open(vs->codecpar, *room, no)) { std::lock_guard l(m_); chip_ = chip; } else logLine("film: not on the chip: %s", no.c_str()); }
     if (!chip_ && (e = avcodec_open2(video_, k, nullptr)) < 0) { fail(why(e)); return; }

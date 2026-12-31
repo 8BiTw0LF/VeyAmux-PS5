@@ -3384,7 +3384,7 @@ void VulkanExampleBase::getEnabledFeatures() {}
 
 void VulkanExampleBase::getEnabledExtensions() {}
 
-void VulkanExampleBase::beginDynamicRendering(VkCommandBuffer cmdBuffer)
+void VulkanExampleBase::beginDynamicRendering(VkCommandBuffer cmdBuffer, bool deep)
 {
 	vks::tools::insertImageMemoryBarrier(
 		cmdBuffer,
@@ -3409,7 +3409,7 @@ void VulkanExampleBase::beginDynamicRendering(VkCommandBuffer cmdBuffer)
 
 	VkRenderingAttachmentInfoKHR colorAttachment{
 		.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO_KHR,
-		.imageView = swapChain.imageViews[currentImageIndex],
+		.imageView = deep ? swapChain.deepViews[currentImageIndex] : swapChain.imageViews[currentImageIndex],
 		.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
 		.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
 		.storeOp = VK_ATTACHMENT_STORE_OP_STORE,

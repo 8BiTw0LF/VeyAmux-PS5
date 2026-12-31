@@ -34,7 +34,10 @@ class VulkanExample : public VulkanExampleBase {
     // drawing
     VkDescriptorSetLayout sceneLayout_ = VK_NULL_HANDLE, uiLayout_ = VK_NULL_HANDLE;
     VkPipelineLayout scenePipeLayout_ = VK_NULL_HANDLE, uiPipeLayout_ = VK_NULL_HANDLE;
-    VkPipeline scenePipe_[kSets] = {}, uiPipe_ = VK_NULL_HANDLE;
+    VkPipeline scenePipe_[kSets] = {}, uiPipe_ = VK_NULL_HANDLE, deepPipe_ = VK_NULL_HANDLE, hdrPipe_ = VK_NULL_HANDLE;
+    // an HDR screen: everything is drawn on canvas_ first, where there is room above white, and goes to the screen from there (hdr.frag)
+    Picture canvas_; std::array<VkDescriptorSet, maxConcurrentFrames> hdrSet_{}; bool hdrAble_ = false, hdr_ = false, hdrSure_ = false; int hdrFor_ = -1; double hdrFrom_ = 0;
+    struct Light { float white = 0, above = 1, deep = 0, spare = 0; } light_;
     std::array<std::array<VkDescriptorSet, kSets>, maxConcurrentFrames> sceneSet_{};
     std::array<VkDescriptorSet, maxConcurrentFrames> uiSet_{};
     std::array<vks::Buffer, maxConcurrentFrames> uniforms_, quads_, coverStaging_;
@@ -94,7 +97,8 @@ public:
         for (Picture *p : { &atlas_, &logos_, &covers_, &back_, &dark_, &real_[0], &real_[1], &real_[2], &made_ }) gpu_.destroy(*p);
         for (auto &theme : art_) for (Picture &p : theme) gpu_.destroy(p);
         for (VkPipeline p : scenePipe_) vkDestroyPipeline(device, p, nullptr);
-        vkDestroyPipeline(device, uiPipe_, nullptr);
+        for (VkPipeline p : { uiPipe_, deepPipe_, hdrPipe_ }) vkDestroyPipeline(device, p, nullptr);
+        gpu_.destroy(canvas_);
         vkDestroyPipelineLayout(device, scenePipeLayout_, nullptr); vkDestroyPipelineLayout(device, uiPipeLayout_, nullptr);
         vkDestroyDescriptorSetLayout(device, sceneLayout_, nullptr); vkDestroyDescriptorSetLayout(device, uiLayout_, nullptr);
         vkDestroySampler(device, smooth_, nullptr); vkDestroySampler(device, tiled_, nullptr);
@@ -103,6 +107,12 @@ public:
 
     void getEnabledFeatures() override {                // for frame generation, and the test's scene
         for (const auto f : { &VkPhysicalDeviceFeatures::shaderStorageImageWriteWithoutFormat, &VkPhysicalDeviceFeatures::shaderStorageImageReadWithoutFormat, &VkPhysicalDeviceFeatures::shaderStorageImageExtendedFormats, &VkPhysicalDeviceFeatures::samplerAnisotropy }) enabledFeatures.*f = deviceFeatures.*f;
+    }
+
+    void getEnabledExtensions() override {
+#if !defined(PS5_HOST_REFERENCE)
+        if (vulkanDevice->extensionSupported(VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_EXTENSION_NAME)) { enabledDeviceExtensions.push_back(VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_EXTENSION_NAME); swapChain.wantDeep = true; }
+#endif
     }
 
     void prepare() override {
@@ -180,6 +190,7 @@ public:
 
     void render() override {
         if (!prepared) return;
+        screen();
         prepareFrame();
         const float dt = std::min(frameTimer, 0.1f);
         readTimer();
@@ -282,12 +293,13 @@ private:
             for (uint32_t i = 1; i <= 6; ++i) b.push_back({ i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr });
             const VkDescriptorSetLayoutCreateInfo ci = vks::initializers::descriptorSetLayoutCreateInfo(b);
             VK_CHECK_RESULT(vkCreateDescriptorSetLayout(device, &ci, nullptr, out));
-            const VkPipelineLayoutCreateInfo pi = vks::initializers::pipelineLayoutCreateInfo(out, 1);
+            VkPipelineLayoutCreateInfo pi = vks::initializers::pipelineLayoutCreateInfo(out, 1); const VkPushConstantRange light{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(Light) };
+            if (first == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) { pi.pushConstantRangeCount = 1; pi.pPushConstantRanges = &light; }
             VK_CHECK_RESULT(vkCreatePipelineLayout(device, &pi, nullptr, pipe));
         };
         layout(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_SHADER_STAGE_FRAGMENT_BIT, &sceneLayout_, &scenePipeLayout_);
         layout(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, &uiLayout_, &uiPipeLayout_);
-        const uint32_t sets = maxConcurrentFrames * (kSets + 1);
+        const uint32_t sets = maxConcurrentFrames * (kSets + 2);
         const std::vector<VkDescriptorPoolSize> sizes{ { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, sets }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, sets }, { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sets * 6 } };
         const VkDescriptorPoolCreateInfo pool = vks::initializers::descriptorPoolCreateInfo(sizes, sets);
         VK_CHECK_RESULT(vkCreateDescriptorPool(device, &pool, nullptr, &descriptorPool));
@@ -305,10 +317,10 @@ private:
                 for (uint32_t i = 0; i < 6; ++i) write(sceneSet_[f][s], i + 1, s < ThemeCount ? art_[s][i] : dark_, s < ThemeCount && art_[s][i].levels > 1 ? tiled_ : smooth_);
             }
             const VkDescriptorSetAllocateInfo ai = vks::initializers::descriptorSetAllocateInfo(descriptorPool, &uiLayout_, 1);
-            VK_CHECK_RESULT(vkAllocateDescriptorSets(device, &ai, &uiSet_[f]));
+            VK_CHECK_RESULT(vkAllocateDescriptorSets(device, &ai, &uiSet_[f])); VK_CHECK_RESULT(vkAllocateDescriptorSets(device, &ai, &hdrSet_[f]));
             VkDescriptorBufferInfo b{ quads_[f].buffer, 0, VK_WHOLE_SIZE };
-            const VkWriteDescriptorSet w = vks::initializers::writeDescriptorSet(uiSet_[f], VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, &b);
-            vkUpdateDescriptorSets(device, 1, &w, 0, nullptr);
+            for (VkDescriptorSet s : { uiSet_[f], hdrSet_[f] }) { const VkWriteDescriptorSet w = vks::initializers::writeDescriptorSet(s, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, &b); vkUpdateDescriptorSets(device, 1, &w, 0, nullptr); }
+            for (uint32_t i = 1; i <= 6; ++i) write(hdrSet_[f], i, dark_, smooth_);
             write(uiSet_[f], 1, atlas_, smooth_); write(uiSet_[f], 2, back_, smooth_); write(uiSet_[f], 3, covers_, smooth_);
             write(uiSet_[f], 4, logos_, smooth_); write(uiSet_[f], 5, dark_, smooth_); write(uiSet_[f], 6, dark_, smooth_);
         }
@@ -341,6 +353,14 @@ private:
         static const char *const scenes[kSets] = { "bg_vice.frag", "bg_code.frag", "bg_inferno.frag", "bg_retro.frag" };
         for (uint32_t i = 0; i < kSets; ++i) scenePipe_[i] = pipeline("full.vert", scenes[i], scenePipeLayout_, VK_FORMAT_R8G8B8A8_UNORM, false, false);
         uiPipe_ = pipeline("ui.vert", "ui.frag", uiPipeLayout_, swapChain.colorFormat, true, true);
+#if defined(PS5_HOST_REFERENCE)
+        hdrAble_ = std::getenv("VEYAMUX_HDR") != nullptr;            // (its pictures are 8 bits here: only to look at what is sent)
+#else
+        hdrAble_ = !swapChain.deepViews.empty();
+#endif
+        if (!hdrAble_) return;
+        deepPipe_ = pipeline("ui.vert", "ui.frag", uiPipeLayout_, VK_FORMAT_R16G16B16A16_SFLOAT, true, false);
+        hdrPipe_ = pipeline("full.vert", "hdr.frag", uiPipeLayout_, swapChain.deepViews.empty() ? swapChain.colorFormat : VulkanSwapChain::deepFormat, false, true);
     }
 
     void scene(VkCommandBuffer cmd, uint32_t which, Picture &target, float time) {
@@ -545,6 +565,35 @@ private:
         app_.filmAspect = film_.aspect(); write(uiSet_[currentBuffer], 6, *p, smooth_);
     }
 
+    // The screen in HDR or not, as the settings say. "Automatic": it stays only when the television really gets HDR.
+    void screen() {
+        if (!hdrAble_ || (!app_.test && frame_ < 30)) return;             // (the console changes over at a picture: there must have been some)
+        if (app_.set.hdr != hdrFor_) {                 // (at the start, and when it is chosen anew)
+            // (the last time it was tried VeyAmux did not live to see it: without it then, until it is chosen again)
+            if (hdrFor_ < 0 && !std::remove((app_.dataFolder + "/hdr-tried").c_str()) && app_.set.hdr) { logLine("screen: HDR went wrong the last time, so it is off"); app_.set.hdr = 0; app_.save(); }
+            hdrFor_ = app_.set.hdr; bool want = hdrFor_ > 0;
+            if (want && !canvas_.image) {
+                if (gpu_.make(canvas_, width, height, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT)) for (VkDescriptorSet s : hdrSet_) write(s, 1, canvas_, smooth_);
+                else { logLine("screen: no room for HDR"); want = false; }
+            }
+            turn(want);
+        }
+        if (!hdr_ || hdrSure_) return;
+        const double now = app_.time - hdrFrom_; if (now < .5) return;
+        const int range = Screen::range(); if (range != 2 && now < 10) return;
+        hdrSure_ = true; tried(false); logLine("screen: the television gets %s", range == 2 ? "HDR" : range ? "ordinary colour" : "something the console does not tell");
+        if (range == 1 && hdrFor_ == 1) turn(false);
+    }
+    void tried(bool now) {
+        const std::string file = app_.dataFolder + "/hdr-tried"; if (app_.test) return;
+        if (now) { if (FILE *f = std::fopen(file.c_str(), "w")) std::fclose(f); } else std::remove(file.c_str());
+    }
+    void turn(bool on) {
+        if (on == hdr_) return;
+        tried(on); vkDeviceWaitIdle(device); if (!Screen::hdr(on)) { tried(false); return; }
+        hdr_ = on; hdrSure_ = false; hdrFrom_ = app_.time; film_.hdr = app_.hdrShown = on; app_.changed = true;
+    }
+
     void record() {
         VkCommandBuffer cmd = drawCmdBuffers[currentBuffer];
         const VkCommandBufferBeginInfo begin = vks::initializers::commandBufferBeginInfo();
@@ -561,12 +610,21 @@ private:
         const std::vector<Quad> &list = app_.ui.quads();
         const uint32_t count = uint32_t(std::min<size_t>(list.size(), kQuads));
         std::memcpy(quads_[currentBuffer].mapped, list.data(), count * sizeof(Quad));
-        beginDynamicRendering(cmd);
+        const bool film = app_.page == Page::Film || app_.page == Page::Live;
+        light_ = {}; if (hdr_) light_ = { float(app_.set.white), app_.set.shine ? std::clamp(650.f / float(app_.set.white), 1.5f, 4.f) : 1.f, film && film_.deep() ? 1.f : 0.f, 0 };
+        if (hdr_) Gpu::begin(cmd, canvas_, true); else beginDynamicRendering(cmd);
         const VkViewport viewport{ 0, 0, float(width), float(height), 0, 1 }; const VkRect2D scissor{ { 0, 0 }, { width, height } };
         vkCmdSetViewport(cmd, 0, 1, &viewport); vkCmdSetScissor(cmd, 0, 1, &scissor);
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, uiPipe_);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, hdr_ ? deepPipe_ : uiPipe_);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, uiPipeLayout_, 0, 1, &uiSet_[currentBuffer], 0, nullptr);
+        vkCmdPushConstants(cmd, uiPipeLayout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(light_), &light_);
         if (count) vkCmdDraw(cmd, 6, count, 0, 0);
+        if (hdr_) {
+            vkCmdEndRendering(cmd); Gpu::to(cmd, canvas_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            beginDynamicRendering(cmd, !swapChain.deepViews.empty()); vkCmdSetViewport(cmd, 0, 1, &viewport); vkCmdSetScissor(cmd, 0, 1, &scissor);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, hdrPipe_); vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, uiPipeLayout_, 0, 1, &hdrSet_[currentBuffer], 0, nullptr);
+            vkCmdPushConstants(cmd, uiPipeLayout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(light_), &light_); vkCmdDraw(cmd, 3, 1, 0, 0);
+        }
         endDynamicRendering(cmd);
         VK_CHECK_RESULT(vkEndCommandBuffer(cmd));
     }

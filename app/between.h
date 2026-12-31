@@ -14,7 +14,7 @@ public:
     // slots: pictures of the program that can be on their way at once. false: not a size it is made for, or the chip refused (error)
     // fine: the motion is looked for as finely as in VeyAmux for Linux, not only at a quarter of the size. network: MihawkGen's (its file), whose
     // picture is mixed in where its motion fits better, as Linux does since 2.5.1: no ghost of both pictures where only one shows what is there
-    bool open(vks::VulkanDevice *device, const std::string &shaders, uint32_t width, uint32_t height, uint32_t slots, std::string &error, bool fine = false, const std::string &network = "");
+    bool open(vks::VulkanDevice *device, const std::string &shaders, uint32_t width, uint32_t height, uint32_t slots, std::string &error, bool fine = false, const std::string &network = "", VkFormat colour = VK_FORMAT_R8G8B8A8_UNORM);        // colour: of the pictures in and out
     bool network() const { return net_ != nullptr; }
     void close();
     bool ready() const { return device_ != nullptr; }

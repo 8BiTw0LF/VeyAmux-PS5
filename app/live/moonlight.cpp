@@ -324,6 +324,7 @@ void begun() { reached = true; logLine("moonlight: connected"); }
 void over(int code) { reached = false; logLine("moonlight: over: %d", code); sink->end(code == ML_ERROR_GRACEFUL_TERMINATION ? nullptr : code == ML_ERROR_NO_VIDEO_TRAFFIC || code == ML_ERROR_NO_VIDEO_FRAME ? &tr::moonNoPicture : code == ML_ERROR_PROTECTED_CONTENT ? &tr::moonProtected : &tr::liveLost); }
 void line(const char *f, ...) { if (++lines > 300) return; char t[512];         // (a bad network says the same over and over)
     va_list a; va_start(a, f); std::vsnprintf(t, sizeof(t), f, a); va_end(a); for (size_t n = std::strlen(t); n && t[n - 1] == '\n';) t[--n] = 0; if (t[0]) logLine("moonlight: %s", t); }
+void bright(bool on) { logLine("moonlight: the PC sends %s", on ? "HDR" : "ordinary colour"); sink->hdr(on); }
 void shake(unsigned short pad, unsigned short low, unsigned short high) { if (now->rumble) now->rumble(pad, float(low) / 65535, float(high) / 65535); }
 void feeling(uint16_t pad, uint8_t kind, uint16_t rate) { if (pad > 3 || (kind != LI_MOTION_TYPE_ACCEL && kind != LI_MOTION_TYPE_GYRO)) return; const uint32_t bit = 1u << (pad * 2 + kind - 1); if (rate) feels |= bit; else feels &= ~bit; }
 void resist(uint16_t pad, uint8_t flags, uint8_t left, uint8_t right, uint8_t *l, uint8_t *r) { uint8_t c[dualsense::kSize]; if (now->triggers && dualsense::commands(flags & DS_EFFECT_LEFT_TRIGGER ? &left : nullptr, l, flags & DS_EFFECT_RIGHT_TRIGGER ? &right : nullptr, r, c)) now->triggers(pad, c); }
@@ -350,8 +351,8 @@ void Moonlight::start(Host h, int game, Choice c, bool surround) {
     Random r; const std::string key = r.bytes(16), iv = r.bytes(4) + std::string(12, '\0'); if (!r.ok) { no(Error::Refused); return; }
     uint32_t keyId = 0; for (int i = 0; i < 4; ++i) keyId = keyId << 8 | uint8_t(iv[size_t(i)]);
     const int width = c.height == 720 ? 1280 : c.height == 1440 ? 2560 : c.height == 2160 ? 3840 : 1920, audio = surround ? AUDIO_CONFIGURATION_71_SURROUND : AUDIO_CONFIGURATION_STEREO;
-    int formats = VIDEO_FORMAT_H264; if (h.codecs & SCM_HEVC) formats |= VIDEO_FORMAT_H265;         // (AV1 is not for the console's chip)
-    const std::string more = "appid=" + std::to_string(game) + "&mode=" + std::to_string(width) + "x" + std::to_string(c.height) + "x" + std::to_string(c.fps) + "&additionalStates=1&sops=0&rikey=" + hex(key) + "&rikeyid=" + std::to_string(int32_t(keyId)) + "&localAudioPlayMode=0&surroundAudioInfo=" + std::to_string(SURROUNDAUDIOINFO_FROM_AUDIO_CONFIGURATION(audio)) + "&remoteControllersBitmap=1&gcmap=1&gcpersist=0" + LiGetLaunchUrlQueryParameters();
+    int formats = VIDEO_FORMAT_H264; if (h.codecs & SCM_HEVC) formats |= VIDEO_FORMAT_H265; const bool hdr = c.hdr && (h.codecs & SCM_HEVC_MAIN10); if (hdr) formats |= VIDEO_FORMAT_H265_MAIN10;         // (AV1 is not for the console's chip)
+    const std::string more = "appid=" + std::to_string(game) + "&mode=" + std::to_string(width) + "x" + std::to_string(c.height) + "x" + std::to_string(c.fps) + "&additionalStates=1&sops=0&rikey=" + hex(key) + "&rikeyid=" + std::to_string(int32_t(keyId)) + "&localAudioPlayMode=0&surroundAudioInfo=" + std::to_string(SURROUNDAUDIOINFO_FROM_AUDIO_CONFIGURATION(audio)) + "&remoteControllersBitmap=1&gcmap=1&gcpersist=0" + (hdr ? "&hdrMode=1&clientHdrCapVersion=0&clientHdrCapSupportedFlagsInUint32=0&clientHdrCapMetaDataId=NV_STATIC_METADATA_TYPE_1&clientHdrCapDisplayData=0x0x0x0x0x0x0x0x0x0x0" : "") + LiGetLaunchUrlQueryParameters();
     Error e = request(me_, h, true, h.running == game ? "resume" : "launch", more, 60, xml, &stop_); if (e == Error::None) e = status(xml); if (e != Error::None) { no(e); return; }
     { std::lock_guard l(m_); if (Pc *p = pc(h.id)) p->host.running = game; }
     sockaddr_in a{}; char address[INET_ADDRSTRLEN] = ""; if (!net::address(h.address, 0, a) || !inet_ntop(AF_INET, &a.sin_addr, address, sizeof(address))) { no(Error::Silent); return; }
@@ -360,9 +361,9 @@ void Moonlight::start(Host h, int game, Choice c, bool surround) {
     const std::string session = tag(xml, "sessionUrl0"); SERVER_INFORMATION i; LiInitializeServerInformation(&i); i.address = address; i.serverInfoAppVersion = h.version.c_str(); i.serverInfoGfeVersion = h.gfe.empty() ? nullptr : h.gfe.c_str(); i.rtspSessionUrl = session.empty() ? nullptr : session.c_str(); i.serverCodecModeSupport = h.codecs;
     DECODER_RENDERER_CALLBACKS d; LiInitializeVideoCallbacks(&d); d.setup = setup; d.submitDecodeUnit = submit; d.capabilities = CAPABILITY_DIRECT_SUBMIT;                 // (it is only put in line there)
     AUDIO_RENDERER_CALLBACKS o; LiInitializeAudioCallbacks(&o); o.init = soundSetup; o.decodeAndPlaySample = soundPacket; o.capabilities = CAPABILITY_DIRECT_SUBMIT;
-    CONNECTION_LISTENER_CALLBACKS l; LiInitializeConnectionCallbacks(&l); l.stageFailed = failed; l.connectionStarted = begun; l.connectionTerminated = over; l.rumble = shake; l.setAdaptiveTriggers = resist; l.setMotionEventState = feeling; feels = 0;
+    CONNECTION_LISTENER_CALLBACKS l; LiInitializeConnectionCallbacks(&l); l.stageFailed = failed; l.connectionStarted = begun; l.connectionTerminated = over; l.rumble = shake; l.setHdrMode = bright; live->hdr(false); l.setAdaptiveTriggers = resist; l.setMotionEventState = feeling; feels = 0;
     LiSetLoggingCallback(line);
-    logLine("moonlight: %dx%d at %d, %d kbit/s, %s", width, c.height, c.fps, s.bitrate, surround ? "7.1" : "stereo"); if (stop_) return;
+    logLine("moonlight: %dx%d at %d, %d kbit/s, %s%s", width, c.height, c.fps, s.bitrate, surround ? "7.1" : "stereo", hdr ? ", HDR if it has it" : ""); if (stop_) return;
     if (const int bad = LiStartConnection(&i, &s, &l, &d, &o, nullptr, 0, nullptr, 0)) { logLine("moonlight: not connected: %d", bad); live->end(&tr::liveLost); } else started_ = true;
 }
 void Moonlight::leave() {

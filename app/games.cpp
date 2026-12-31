@@ -137,7 +137,7 @@ void Games::run() {
             std::vector<Game> games = parseGames(std::string(body.begin(), body.end()));
             std::lock_guard l(m_);
             state_ = ok ? State::Ready : State::NoHelper;
-            int fast = 0, slow = 0; for (const Game &g : games) if (g.id[0] == 'P' && g.screen >= 0) ++(g.only60() ? slow : fast);
+            int fast = 0, slow = 0; for (const Game &g : games) if (!veyd_ps4(g.id.c_str()) && g.screen >= 0) ++(g.only60() ? slow : fast);
             logLine("games: %s, %zu found; %d PS5 games ask for 120 Hz themselves, %d do not (VeyAmux does it for them)", ok ? "listed" : head.empty() ? "no helper" : head.c_str(), games.size(), fast, slow);
             if (ok) games_ = std::move(games);
         } else if (job.kind == 1) {

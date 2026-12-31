@@ -397,13 +397,14 @@ OLD static uint64_t old_buffers(uint64_t handle, uint64_t start, uint64_t buffer
     s->run = 0; s->first = 0; s->last = NONE;
     if (++s->entered == 1 && s->fn_size && s->fn_free) {
         int64_t at = 0; uint64_t most = 0; s->free_said = ((free_fn)s->fn_free)(0, ((size_fn)s->fn_size)(), 0x10000, &at, &most); s->free = most;
-        if (kind != BLOCK_TAKEN || s->crt) s->block_why = kind == BLOCK_TAKEN ? take_by(s, 0, 0x280000000ull) : kind;
+        if (s->want & OLD_ONLY) s->block_why = BLOCK_NOT_ASKED;
+        else if (kind != BLOCK_TAKEN || s->crt) s->block_why = kind == BLOCK_TAKEN ? take_by(s, 0, 0x280000000ull) : kind;
         else {
             const int large = s->want & OLD_LARGE && frames_large_height(about[3], about[4]); uint32_t why = large ? old_take(s, about, (uint32_t)count, 1) : BLOCK_NOT_ASKED;
             if (why != BLOCK_TAKEN && (s->want & OLD_FRAMES || !large)) why = s->want & OLD_FRAMES ? old_take(s, about, (uint32_t)count, 0) : BLOCK_KIND;
             s->block_why = why; s->room = (uint32_t)count; if (why != BLOCK_TAKEN) s->block = 0;
         }
-        if (!s->crt && s->fn_offers && s->fn_configure && s->fn_rate) s->offers = ((output_fn)s->fn_offers)((int32_t)handle, 15, 0, 0, 0);
+        if (s->fn_offers && s->fn_configure && s->fn_rate) s->offers = ((output_fn)s->fn_offers)((int32_t)handle, 15, 0, 0, 0);
     }
     if (s->leave && s->fn_leave) { ((flip_fn)s->fn_leave)(handle, (uint64_t)(uint32_t)(s->leave - 1), 0, 0, 0, 0); s->leave = 0; }
     const uint64_t said = ((flip_fn)s->fn_buffers)(handle, start, buffers, count, attribute, f); s->register_said = (uint32_t)said;
@@ -557,7 +558,7 @@ int hook_enter(pid_t game, const struct hook_place *at, uint64_t *data, int *det
         old_calls[4] = { { "sceGnmSubmitAndFlipCommandBuffers", gnm, (uint64_t)(uintptr_t)old_submit }, { "sceGnmSubmitAndFlipCommandBuffersForWorkload", gnm, (uint64_t)(uintptr_t)old_workload }, { "sceVideoOutSubmitFlip", video, (uint64_t)(uintptr_t)old_video }, { "sceVideoOutRegisterBuffers", video, (uint64_t)(uintptr_t)old_buffers } };
     const int old = at->kind == HOOK_OLD; const struct call *const calls = old ? old_calls : new_calls; const unsigned char *const from = old ? __start_vey_old : __start_vey_hook; const size_t first = (size_t)((old ? __stop_vey_old : __stop_vey_hook) - from), more = (first + 15) & ~(size_t)15, size = !old && at->cut ? more + (size_t)(__stop_vey_more - __start_vey_more) : first;
     static unsigned char code[0x2c00]; struct hook s; int marks = 0, step, k, i;
-    seen[0] = 0; *detail = (int)size; memset(&s, 0, sizeof(s)); s.magic = HOOK_MAGIC; s.last = NONE; s.old = (uint32_t)old; s.want = old ? at->want : 0; s.fg = s.want & OLD_FRAMES; s.crt = at->kind == HOOK_CRT || (old && !s.want); s.each = 1; s.bytes = s.crt ? FRAMES_CRT_BYTES : 0;
+    seen[0] = 0; *detail = (int)size; memset(&s, 0, sizeof(s)); s.magic = HOOK_MAGIC; s.last = NONE; s.old = (uint32_t)old; s.want = old ? at->want : 0; s.fg = s.want & OLD_FRAMES; s.crt = at->kind == HOOK_CRT || (old && !(s.want & (OLD_FRAMES | OLD_LARGE | OLD_ONLY))); s.each = 1; s.bytes = s.crt ? FRAMES_CRT_BYTES : 0;
     if (size > sizeof(code)) return HOOK_BIG;
     *detail = 0; if (!hook_alive(game)) return HOOK_STOP;
     ours_too.from = ours_too.to = 0; if (HOOK_BY_TABLES) { step = hook_hold(game); if (step != HOOK_IN) return step; } else if (stands(game)) return HOOK_BUSY;

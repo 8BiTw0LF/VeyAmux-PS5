@@ -309,8 +309,9 @@ void YouTube::look(TubeItem item, double from, int film) {
             continue;
         }
         if (a.id != item.id) continue;
+        const bool deep = wishes().hdr;                 // (an HDR screen: the HDR one, where there is one as fine)
         const std::vector<std::string> as = { std::string("User-Agent: ") + kVoices[voice].agent };
-        tube::Format best, with; const int most = tube::pick(a, height, true, best, with) ? std::min(best.width, best.height) : 0;       // (as fine as it is there at all)
+        tube::Format best, with; const int most = tube::pick(a, height, true, best, with, deep) ? std::min(best.width, best.height) : 0;       // (as fine as it is there at all)
         if (!a.live && !a.hls.empty() && parts && (!spare.picture || spareLines < most)) {
             net::Request r; r.url = a.hls; r.headers = as; r.stop = &quit_; r.seconds = 10; const net::Reply m = net::fetch(r); const auto c = Hls::choices(m.body, a.hls, std::min(height, 2160));
             if (!c.empty()) logLine("tube: in parts, as %s: up to %d lines of %d", kVoices[voice].tag, c[0].height, most);
@@ -322,14 +323,14 @@ void YouTube::look(TubeItem item, double from, int film) {
             net::Request r; r.url = a.hls; r.headers = as; r.stop = &quit_; const net::Reply m = net::fetch(r); const auto all = Hls::choices(m.body, a.hls, std::min(height, 2160)); if (all.empty()) continue;
             Reel reel; reel.picture = std::make_shared<Hls>(all[0].url, as); if (!all[0].sound.empty()) reel.sound = std::make_shared<Hls>(all[0].sound, as); ready(reel, a, voice, "live, " + std::to_string(all[0].height) + " lines"); return;
         }
-        tube::Format p, s; const bool files = tube::pick(a, height, false, p, s), here = files && all(p, as) && all(s, as);
-        if (here) { Reel reel; reel.picture = std::make_shared<WebFile>(p.url, as, 4 << 20); reel.sound = std::make_shared<WebFile>(s.url, as, 4 << 20, size_t(12) << 20); ready(reel, a, voice, p.kind + " " + std::to_string(p.width) + "x" + std::to_string(p.height) + " at " + std::to_string(p.fps) + ", " + s.kind); }
-        else if (const std::string config = sabr::bytes(a.config); !config.empty() && sabr::google(a.sabr) && tube::pick(a, height, true, p, s)) {
+        tube::Format p, s; const bool files = tube::pick(a, height, false, p, s, deep), here = files && all(p, as) && all(s, as);
+        if (here) { Reel reel; reel.picture = std::make_shared<WebFile>(p.url, as, 4 << 20); reel.sound = std::make_shared<WebFile>(s.url, as, 4 << 20, size_t(12) << 20); ready(reel, a, voice, p.kind + (p.hdr ? " HDR " : " ") + std::to_string(p.width) + "x" + std::to_string(p.height) + " at " + std::to_string(p.fps) + ", " + s.kind); }
+        else if (const std::string config = sabr::bytes(a.config); !config.empty() && sabr::google(a.sabr) && tube::pick(a, height, true, p, s, deep)) {
             sabr::Track t; t.url = a.sabr; t.agent = kVoices[voice].agent; t.config = config; t.video = a.id; t.version = kVoices[voice].version; if (voice == Tv && !known.version.empty()) t.version = known.version; t.picture = sabr::format(unsigned(p.tag), p.modified, p.tags); t.sound = sabr::format(unsigned(s.tag), s.modified, s.tags); t.client = unsigned(std::atoi(kVoices[voice].number)); t.pictureTag = unsigned(p.tag); t.soundTag = unsigned(s.tag); t.bitrate = unsigned(std::max(1, p.bits)); t.soundBitrate = unsigned(std::max(1, s.bits)); t.height = unsigned(p.height);
             auto picture = std::make_shared<sabr::Pieces>(t, false); if (std::string no; !picture->begin(start(a), no)) { if (quit_ || film != film_) return; shut(voice); continue; }
             Reel reel; reel.picture = picture; reel.sound = std::make_shared<sabr::Pieces>(t, true);
-            if (picture->unsure()) { if (std::min(p.width, p.height) > maybeLines) { maybe = reel; maybeOf = a; maybeVoice = voice; maybeLines = std::min(p.width, p.height); maybeWhat = p.kind + " " + std::to_string(p.width) + "x" + std::to_string(p.height) + " at " + std::to_string(p.fps) + " in pieces, for as long as it comes"; } if (spare.picture && spareLines >= most) break; continue; }
-            ready(reel, a, voice, p.kind + " " + std::to_string(p.width) + "x" + std::to_string(p.height) + " at " + std::to_string(p.fps) + " in pieces, " + s.kind);
+            if (picture->unsure()) { if (std::min(p.width, p.height) > maybeLines) { maybe = reel; maybeOf = a; maybeVoice = voice; maybeLines = std::min(p.width, p.height); maybeWhat = p.kind + (p.hdr ? " HDR " : " ") + std::to_string(p.width) + "x" + std::to_string(p.height) + " at " + std::to_string(p.fps) + " in pieces, for as long as it comes"; } if (spare.picture && spareLines >= most) break; continue; }
+            ready(reel, a, voice, p.kind + (p.hdr ? " HDR " : " ") + std::to_string(p.width) + "x" + std::to_string(p.height) + " at " + std::to_string(p.fps) + " in pieces, " + s.kind);
         } else if (files) { if (quit_ || film != film_) return; shut(voice); continue; }
         else { logLine("tube: as %s: nothing to play in %zu formats", kVoices[voice].tag, a.formats.size()); continue; }
         // what is said in it: in the viewer's language, in English, and as it is; and made into the viewer's language when nobody wrote that

@@ -21,7 +21,7 @@ std::string lines(int height) { return height == 2160 ? "4K" : std::to_string(he
 int step(int height, int by) { const int n = int(std::size(kHeights)), i = int(std::find(kHeights, kHeights + n, height) - kHeights); return kHeights[(i % n + by + n) % n]; }
 }  // namespace
 
-void App::tubeWishes() { YouTube::Wish w; w.height = set.tubeHeight; w.skip = set.tubeSkip > 0; w.all = set.tubeSkip > 1; w.titles = set.tubeTitles; w.shorts = set.tubeShorts; w.unseen = set.tubeUnseen; tube.wants(w, set.language); twitch.wants(set.tubeHeight, set.twitchOwn, set.twitchChat, set.language); }
+void App::tubeWishes() { YouTube::Wish w; w.height = set.tubeHeight; w.skip = set.tubeSkip > 0; w.all = set.tubeSkip > 1; w.titles = set.tubeTitles; w.shorts = set.tubeShorts; w.unseen = set.tubeUnseen; w.hdr = hdrShown; tube.wants(w, set.language); twitch.wants(set.tubeHeight, set.twitchOwn, set.twitchChat, set.language); }
 void App::openTube(bool other) {
     tubeWishes(); typing_ = Typing::Nothing; Site *const to = other ? static_cast<Site *>(&twitch) : &tube;
     if (to != site_) { site_ = to; tubeView_ = {}; tubeSeen_ = 0; tubePlace_ = tubeHere_ = other ? int(Twitch::LiveNow) : int(YouTube::Home); tubeLine_ = tubeCol_ = 0; tubeScroll_ = 0; tubeWay_.clear(); to->open(dataFolder + (other ? "/twitch" : "/youtube")); to->go(tubePlace_); }

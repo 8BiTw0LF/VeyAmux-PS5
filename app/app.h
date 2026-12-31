@@ -10,6 +10,7 @@
 #include "achievements.h"
 #include "buttons.h"
 #include "crt_looks.h"
+#include "../helper/protocol.h"
 #include "games.h"
 #include "update.h"
 #include "library.h"
@@ -33,7 +34,7 @@ enum class Page { Start, GameList, RetroList, Remote, Stream, Play, Demo, Settin
 
 // what a console game can start with (Games::start): 0 as usual, 1 frame generation, 1 + n old screen n, and in a PS4 game: frame generation and larger pictures, or only these
 enum { WayBoth = CrtLooks + 1, WayLarge, Ways };
-struct Settings { int theme = Vice, language = 0, volume = 5, crt = 0; bool covers = false, music = true, moving = true, smooth = true, smoothGames = true, sgsr = false, rewind = true, tests = false, fps = false; std::map<std::string, std::string> core; std::map<std::string, int> ways; std::map<std::string, buttons::Map> pads; std::string server, host; int speakers = 1, liveHeight = 1080, liveRate = 60, liveSpeed = 0; bool liveNumbers = false; int words = 1; int tubeHeight = 2160, tubeSkip = 1; bool twitchOwn = false, twitchChat = true; bool tubeTitles = true, tubeShorts = false, tubeUnseen = false; };   // server, host: the addresses typed last; speakers: a film's sound: 0 stereo, 1 7.1, 2 made for headphones; core: the one picked for a system; frames: the PS5 games with frame generation
+struct Settings { int theme = Vice, language = 0, volume = 5, crt = 0; bool covers = false, music = true, moving = true, smooth = true, smoothGames = true, sgsr = false, rewind = true, tests = false, fps = false; int hdr = 1, white = 203; bool shine = false; std::map<std::string, std::string> core; std::map<std::string, int> ways; std::map<std::string, buttons::Map> pads; std::string server, host; int speakers = 1, liveHeight = 1080, liveRate = 60, liveSpeed = 0; bool liveNumbers = false; int words = 1; int tubeHeight = 2160, tubeSkip = 1; bool twitchOwn = false, twitchChat = true; bool tubeTitles = true, tubeShorts = false, tubeUnseen = false; };   // server, host: the addresses typed last; speakers: a film's sound: 0 stereo, 1 7.1, 2 made for headphones; core: the one picked for a system; frames: the PS5 games with frame generation
 
 struct Demo {
     int look = 0;                                      // an old screen (crt.h) instead of frame generation: one or the other
@@ -53,6 +54,8 @@ public:
     Games games;
     Recent recent;                                           // what was played last
     Updater updater;
+    void save() const;                                       // the settings
+    bool hdrShown = false;                                   // filled by the program: the screen shows HDR now
     bool testsChosen = false;                                // else a test version goes on with test versions
     std::string built;                                       // the version with the day and time it was made, for test versions
     Demo demo;
@@ -85,7 +88,6 @@ public:
 private:
     const char *t(const Text &x) const { return x.in[set.language]; }
     const Theme &th() const { return kThemes[set.theme]; }
-    void save() const;
     void go(Page p);
     void theme(int step);
     void press(uint32_t button);
@@ -142,7 +144,7 @@ private:
     Game chosen_;                                      // the game whose choices are open (empty: none)
     // one of the ways, never two. `by`: the next one this game can have. A PS5 game draws for 4K itself: nothing to enlarge
     int way(const Game &g) const { const auto w = set.ways.find(g.id); return w == set.ways.end() || !wayFits(g, w->second) ? 0 : w->second; }
-    static bool wayFits(const Game &g, int way) { return way < WayBoth || g.id.compare(0, 4, "CUSA") == 0; }
+    static bool wayFits(const Game &g, int way) { return way < WayBoth || veyd_ps4(g.id.c_str()); }
     void nextWay(const Game &g, int by) {
         static constexpr int order[Ways] = { 0, 1, WayBoth, WayLarge, 1 + CrtGeom, 1 + CrtLottes, 1 + CrtEasymode, 1 + CrtZfast, 1 + CrtLcd }; int at = int(std::find(order, order + Ways, way(g)) - order) % Ways;
         do at = (at + by + Ways) % Ways; while (!wayFits(g, order[at])); if (order[at]) set.ways[g.id] = order[at]; else set.ways.erase(g.id); save();

@@ -139,10 +139,10 @@ Answer understand(const std::string &json) {
     return a;
 }
 
-bool pick(const Answer &a, int height, bool sabr, Format &picture, Format &sound) {
+bool pick(const Answer &a, int height, bool sabr, Format &picture, Format &sound, bool hdr) {
     const auto open = [&](const Format &f) { return sabr ? f.tag > 0 : !f.url.empty() && !f.locked && f.size > 0; }; const Format *p = nullptr, *s = nullptr;
     const auto lines = [](const Format &f) { return std::min(f.width, f.height); };                      // (a tall video has its lines the other way)
-    const auto rank = [](const Format &f) { return (f.hdr ? 0 : 4) + (f.kind == "vp9" ? 3 : f.kind == "h264" ? 2 : 1); };       // the console's chip takes the first two; AV1 is the processor's
+    const auto rank = [hdr](const Format &f) { return (f.hdr ? hdr && f.kind == "vp9" ? 8 : 0 : 4) + (f.kind == "vp9" ? 3 : f.kind == "h264" ? 2 : 1); };       // the console's chip takes the first two; AV1 is the processor's
     for (const Format &f : a.formats) {
         if (!open(f)) continue;
         if (f.kind == "aac" || f.kind == "opus") { if (f.dubbed) continue; const auto worth = [](const Format &x) { return (x.first ? 1 << 24 : 0) + (x.kind == "opus" ? x.bits * 5 / 4 : x.bits); }; if (!s || worth(f) > worth(*s)) s = &f; continue; }

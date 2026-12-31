@@ -34,6 +34,12 @@ int main(int, char **v) {
     { const auto c = Hls::choices("#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",URI=\"a.m3u8\"\n#EXT-X-STREAM-INF:RESOLUTION=1920x1080,FRAME-RATE=60,AUDIO=\"a\"\n/x/y.m3u8\n#EXT-X-STREAM-INF:RESOLUTION=3840x2160\nz.m3u8\n", "https://h/p/m.m3u8?q=/", 1080);
       check(c.size() == 2 && c[0].url == "https://h/x/y.m3u8" && c[0].sound == "https://h/p/a.m3u8" && c[1].height == 2160, "a broadcast's choices"); }
     for (const char *broken : { "", "{", "[]", "null", "{\"playabilityStatus\":5,\"streamingData\":{\"adaptiveFormats\":[1,{\"mimeType\":2}]}}", "[{\"videoID\":\"x\",\"segments\":[1,{\"segment\":[1]}]}]" }) { tube::read(broken); tube::understand(broken); tube::skips(broken, "x"); tube::titleFrom(broken, "x"); } check(true, "broken answers do no harm");
+    {   // an HDR one only on an HDR screen, and never in exchange for fewer lines or pictures
+        tube::Answer one; const auto add = [&](int tag, int h, int fps, const char *kind, bool hdr) { tube::Format f; f.tag = tag; f.width = h * 16 / 9; f.height = h; f.fps = fps; f.kind = kind; f.hdr = hdr; f.bits = 1000; one.formats.push_back(f); };
+        add(1, 2160, 60, "vp9", false); add(2, 2160, 60, "vp9", true); add(3, 2160, 60, "av1", true); add(4, 1080, 60, "h264", false); add(5, 0, 0, "opus", false); tube::Format p, s;
+        check(tube::pick(one, 2160, true, p, s, true) && p.tag == 2 && tube::pick(one, 2160, true, p, s) && p.tag == 1, "HDR on an HDR screen, the ordinary one on another");
+        one.formats[1].height = 1440; one.formats[1].width = 2560; check(tube::pick(one, 2160, true, p, s, true) && p.tag == 1, "not HDR with fewer lines");
+    }
 
     YouTube t; See see{ t, {}, 0 }; wish.titles = true; t.wants(wish, 1); t.open(dir + "/youtube"); see();
     check(see.v.rows.size() >= 2 && see.v.rows[0].title == "For you" && see.v.rows[1].items.size() == 2 && see.v.rows[1].items[0].kind == TubeItem::Channel && see.v.rows[1].items[1].kind == TubeItem::List, "nobody is signed in: the topics", double(see.v.rows.size()));

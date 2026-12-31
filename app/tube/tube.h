@@ -36,7 +36,7 @@ struct Answer {                                        // what YouTube says abou
     std::vector<Format> formats; struct Words { std::string name, language, url; bool made; }; std::vector<Words> words;       // made: written by a machine
 };
 Answer understand(const std::string &json);
-bool pick(const Answer &a, int height, bool sabr, Format &picture, Format &sound);                    // the best the console can show; sabr: also those without an address
+bool pick(const Answer &a, int height, bool sabr, Format &picture, Format &sound, bool hdr = false);                    // the best the console can show; sabr: also those without an address
 std::vector<TubeSkip> skips(const std::string &json, const std::string &id);
 std::string titleFrom(const std::string &json, const std::string &id);                               // DeArrow's title ("": none)
 bool television(const std::string &script, std::string &id, std::string &secret);                     // who YouTube's own TV app says it is
@@ -71,7 +71,7 @@ public:
 class YouTube : public Site {
 public:
     enum Place { Search, Home, Subscriptions, History, Lists, Liked, Gaming, Music, News, LiveNow, Queue, Options, Account, Places };
-    struct Wish { int height = 2160; bool skip = true, all = false, titles = true, shorts = false, unseen = false; };           // all: intros and endings are skipped by themselves too
+    struct Wish { int height = 2160; bool skip = true, all = false, titles = true, shorts = false, unseen = false, hdr = false; };           // all: intros and endings are skipped by themselves too
     ~YouTube() override;
     void wants(const Wish &w, int language);
     void open(const std::string &folder) override; bool view(View &out, int &seen) override; void go(int place, const std::string &words = "") override; void enter(const TubeItem &item) override;

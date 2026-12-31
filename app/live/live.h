@@ -32,6 +32,7 @@ public:
 
     // ---- for whoever brings it (any thread)
     void open();                                       // it is on its way
+    void hdr(bool on) { pq_ = on; }                                                 // what comes in ten bits from now on is HDR (BT.2020, PQ), not ordinary colour
     bool pictures(Codec codec, int width, int height, bool deep);                    // what will come (again when its size changes); false: it cannot be decoded
     bool picture(const uint8_t *data, size_t size, bool key);                        // one whole picture; false: a key picture is needed before it can go on
     bool sound(int channels, int streams, int coupled, const uint8_t *mapping);      // Opus, 48 kHz; in the order front left, right, middle, low, back left, right, side left, right
@@ -59,7 +60,7 @@ private:
     bool software();
     void clear();
     mutable std::mutex m_; std::condition_variable cv_; std::thread decoder_; std::atomic<bool> decoding_{ false }, stop_{ false }, wantKey_{ true }; std::atomic<State> state_{ State::Closed };
-    std::atomic<const Text *> error_{ nullptr }; Codec codec_ = Codec::H264; int width_ = 0, height_ = 0; bool deep_ = false; std::atomic<bool> onChip_{ false }, resized_{ false };
+    std::atomic<const Text *> error_{ nullptr }; Codec codec_ = Codec::H264; int width_ = 0, height_ = 0; bool deep_ = false; std::atomic<bool> pq_{ false }, onChip_{ false }, resized_{ false };
     std::shared_ptr<ChipDecoder> chip_; AVCodecContext *video_ = nullptr;
     std::deque<Piece> pieces_; std::deque<Shown> ready_; std::vector<std::vector<uint8_t>> spare_;
     std::deque<Clock::time_point> came_; std::atomic<double> decodeMs_{ 0 }, waitMs_{ 0 }; std::atomic<int> lost_{ 0 };

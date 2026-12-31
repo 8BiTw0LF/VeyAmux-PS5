@@ -78,7 +78,7 @@ void Live::decode(std::shared_ptr<ChipDecoder> chip) {
         if (chip && e < 0) { logLine("live: FFmpeg goes on: the chip cannot decode this"); { std::lock_guard l(m_); chip_.reset(); } chip.reset(); if (!software()) { end(&tr::liveNoDecoder); break; } wantKey_ = true; continue; }
         if (e < 0 || (chip && chip->lost())) { ++lost_; wantKey_ = true; }
         while ((chip ? chip->receive(f) : avcodec_receive_frame(video_, f)) >= 0) {
-            blend(decodeMs_, ms(Clock::now() - began)); AVFrame *keep = av_frame_alloc(); av_frame_move_ref(keep, f); std::lock_guard l(m_); if (state_ == State::Opening) { state_ = State::Playing; logLine("live: first picture, %d x %d", keep->width, keep->height); }
+            blend(decodeMs_, ms(Clock::now() - began)); AVFrame *keep = av_frame_alloc(); av_frame_move_ref(keep, f); if (deep_) { const bool pq = pq_; keep->color_trc = pq ? AVCOL_TRC_SMPTE2084 : AVCOL_TRC_BT709; keep->colorspace = pq ? AVCOL_SPC_BT2020_NCL : AVCOL_SPC_BT709; } std::lock_guard l(m_); if (state_ == State::Opening) { state_ = State::Playing; logLine("live: first picture, %d x %d", keep->width, keep->height); }
             ready_.push_back({ keep, piece.at, Clock::now(), 0 }); while (ready_.size() > 3) { av_frame_free(&ready_.front().frame); ready_.pop_front(); }
         }
         std::lock_guard l(m_); if (spare_.size() < kWaiting) spare_.push_back(std::move(piece.data));

@@ -44,7 +44,7 @@ void App::moonPress(uint32_t b, int dx, int dy) {
     const Moonlight::Item &i = v.items[size_t(moonPicked_)];
     if (i.kind == Moonlight::Item::Add) type(Typing::Pc, "");
     else if (i.kind != Moonlight::Item::Game) { moonAt_ = moonPicked_; moon.enter(moonPicked_); moonPicked_ = 0; }
-    else if (moon.play(moonPicked_, { set.liveHeight, set.liveRate, set.liveSpeed }, set.speakers != 0)) { fromStart_ = false; beginLive({ Played::Pc, std::to_string(i.game), moon.openPc(), i.name, i.pictureFile, 0 }); }
+    else if (moon.play(moonPicked_, { set.liveHeight, set.liveRate, set.liveSpeed, hdrShown }, set.speakers != 0)) { fromStart_ = false; beginLive({ Played::Pc, std::to_string(i.game), moon.openPc(), i.name, i.pictureFile, 0 }); }
 }
 void App::beginLive(const Played &p) { Played now = p; now.when = 0; recent.add(now); liveName_ = p.name; menu_ = false; menuRow_ = 0; touch_ = liveClick_ = 0; touchUsed_ = false; tip_ = 7; waitRelease_ = true; filmStarted = true; go(Page::Live); }
 

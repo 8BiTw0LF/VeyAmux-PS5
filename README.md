@@ -20,6 +20,7 @@ It is the console's side of [VeyAmux for Linux](https://github.com/8BiTw0LF/VeyA
 - **Jellyfin and Plex:** your films and series, with frame generation between their pictures, decoded by the console's video chip, in 7.1 surround or virtual surround for headphones. **My films** plays your own files from the console or a USB drive.
 - **YouTube** in VeyAmux itself, without advertisements: SponsorBlock, honest titles (DeArrow), speed, a queue, live, subtitles, up to 4K, with frame generation. Sign in with a code for your subscriptions and history, or use it without.
 - **Twitch** in VeyAmux itself, without advertisements: what is live, categories, search, the channels you follow (kept on the console, no sign-in), past broadcasts, clips and the chat, with frame generation. When Twitch sends nothing but advertisements, it waits; it never shows them.
+- **HDR:** VeyAmux, HDR films, YouTube and Moonlight in real HDR, and *SDR to HDR* for the rest of what VeyAmux shows.
 - **Played last:** the five games you played last on the front page, whether they are PS5, PS4, retro or from a PC.
 - **Try frame generation and CRT** (under *Settings*): [Abyssal Garden](https://github.com/Noniv/abyssal-garden), a world under water, at 30, 40 or 60 fps, with VeyAmux' own method from the Linux version
   making the frames in between, up to 120 fps. Compare side by side, or in slow motion, and see what a frame costs.

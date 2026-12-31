@@ -208,6 +208,17 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
      - *Watch Dogs:* mindst én af pegepindene blev ikke fundet. Den sandsynlige grund er, at ældre PS4-programmer er lavet til ét sted (`0x400000`), så deres tabeller tæller fra 0: `room_lowest` læser det fra filens hoved. *Ikke bekræftet:* findes pegepinden stadig ikke, skriver loggen tabellens tal.
      - *Panelet* er med i PS4-spil, også med CRT, og også når ingen af vores billeder vises.
    - **Opskalering er kun til PS4-spil, retro, film og streams.** PS5-spillene i loggene tegner alle 3840 x 2160 selv. Retrospil har SGSR 1 som eneste valg ved siden af skarpe punkter og CRT (`Crt::enlarge`), også sammen med frame generation.
+   - **31/12, hjælper 0.39, ikke set på konsollen endnu:**
+     - *PS4-spil altid i en 120 Hz-ramme med VRR:* `OLD_SCREEN` sættes for alle PS4-spil, også uden frame generation (`OLD_ONLY`: intet andet røres, ingen hukommelse tages). Ægte PS5-id'er kendes i `veyd_ps4`; alt andet regnes for PS4.
+     - *GTA VI:* to af vores billeder tog den sidste hukommelse, og spillet lukkede efter 2 sekunder. Nu tages pladsen (88 MiB), før spillet selv tager sin, og spillet får at vide, at der er 256 MiB mindre. Lukker et spil sig selv inden for 10 sekunder, huskes det, og næste start går et trin ned; sidste trin er kun 120 Hz.
+   - **31/12, HDR i VeyAmux selv, ikke set på konsollen endnu:**
+     - Samme fem billeder som før, set som 10 bit (`VK_KHR_swapchain_mutable_format`), og konsollen får besked med `sceVideoOutSubmitChangeBufferAttribute2` og formatet `0x8100070400000000` (BGR 10 bit, BT.2020, PQ; vist at virke af EVO Player). Ingen ændring i driveren og ingen ekstra skærmhukommelse. `app/screen.cpp`.
+     - Alt tegnes først i 16 bit med plads over hvid (`canvas_`), og `hdr.frag` laver det om til PQ. Uden HDR er vejen præcis som før.
+     - *Automatisk* bliver kun ved, hvis `sceVideoOutGetOutputStatus` siger HDR inden for 10 sekunder. Dør VeyAmux, før det er set, er HDR slået fra næste gang (`hdr-tried`).
+     - Film, YouTube (VP9.2) og Moonlight (HEVC Main10) beholder deres 10 bit PQ hele vejen, også gennem frame generation. Sender pc'en 10 bit uden HDR, regnes det for almindelig farve.
+     - *SDR til HDR* løfter kun det lyseste (fra omkring halv styrke og op, til 650 nits), alle tre farver lige meget. Tekst og menuer røres ikke.
+     - Kontrolleret på pc: menuerne er ens med og uden HDR (0,7 af 255 i snit), og en films 16 gråtrin kommer ud med præcis de PQ-tal, de har i filen.
+   - **SDR til HDR i konsollens egne spil mangler.** Planen: spillets billeder laves om på deres egen plads, lige før de vises, og hele sættet skifter format; en prøve af nogle punkter afgør, om et billede allerede er lavet om. Det begyndes først, når skiftet er set virke i VeyAmux selv.
    - **Næste:** en log fra PS4-spil på konsollen. Og 40 billeder i sekundet jævnt på VRR.
    - Prøvet på pc: `tests/frames_test.c` og `tests/director_test.c` med et opdigtet spil, en model af chippen og af skærmen, og 14 slags fejl.
    - **Ukendt på konsollen:** farten på base-PS5, hviletilstand mens det kører, HDR, og om spillet tåler to visninger pr. billede.

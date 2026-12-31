@@ -13,12 +13,12 @@ constexpr int kInputs[] = { 1, 3, 1, 3, 2, 1, 3, 6, 8, 1, 3, 5 };
 constexpr uint32_t kNumbers = 256;                     // bytes between the passes' numbers
 }
 
-bool Between::open(vks::VulkanDevice *device, const std::string &shaders, uint32_t width, uint32_t height, uint32_t slots, std::string &error, bool fine, const std::string &network) {
+bool Between::open(vks::VulkanDevice *device, const std::string &shaders, uint32_t width, uint32_t height, uint32_t slots, std::string &error, bool fine, const std::string &network, VkFormat colour) {
     close(); int finest = 2; if (fine) for (finest = 0; finest < 2 && (width >> (finest + 1)) >= 950;) ++finest;
     if (fg_plan_make_at(&plan_, width, height, finest)) { error = "no frame generation for " + std::to_string(width) + " x " + std::to_string(height); return false; }
     device_ = device; slots_ = slots; const VkDevice d = device->logicalDevice; const auto fail = [&](const std::string &what) { error = what; close(); return false; };
     Gpu gpu; gpu.open(device, VK_NULL_HANDLE);
-    const VkFormat formats[] = { VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8_UNORM, VK_FORMAT_R16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT };
+    const VkFormat formats[] = { colour, VK_FORMAT_R8_UNORM, VK_FORMAT_R16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT };
     for (int i = FG_WORK; i < plan_.images; ++i) if (!gpu.make(image_[i], plan_.image[i].width, plan_.image[i].height, formats[plan_.image[i].format], VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)) return fail("no memory for frame generation");
     VkSamplerCreateInfo si{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO }; si.magFilter = si.minFilter = VK_FILTER_LINEAR; si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     if (vkCreateSampler(d, &si, nullptr, &sampler_) != VK_SUCCESS) return fail("a sampler");
@@ -50,14 +50,14 @@ bool Between::open(vks::VulkanDevice *device, const std::string &shaders, uint32
     }
     if (net_) {
         const uint32_t dw = (width + 15) / 16, dh = (height + 15) / 16, size[4] = { width, height, 0, 0 }; const VkImageUsageFlags use = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
-        if (!gpu.make(mixed_, width, height, VK_FORMAT_R8G8B8A8_UNORM, use) || !gpu.make(doubt_, dw, dh, VK_FORMAT_R8_UNORM, use)) return fail("no memory for frame generation");
+        if (!gpu.make(mixed_, width, height, colour, use) || !gpu.make(doubt_, dw, dh, VK_FORMAT_R8_UNORM, use)) return fail("no memory for frame generation");
         for (uint32_t slot = 0; slot < slots; ++slot) for (uint32_t i = 0; i < 2; ++i) {
             const uint32_t n = slot * kSets + 2 * FG_PASSES + i; VkDescriptorSetAllocateInfo a{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO }; a.descriptorPool = pool_; a.descriptorSetCount = 1; a.pSetLayouts = &layout_[kDoubt + i]; if (vkAllocateDescriptorSets(d, &a, &sets_[n]) != VK_SUCCESS) return fail("a descriptor set");
             std::memcpy(static_cast<char *>(numbers_.mapped) + size_t(n) * kNumbers, size, sizeof(size));
         }
     }
     if (fine) {
-        const VkImageUsageFlags use = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT; for (Picture &p : aligned_) if (!gpu.make(p, width, height, VK_FORMAT_R8G8B8A8_UNORM, use)) return fail("no memory for frame generation");
+        const VkImageUsageFlags use = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT; for (Picture &p : aligned_) if (!gpu.make(p, width, height, colour, use)) return fail("no memory for frame generation");
         for (uint32_t slot = 0; slot < slots; ++slot) { VkDescriptorSetAllocateInfo a{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO }; a.descriptorPool = pool_; a.descriptorSetCount = 1; a.pSetLayouts = &layout_[kCalm]; if (vkAllocateDescriptorSets(d, &a, &sets_[slot * kSets + 2 * FG_PASSES + 2]) != VK_SUCCESS) return fail("a descriptor set"); }
     }
     fresh_ = true; number_ = -1; side_ = 0; calmed_ = -1; turn_ = 0;

@@ -26,7 +26,7 @@ struct Host {
     std::string id, name, address, version, gfe, certificate, mac; int http = 47989, https = 47984, codecs = 0, running = 0; bool paired = false;       // certificate: from pairing; running: the game on it (0: none)
 };
 struct Game { int id = 0; std::string name; };
-struct Choice { int height = 1080, fps = 60, mbit = 0; };                              // mbit 0: what fits the picture
+struct Choice { int height = 1080, fps = 60, mbit = 0; bool hdr = false; };                              // mbit 0: what fits the picture
 enum class Error { None, Silent, NotOne, Forgotten, Changed, WrongPin, Busy, Refused, OtherGame, Network };
 // (all of them wait for the PC; `stop` breaks them off)
 Error ask(const Identity &me, const std::string &address, Host &host, const std::atomic<bool> *stop);

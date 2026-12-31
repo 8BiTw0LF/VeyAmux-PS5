@@ -197,13 +197,13 @@ static int step(unsigned ms) {
             if (d.h.flips < 128) return 1;
             if (d.h.fn_neo && !d.neo) { if (!door(DOOR_CALL, d.h.fn_neo, NULL, 0, 0, 0)) return 1; d.neo = d.h.door.said == 1 ? 2 : 1; say("%s", d.neo > 1 ? "it runs as on a PS4 Pro" : "it runs as on a PS4"); }
             say("shown by %u, %u and %u calls; %u lists, the last of %u words, the console's place %u from its end, there %08x %08x %08x %08x, at the end %08x %08x %08x %08x", d.h.ways[0], d.h.ways[1], d.h.ways[2], d.h.lists, d.h.words, d.h.place, d.h.ends[0], d.h.ends[1], d.h.ends[2], d.h.ends[3], d.h.ends[4], d.h.ends[5], d.h.ends[6], d.h.ends[7]);
-            if (d.h.ways[2] > d.h.ways[0] + d.h.ways[1]) { if (!d.h.fn_give) { d.sets = d.h.sets; over("this PS4 game asks for its pictures itself, and the console has no call for ours", (long)d.h.ways[2]); return 1; } say("it asks for its pictures itself: ours go to the chip as lists of their own"); }
+            if (d.look >= 0 && d.h.ways[2] > d.h.ways[0] + d.h.ways[1]) { if (!d.h.fn_give) { d.sets = d.h.sets; over("this PS4 game asks for its pictures itself, and the console has no call for ours", (long)d.h.ways[2]); return 1; } say("it asks for its pictures itself: ours go to the chip as lists of their own"); }
         }
         const int may = d.h.block && d.h.first ? kernel_get_vmem_protection(d.game, (intptr_t)d.h.data[0], 16) : 0; if (d.h.block && d.h.first && (may < 0 || !(may & PROT_READ)) && d.age < 5000 && !(known.mark && (d.blind = 1, known.mark == mark_of()))) return 1;     /* (a game that starts may not have laid them out yet) */
-        d.sets = d.h.sets; if (d.look < 0) { say("nothing is drawn in this game: only a screen of 120 Hz (offered: %d)", d.h.offers); go(ONLY); return 1; }
+        d.sets = d.h.sets; if (d.look < 0) { say("nothing is drawn in this game: only a screen of 120 Hz (offered: %d; the calls for the screen here: %x)", d.h.offers, d.h.more_calls); go(ONLY); return 1; }
         d.poor = d.h.block_why == BLOCK_FEW || d.h.only == BLOCK_FEW;
         if (d.h.only) { say("no frame generation here: %s. The panel alone, in %u KiB%s (of the other kind of memory %llu MiB are there)", why[d.h.only < BLOCK_TAKEN ? d.h.only : BLOCK_FEW], d.h.bytes >> 10, d.h.flex ? " of the other kind" : "", (unsigned long long)d.h.left_of >> 20); if (!d.look) d.look = ALONE; }
-        if (d.h.old && d.h.want) say("wanted:%s%s; large ones %s (%08x); the calls for the screen here: %x", d.h.want & OLD_FRAMES ? " frame generation" : "", d.h.want & OLD_LARGE ? " large pictures" : "", d.h.large ? "accepted" : d.h.refused ? "refused" : "not used", (unsigned)d.h.refused, d.h.more_calls);
+        if (d.h.want & (OLD_FRAMES | OLD_LARGE)) say("wanted:%s%s; large ones %s (%08x); the calls for the screen here: %x", d.h.want & OLD_FRAMES ? " frame generation" : "", d.h.want & OLD_LARGE ? " large pictures" : "", d.h.large ? "accepted" : d.h.refused ? "refused" : "not used", (unsigned)d.h.refused, d.h.more_calls);
         say("memory: %s%s; block %llx (%08x), 120 Hz offered %d set %08x, our pictures %08x from %u, %u for each%s", d.h.block_why < BLOCK_TAKEN ? why[d.h.block_why] : "taken", d.h.flex ? " of the other kind" : "", (unsigned long long)d.h.block, (unsigned)d.h.block_said, d.h.offers, (unsigned)d.h.configured, (unsigned)d.h.joined, d.h.first, d.h.each, d.h.turns ? ", two that take turns" : "");
         if (!d.look && d.h.block && !d.h.fn_rate) { over("the console has no pace to give", 0); return 1; }
         if (!d.h.block || !d.h.first) { over(d.look ? "an old screen is not for this game yet" : "frame generation is not for this game yet", d.h.block ? d.h.joined : (long)d.h.block_why); return 1; }
@@ -497,7 +497,7 @@ static int step(unsigned ms) {
         return 2; }
     default:
         if (d.ending) { if (door(DOOR_CALL, d.h.fn_rate, NULL, 0, d.h.handle, own())) d.ending = 0; else return d.age > 10000 ? 0 : 1; }
-        if (d.h.old || d.look < 0 || !d.h.fn_configure || !d.h.fn_rate || !d.h.sets) return 0;
+        if ((d.h.old && !(d.h.want & OLD_SCREEN)) || d.look < 0 || !d.h.fn_configure || !d.h.fn_rate || !d.h.sets) return 0;
         d.look = -1; d.panel = d.panel_busy = 0; d.three = 0; d.seconds = 0; d.sets = d.h.sets; say("only the screen of 120 Hz from now on"); go(ONLY); return 1;      /* a screen of 120 Hz it gets all the same */
     }
 }

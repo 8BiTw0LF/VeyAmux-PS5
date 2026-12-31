@@ -20,6 +20,8 @@ public:
     float cost() const { return ms_; }                 // the graphics chip's time for a new pair of pictures, in ms
     float aspect() const { return height_ ? float(width_) / float(height_) : 16.f / 9; }
     bool generating() const { return generating_; }
+    bool hdr = false;                                  // the screen is an HDR one: HDR pictures stay as they are
+    bool deep() const { return deep_; }                // the picture is an HDR one (BT.2020, PQ, 10 bits)
 
 private:
     struct Numbers { float size[4], luma[4], chroma[4], red[4], green[4], blue[4]; int32_t kind[4]; };
@@ -32,7 +34,7 @@ private:
     void free();
     vks::VulkanDevice *device_ = nullptr; Gpu gpu_; std::string shaders_, network_; uint32_t slots_ = 0;
     Picture plane_[3], raw_[3], real_[3], made_; int64_t number_[3] = { -1, -1, -1 }, clean_[3] = { -1, -1, -1 }, count_ = 0, pair_ = -1; Between between_;
-    int format_ = -1, planes_ = 3, width_ = 0, height_ = 0; bool failed_ = false, tried_ = false, generating_ = false, slow_ = false; uint32_t turn_ = 0, busy_ = 0, added_ = 0;
+    int format_ = -1, planes_ = 3, width_ = 0, height_ = 0; bool deep_ = false, failed_ = false, tried_ = false, generating_ = false, slow_ = false; uint32_t turn_ = 0, busy_ = 0, added_ = 0;
     VkDescriptorSetLayout layout_ = VK_NULL_HANDLE; VkPipelineLayout pipeLayout_ = VK_NULL_HANDLE; VkPipeline pipe_ = VK_NULL_HANDLE; VkDescriptorPool pool_ = VK_NULL_HANDLE; VkSampler sampler_ = VK_NULL_HANDLE; VkQueryPool timer_ = VK_NULL_HANDLE;
     std::vector<VkDescriptorSet> sets_; std::vector<vks::Buffer> staging_; std::vector<uint8_t> timed_; vks::Buffer numbers_; float ms_ = 0;
 };

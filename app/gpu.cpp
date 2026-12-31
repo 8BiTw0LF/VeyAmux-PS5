@@ -42,10 +42,10 @@ void Gpu::to(VkCommandBuffer cmd, Picture &p, VkImageLayout layout, bool forget)
     p.layout = layout;
 }
 
-void Gpu::begin(VkCommandBuffer cmd, Picture &p) {
+void Gpu::begin(VkCommandBuffer cmd, Picture &p, bool clear) {
     to(cmd, p, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true);
     VkRenderingAttachmentInfo a{ VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO };
-    a.imageView = p.view; a.imageLayout = p.layout; a.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE; a.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    a.imageView = p.view; a.imageLayout = p.layout; a.loadOp = clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_DONT_CARE; a.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     VkRenderingInfo r{ VK_STRUCTURE_TYPE_RENDERING_INFO }; r.renderArea = { { 0, 0 }, { p.width, p.height } }; r.layerCount = 1; r.colorAttachmentCount = 1; r.pColorAttachments = &a;
     vkCmdBeginRendering(cmd, &r);
     const VkViewport v{ 0, 0, float(p.width), float(p.height), 0, 1 };

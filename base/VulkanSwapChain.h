@@ -40,6 +40,10 @@ public:
 	VkSwapchainKHR swapChain{ VK_NULL_HANDLE };
 	std::vector<VkImage> images{};
 	std::vector<VkImageView> imageViews{};
+	// The same images seen as 10 bits a colour, for an HDR screen (VeyAmux: app/screen.h); empty where the driver cannot
+	static constexpr VkFormat deepFormat{ VK_FORMAT_A2R10G10B10_UNORM_PACK32 };
+	std::vector<VkImageView> deepViews{};
+	bool wantDeep{ false };
 	uint32_t queueNodeIndex{ UINT32_MAX };
 	uint32_t imageCount{ 0 };
 #if defined(PS5_HOST_REFERENCE)
