@@ -54,7 +54,9 @@ public:
     Games games;
     Recent recent;                                           // what was played last
     Updater updater;
+    bool openHdr() const;                                    // VeyAmux is one with HDR from the next time it is added to the console
     void save() const;                                       // the settings
+    bool hdrClosed = false;                                  // filled by the program: the console gives VeyAmux no HDR as it was added
     bool hdrShown = false;                                   // filled by the program: the screen shows HDR now
     bool testsChosen = false;                                // else a test version goes on with test versions
     std::string built;                                       // the version with the day and time it was made, for test versions
@@ -97,7 +99,7 @@ private:
     void hints(const std::vector<Hint> &list, float y);
     void button(const char *glyph, float x, float y, float size);
     void primary(float x, float y, float w, float h, const std::string &text, bool lit);
-    void drawStart(); void drawGames(); void drawServices(); void drawEmpty(); void drawChoice(); void drawDemo(); void drawSettings(); void drawUpdate(); void drawRetro(); void drawPlay();
+    void drawStart(); void drawGames(); void drawServices(); void drawEmpty(); void drawChoice(); void drawDemo(); void drawHdr(); void drawSettings(); void drawUpdate(); void drawRetro(); void drawPlay();
     std::string cut(std::string text, const Ui::Style &s, float width) const;
     void startRetro(); void leaveRetro(); void menuPress(int dx, bool ok);
     std::vector<int> menuItems() const;
@@ -122,7 +124,7 @@ private:
     void type(Typing what, const std::string &start); void keysPress(uint32_t b, int dx, int dy); void drawKeys(); bool typing() const { return typing_ != Typing::Nothing; }
     void card(const std::string &title, const std::string &text, const std::vector<std::string> &choices, int on);
     std::string netText() const; void netPress(uint32_t b, int dy); void drawNet(); void raPress(uint32_t b); void drawRa();
-    Typing typing_ = Typing::Nothing; std::string typed_, raUser_, netHere_; int keyX_ = 0, keyY_ = 0, sheet_ = 0, netRow_ = 0; bool netOpen_ = false, raOpen_ = false;
+    Typing typing_ = Typing::Nothing; std::string typed_, raUser_, netHere_; int keyX_ = 0, keyY_ = 0, sheet_ = 0, netRow_ = 0; bool netOpen_ = false, raOpen_ = false; int hdrStep_ = 0;        // hdrStep_: 1 what has to be done for HDR, 2 it is ready, 3 it could not be written
 
     // YouTube and Twitch (tube/pages.cpp): site_ is the one that is shown
     Site *site_ = &tube; bool onTwitch() const { return site_ == static_cast<const Site *>(&twitch); } int siteOptions() const { return onTwitch() ? int(Twitch::Options) : int(YouTube::Options); } int sitePlaces() { return onTwitch() ? int(Twitch::Places) - !twitch.canSignIn() : int(YouTube::Places); }

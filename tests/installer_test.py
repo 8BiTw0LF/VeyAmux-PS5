@@ -67,6 +67,9 @@ refuse('a path out of the folder', {T+'../../evil': b'x'}); refuse('a backslash 
 refuse('half a file', cut=100000); refuse('a changed byte', flip=True); refuse('no program in it', {T+'eboot.bin': None}); refuse('no param.json', {T+'sce_sys/param.json': None}); refuse('a version that is not one', {T+'version.txt': b'new\n'})
 fresh(); z = zipfile.ZipFile(usb+'VeyAmux-PS5-0.4.zip', 'w'); i = zipfile.ZipInfo(T+'link'); i.create_system = 3; i.external_attr = 0o120777 << 16; z.writestr(i, '/data'); z.writestr(T+'eboot.bin', 'x'); z.writestr(T+'sce_sys/param.json', '{}'); z.close()
 r, o = run(); check(r == 1 and 'damaged' in o and not os.path.exists(home), 'a link')
+no, yes = b'{"attribute": 0,\n"attribute2": 0}', b'{"attribute": 536870912,\n"attribute2": 0}'; P = T+'sce_sys/param.json'; param = lambda: open(home+'sce_sys/param.json', 'rb').read()
+fresh(); package(usb+'VeyAmux-PS5-0.4.zip', '0.4', 5, {P: no}); run(); check(param() == yes, 'a title that is new here may show HDR'); package(usb+'VeyAmux-PS5-0.5.zip', '0.5', 6, {P: no}); run(); check(param() == yes and read('version.txt') == '0.5 6\n', '... and still after an update')
+open(home+'sce_sys/param.json', 'wb').write(no); package(usb+'VeyAmux-PS5-0.6.zip', '0.6', 7, {P: no}); run(); check(param() == no and read('version.txt') == '0.6 7\n', 'one that was added without it is left as the console knows it')
 fresh(); f = package(usb+'VeyAmux-PS5-0.3.zip', '0.3', 0, stamp=False); r, o = run(); check(r == 0 and same(f), 'an older package that only has its version in its name')
 
 class Web(http.server.BaseHTTPRequestHandler):

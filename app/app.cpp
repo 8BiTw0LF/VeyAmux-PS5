@@ -96,7 +96,7 @@ void App::save() const {
 void App::go(Page p) {
     if (p == Page::GameList || p == Page::Remote || p == Page::Stream) { games.refresh(); picked_ = 0; scroll_ = 0; chosen_ = {}; about_ = false; list_.clear(); services_.clear(); }
     if (p == Page::RetroList) { library.scan(); covered_ = 0; if (page == Page::Start) side_ = 0; }
-    if (p == Page::Settings) { setting_ = 0; raOpen_ = false; }
+    if (p == Page::Settings) { setting_ = 0; raOpen_ = false; hdrStep_ = 0; }
     if (p == Page::Start) { recentAt_ = 0; if (page == Page::GameList || servicePage()) chosen_ = {}; }
     page = p; changed = true; glowTime_ = 0;
 }
@@ -202,6 +202,8 @@ void App::press(uint32_t b) {
         break; }
     case Page::Settings:
         if (raOpen_) { raPress(b); break; }
+        if (hdrStep_) { if (b == PAD_CIRCLE || (b == PAD_CROSS && hdrStep_ > 1)) hdrStep_ = 0; else if (b == PAD_CROSS) hdrStep_ = openHdr() ? 2 : 3; break; }
+        if (b == PAD_CROSS && setting_ == SetHdr && hdrClosed) { hdrStep_ = 1; break; }
         if (b == PAD_CIRCLE) { go(Page::Start); break; }
         setting_ = std::clamp(setting_ + dy, 0, SetRows - 1);
         if (b == PAD_CROSS && setting_ == SetQuit) { quit = true; break; }
@@ -860,6 +862,24 @@ void App::drawUpdate() {
 
 // ---- settings
 
+bool App::openHdr() const {
+    const size_t cut = settingsPath.rfind('/'); if (cut == std::string::npos) return false;
+    const std::string path = settingsPath.substr(0, cut) + "/sce_sys/param.json", part = path + ".new"; std::string text;
+    if (FILE *f = std::fopen(path.c_str(), "rb")) { char b[4096]; for (size_t n; (n = std::fread(b, 1, sizeof(b), f)) > 0 && text.size() < (1u << 20);) text.append(b, n); std::fclose(f); }
+    if (text.find("\"attribute\": 536870912,") != std::string::npos) return true;
+    const std::string no = "\"attribute\": 0,"; const size_t at = text.find(no); if (at == std::string::npos) return false;
+    text.replace(at, no.size(), "\"attribute\": 536870912,");
+    FILE *f = std::fopen(part.c_str(), "wb"); if (!f) return false;
+    bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size(); ok &= std::fclose(f) == 0; ok = ok && std::rename(part.c_str(), path.c_str()) == 0; if (!ok) std::remove(part.c_str());
+    logLine("screen: HDR for the next time VeyAmux is added: %s", ok ? "written" : "could not be written"); return ok;
+}
+void App::drawHdr() {
+    const Theme &c = th(); const Text &words = hdrStep_ == 1 ? tr::hdrHow : hdrStep_ == 2 ? tr::hdrReady : tr::hdrFailed;
+    const float w = 980, x = (W - w) / 2, text = ui.wrap(t(words), 0, 0, w - 120, { c.body, 25 }, Align::Center, 0, true), h = 190 + text, y = (H - h) / 2;
+    ui.fill(0, 0, W, H, rgb(0).alpha(.6f)); ui.fill(x, y, w, h, c.surfaceDeep, 22 * c.round); ui.line(x, y, w, h, c.accent, 22 * c.round, 2.2f);
+    ui.text("HDR", W / 2, y + 38, { c.strong, 36, c.heading }, Align::Center); ui.wrap(t(words), W / 2, y + 104, w - 120, { c.body, 25, c.text }, Align::Center);
+    if (hdrStep_ == 1) hints({ { "×", t(tr::hdrDo) }, { "○", t(tr::back) } }, H - 78); else hints({ { "○", t(tr::back) } }, H - 78);
+}
 void App::drawSettings() {
     const Theme &c = th();
     backdrop(.55f); top();
@@ -869,7 +889,7 @@ void App::drawSettings() {
     static const Text achievements = { { "RetroAchievements", "RetroAchievements", "RetroAchievements", "RetroAchievements", "RetroAchievements", "RetroAchievements", "RetroAchievements", "RetroAchievements" } };
     const struct { uint32_t icon; const Text *name; std::string value; } rows[SetRows] = { { icon::sparkles, &tr::theme, th().title }, { icon::globe, &tr::language, kLanguageNames[set.language] }, { set.music ? icon::music : icon::music_off, &tr::music, t(set.music ? tr::on : tr::off) },
         { icon::volume, &tr::volume, "" }, { icon::waves, &tr::moving, t(set.moving ? tr::on : tr::off) },
-        { icon::sparkles, &tr::hdrScreen, t(set.hdr == 1 ? tr::liveAuto : set.hdr ? tr::on : tr::off) }, { icon::sparkles, &tr::hdrShine, t(set.shine ? tr::on : tr::off) }, { icon::sparkles, &tr::hdrWhite, std::to_string(set.white) + " nits" },
+        { icon::sparkles, &tr::hdrScreen, t(hdrClosed && set.hdr ? tr::hdrClosed : set.hdr == 1 ? tr::liveAuto : set.hdr ? tr::on : tr::off) }, { icon::sparkles, &tr::hdrShine, t(set.shine ? tr::on : tr::off) }, { icon::sparkles, &tr::hdrWhite, std::to_string(set.white) + " nits" },
         { icon::tv, &tr::filmSpeakers, t(set.speakers == 0 ? tr::soundStereo : set.speakers == 1 ? tr::soundWide : tr::soundHead) }, { icon::trophy, &achievements, ra.user().empty() ? t(tr::raSignIn) : ra.user() },
         { icon::sparkles, &tr::tryTitle, "" }, { icon::tv, &tr::fpsPanel, t(set.fps ? tr::on : tr::off) }, { icon::flask, &tr::testVersions, t(set.tests ? tr::on : tr::off) },
         { icon::refresh, &tr::update, set.tests && !built.empty() ? built : std::string(VEYAMUX_VERSION) }, { icon::power, &tr::quit, "" } };
@@ -882,7 +902,7 @@ void App::drawSettings() {
         else if (i < SetQuit) { ui.fit(rows[i].value, vx, ry + 11, 280, { c.strong, 25, on ? c.heading : c.label }, Align::Center); if (on && i < SetUpdate && i != SetAchievements && i != SetTry) { ui.text("‹", vx - 168, ry + 7, { Bold, 32, c.accent2 }); ui.text("›", vx + 156, ry + 7, { Bold, 32, c.accent2 }); } }
     }
     ui.text("VeyAmux " VEYAMUX_VERSION " · GPL-3.0 · Nexus 3: 8BiTw0LF · PS5 Vulkan: Mihawk · Mesa RADV", W / 2, y + h + 22, { c.body, 18, c.label, c.bg.alpha(.8f), 2 }, Align::Center);
-    if (typing()) drawKeys(); else if (raOpen_) drawRa(); else hints({ { "×", t(tr::choose) }, { "○", t(tr::back) } }, H - 78);
+    if (typing()) drawKeys(); else if (raOpen_) drawRa(); else if (hdrStep_) drawHdr(); else hints({ { "×", t(tr::choose) }, { "○", t(tr::back) } }, H - 78);
 }
 
 void App::draw() {

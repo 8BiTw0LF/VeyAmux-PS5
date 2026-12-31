@@ -1,6 +1,7 @@
 #include "screen.h"
 
 #include <cstdint>
+#include <cstdlib>
 
 #include "retro.h"
 
@@ -32,15 +33,18 @@ int __wrap_sceVideoOutRegisterBuffers2(int handle, int set, int start, void *buf
 namespace vey {
 
 #if defined(PS5_HOST_REFERENCE)
-bool Screen::hdr(bool) { return true; }
+bool Screen::hdr(bool) { return !closed(); }
 int Screen::range() { return 2; }
+bool Screen::closed() { return std::getenv("VEYAMUX_HDR_CLOSED") != nullptr; }
 #else
+static bool closed_ = false;
+bool Screen::closed() { return closed_; }
 bool Screen::hdr(bool on) {
     if (shown.handle < 0) return false;
     sceVideoOutWaitVblank(shown.handle); sceVideoOutWaitVblank(shown.handle);            // (the last picture of the old kind is on the screen, not waiting for it)
     alignas(8) uint8_t attribute[80] = {}; __real_sceVideoOutSetBufferAttribute2(attribute, on ? kHdr : kOrdinary, shown.tiling, shown.width, shown.height, 0, 0, 0);
     const int r = sceVideoOutSubmitChangeBufferAttribute2(shown.handle, shown.set, attribute, nullptr);
-    logLine("screen: %s asked for, %u x %u: 0x%08x", on ? "HDR" : "ordinary colour", shown.width, shown.height, unsigned(r)); return r == 0;
+    logLine("screen: %s asked for, %u x %u: 0x%08x", on ? "HDR" : "ordinary colour", shown.width, shown.height, unsigned(r)); if (on) closed_ = unsigned(r) == 0x80290003; return r == 0;
 }
 int Screen::range() {
     if (shown.handle < 0) return 0;

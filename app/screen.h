@@ -9,6 +9,8 @@ public:
     static bool hdr(bool on);
     // what goes out to the television now: 0 not known, 1 ordinary, 2 HDR
     static int range();
+    // the console does not take HDR from this title: it was not added as one that has it (param.json, 0x20000000 in "attribute"; EVO Player found that out)
+    static bool closed();
 };
 
 }  // namespace vey

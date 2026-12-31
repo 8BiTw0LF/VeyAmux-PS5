@@ -38,6 +38,7 @@ static void *whole(uint64_t at, uint64_t size, uint64_t most) {
 enum { TWICE = 4 };
 static uint64_t lowest;                             /* where the game's program wants to lie (imports.h) */
 void imports_lowest(uint64_t at) { lowest = at; }
+static void placed(struct module *m, int n) { if (!n && !m->base) m->base = lowest; }        /* such a program lies where it wants to, and the console notes no place for it at all: 0 (seen in Watch Dogs and Another World) */
 static void look(uint64_t at, uint64_t size, uint32_t where[FLIP_KINDS][TWICE], uint64_t slots[FLIP_KINDS]) {
     enum { ROOM = 2048 }; struct relocation *some = malloc(ROOM * sizeof(*some)); if (!some) return;
     size = size / sizeof(*some) * sizeof(*some); if (size > (96u << 20)) size = 0;
@@ -64,7 +65,7 @@ int imports_own(pid_t pid, struct own *out, int most) {
     for (int n = 0; n < 512 && found < most; ++n) {
         struct module m; char path[256] = { 0 };
         if (get(at, &at, sizeof(at)) != 0 || !at || get(at, &m, sizeof(m)) != 0) break;
-        if (!n) strcpy(path, "eboot.bin"); else if (get(m.path, path, sizeof(path) - 1) != 0 || !owned(path)) continue;
+        placed(&m, n); if (!n) strcpy(path, "eboot.bin"); else if (get(m.path, path, sizeof(path) - 1) != 0 || !owned(path)) continue;
         const char *from = path, *k; for (const char *p = path; (k = strstr(p, "app0/")) != NULL; p = k + 5) from = k + 5;
         if (from == path && (k = strrchr(path, '/')) != NULL) from = k + 1;
         if (strstr(from, "..") || strlen(from) >= sizeof(out->path)) continue;
@@ -81,7 +82,7 @@ int imports_search(pid_t pid, uint64_t target[FLIP_KINDS][IMPORTS_TWINS], struct
         struct module m; char path[256] = { 0 };
         if (get(at, &at, sizeof(at)) != 0 || !at || get(at, &m, sizeof(m)) != 0) break;
         if (get(m.path, path, sizeof(path) - 1) != 0) path[0] = 0;
-        if ((!n && m.handle) || (n && !owned(path)) || m.base + m.size < m.base) continue;
+        placed(&m, n); if ((!n && m.handle) || (n && !owned(path)) || m.base + m.size < m.base) continue;
         const int known = m.data_size && m.data >= m.base && m.data < m.base + m.size && m.data_size <= m.base + m.size - m.data;      /* (else all of it; what is code is never read: careful.h) */
         uint64_t from = known ? m.data : m.base, size = known ? m.data_size : m.size; from = (from + 7) & ~7ull; size = size > MOST ? MOST : size & ~7ull;
         for (uint64_t done = 0; done < size && found < most;) {
@@ -108,7 +109,7 @@ int imports_find(pid_t pid, struct import *out, int most, int *modules, int whic
         if (get(at, &at, sizeof(at)) != 0) return n ? found : -1;
         if (!at) break;
         if (get(at, &m, sizeof(m)) != 0) return n ? found : -1;
-        if (which == IMPORTS_PROGRAM && m.handle) return -1;
+        placed(&m, n); if (which == IMPORTS_PROGRAM && m.handle) return -1;
         if (get(m.path, path, sizeof(path) - 1) != 0) path[0] = 0;
         if (which == IMPORTS_OWN && n && !owned(path)) continue;
         if (get(at + TABLES_AT, &tables, sizeof(tables)) != 0 || get(tables, &t, sizeof(t)) != 0) continue;

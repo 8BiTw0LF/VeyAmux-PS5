@@ -590,7 +590,7 @@ private:
     }
     void turn(bool on) {
         if (on == hdr_) return;
-        tried(on); vkDeviceWaitIdle(device); if (!Screen::hdr(on)) { tried(false); return; }
+        tried(on); vkDeviceWaitIdle(device); if (!Screen::hdr(on)) { tried(false); app_.hdrClosed = Screen::closed(); return; }
         hdr_ = on; hdrSure_ = false; hdrFrom_ = app_.time; film_.hdr = app_.hdrShown = on; app_.changed = true;
     }
 

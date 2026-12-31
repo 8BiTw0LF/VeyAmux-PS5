@@ -17,7 +17,7 @@
 #include "../helper/raw.h"
 
 enum { PAGE = 0x4000 };
-#define PLACE(f, r, c, cn, d, dn, k) { k, { { f }, { r } }, 0, 0, { { c, cn } }, { { d, dn } }, { { 0, 0 } }, 0, 0 }
+#define PLACE(f, r, c, cn, d, dn, k) { k, { { f }, { r } }, 0, 0, { { c, cn } }, { { d, dn } }, { { 0, 0 } }, 0, 0, 0 }
 static struct shared { volatile uint32_t turn, done, flips, registers, wrong, refuse; volatile uint64_t args[6], work; } *c;
 static unsigned char *code, *data, *module; static uint64_t *slots;     /* slots[3]: flip, slots[700]: register */
 static uint64_t game_flip(uint64_t a, uint64_t b, uint64_t d, uint64_t e, uint64_t f, uint64_t g) { const uint64_t v[6] = { a, b, d, e, f, g }; for (int i = 0; i < 6; ++i) c->args[i] = v[i]; ++c->flips; return 0x1122334455667788ull; }
@@ -74,12 +74,12 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0); const int f = MAP_PRIVATE | MAP_ANONYMOUS, rw = PROT_READ | PROT_WRITE;
     c = mmap(NULL, sizeof(*c), rw, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     unsigned char *const all = mmap(NULL, PAGE * 10, rw, f, -1, 0), *const base = (unsigned char *)(((uintptr_t)all + PAGE - 1) & ~(uintptr_t)(PAGE - 1));
-    code = base; data = base + 2 * PAGE; slots = (uint64_t *)(void *)(base + 4 * PAGE); module = base + 6 * PAGE; memset(module, 0x90, 0x2100); mprotect(module, PAGE, PROT_READ | PROT_EXEC); memset(code, 0xc3, 0x1000); memset(data, 7, 0x800);
+    code = base; data = base + 2 * PAGE; slots = (uint64_t *)(void *)(base + 4 * PAGE); module = base + 6 * PAGE; memset(module, 0x90, 0x2000); mprotect(module, PAGE, PROT_READ | PROT_EXEC); memset(code, 0xc3, 0x1000); memset(data, 7, 0x800);
     slots[3] = (uint64_t)game_flip; slots[700] = (uint64_t)game_register; mprotect(code, PAGE, PROT_READ | PROT_EXEC); mprotect(slots, PAGE, PROT_READ);
     records[0] = 0x210000000; records[1] = 0xaaa; records[4] = 0x220000000; about[0] = 0; about[1] = 3840ull << 32; about[2] = 2160; about[4] = 0x80ull << 56; about[6] = 3;
     const pid_t p = fork(); if (p == 0) game();
     /* (across a border of 4 KiB, where a write has to be cut in two) */
-    const struct hook_place at = PLACE((uint64_t)&slots[3], (uint64_t)&slots[700], (uint64_t)code + 0x1540, 0x1f00, (uint64_t)data + 0x1980, 0x1000, 0); int detail, st; uint64_t where = 0; struct hook h; usleep(50000); picture(p, before);
+    const struct hook_place at = PLACE((uint64_t)&slots[3], (uint64_t)&slots[700], (uint64_t)code + 0x1540, 0x2200, (uint64_t)data + 0x1980, 0x1000, 0); int detail, st; uint64_t where = 0; struct hook h; usleep(50000); picture(p, before);
     int same = 1; const char *failed = "";
 #define KEEPS(want, what) do { const int e = hook_enter(p, &use, &where, &detail); picture(p, after); usleep(20000); const uint64_t w = c->work; usleep(20000); if (e != (want) || memcmp(before, after, sizeof(before)) || c->work == w) { same = 0; failed = what; printf("     %s: step %d %x\n", what, e, (unsigned)detail); } } while (0)
     struct hook_place use = at;
@@ -91,7 +91,7 @@ int main(int argc, char **argv) {
     use.code[0].at = (uint64_t)code + 0x1100; use.code[0].size = 0xf00; { absent = 1; const int e = hook_enter(p, &use, &where, &detail); absent = 0; away = 0; picture(p, after); same = e == HOOK_WAIT && !memcmp(before, after, sizeof(before)) && strstr(hook_seen(), "code 0: 3840 bytes unread") != NULL; }
     use = at; check(same, "a page that is not there yet: it waits, and the game is not touched"); if (!same) puts(hook_seen());
     same = 1; int total = 0;                          /* every single write fails once */
-    for (dead_at = 1; dead_at < 20; ++dead_at) { writes = 0; const int e = hook_enter(p, &at, &where, &detail); if (e == HOOK_IN) break; ++total; picture(p, after); same &= !memcmp(before[2], after[2], PAGE); const unsigned char none[0x1f00] = { 0 }; const int f1 = memory(p); same &= pwrite(f1, none, 0x1f00, (off_t)at.code[0].at) == 0x1f00 && pwrite(f1, none, 0x1000, (off_t)at.data[0].at) == 0x1000; close(f1); }
+    for (dead_at = 1; dead_at < 20; ++dead_at) { writes = 0; const int e = hook_enter(p, &at, &where, &detail); if (e == HOOK_IN) break; ++total; picture(p, after); same &= !memcmp(before[2], after[2], PAGE); const unsigned char none[0x2200] = { 0 }; const int f1 = memory(p); same &= pwrite(f1, none, 0x2200, (off_t)at.code[0].at) == 0x2200 && pwrite(f1, none, 0x1000, (off_t)at.data[0].at) == 0x1000; close(f1); }
     dead_at = 0; if (total != 6 && total != 7) printf("     %d writes\n", total); check(same && (total == 6 || total == 7), "a write that fails: both pointers are the game's own again");
     check(hook_look(p, where, &h) && h.magic == HOOK_MAGIC && !h.flips, "then it goes in");
     picture(p, after); check(!memcmp(before[0], after[0], 0x1540) && !memcmp(before[1], after[1], 0x1980) && where >= at.data[0].at && where < at.data[0].at + at.data[0].size && kernel_get_vmem_protection(p, (intptr_t)slots, 8) == 1 && kernel_get_vmem_protection(p, (intptr_t)code, 8) == 5, "what was there is untouched, and so are the pages' locks");
@@ -123,7 +123,7 @@ int main(int argc, char **argv) {
             check(k == HOOK_WAIT && !raws && clean && step() && step() && c->flips == 1 && c->registers == 1, "code that cannot be read (GTA VI): on the console nothing goes in, nothing is changed, the tables are never used"); }
         if (!plain) check(k == HOOK_IN && raws >= 3 && !loose && step() && step() && c->flips == 1 && c->registers == 1 && hook_look(g, where, &h) && h.flips == 1, "code that cannot be read (GTA VI): it goes in by the page tables, only while the game is held");
         if (plain) {                                /* the same game with a module of its own that can be read: in there, without the tables, and its own code stays as it is */
-            struct hook_place more = dark; more.code[1] = (struct hook_room){ (uint64_t)module + 0x2140, 0x1e80 }; more.data[1] = (struct hook_room){ at.data[0].at, at.data[0].size }; more.data[0].size = 16; away = (intptr_t)code + 0x1000; const int k2 = hook_enter(g, &more, &where, &detail); away = 0; static unsigned char now[PAGE]; int clean = 1; kernel_proc_copyout(g, (intptr_t)code, now, PAGE); for (int i = 0; i < PAGE; ++i) clean &= !now[i]; kernel_proc_copyout(g, (intptr_t)module, now, PAGE); clean &= !memcmp(now, module, 0x2100);
+            struct hook_place more = dark; more.code[1] = (struct hook_room){ (uint64_t)module + 0x2040, 0x1fc0 }; more.data[1] = (struct hook_room){ at.data[0].at, at.data[0].size }; more.data[0].size = 16; away = (intptr_t)code + 0x1000; const int k2 = hook_enter(g, &more, &where, &detail); away = 0; static unsigned char now[PAGE]; int clean = 1; kernel_proc_copyout(g, (intptr_t)code, now, PAGE); for (int i = 0; i < PAGE; ++i) clean &= !now[i]; kernel_proc_copyout(g, (intptr_t)module, now, PAGE); clean &= !memcmp(now, module, 0x2000);
             check(k2 == HOOK_IN && detail >> 16 == 1 && !raws && clean && strstr(hook_seen(), "code 1:") && step() && step() && hook_look(g, where, &h) && h.flips == 2 && c->flips == 3, "GTA VI with a module of its own: in by the room behind that one's code, nothing by the tables"); }
         kill(g, SIGKILL); waitpid(g, &st, 0); }
     memset(c, 0, sizeof(*c)); turn = 0; count = 9; memset(records, 0x11, sizeof(records)); mprotect(code, PAGE, rw); memset(code, 0, PAGE); mprotect(code, PAGE, PROT_READ | PROT_EXEC); memset(data, 0, PAGE); const pid_t q = fork(); if (q == 0) game(); usleep(50000);

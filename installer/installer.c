@@ -309,6 +309,22 @@ static int setting(const char *key) {               /* a number in VeyAmux' sett
 
 static int cmp_name(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 
+/* Whether VeyAmux may show HDR is written in param.json, and the console holds that against what it noted when the title was added. So an update leaves that as it is
+ * (VeyAmux itself changes it when it is asked to: Settings -> HDR), and only a title that is new here has it from the start */
+#define HDR_NO "\"attribute\": 0,"
+#define HDR_YES "\"attribute\": 536870912,"
+static char *text_of(const char *path) {
+    struct stat st; char *text = NULL; FILE *f = fopen(path, "r"); if (!f) return NULL;
+    if (fstat(fileno(f), &st) == 0 && st.st_size >= 0 && st.st_size < (1 << 20) && (text = calloc(1, (size_t)st.st_size + 1))) text[fread(text, 1, (size_t)st.st_size, f)] = 0;
+    fclose(f); return text;
+}
+static int keep_hdr(const char *fresh, const char *title) {
+    char a[PATHS], b[PATHS]; if (!join(a, fresh, "sce_sys/param.json") || !join(b, title, "sce_sys/param.json")) return 0;
+    char *const now = text_of(a), *const before = text_of(b), *const at = now ? strstr(now, HDR_NO) : NULL; int ok = 1;
+    if (at && (!before || strstr(before, HDR_YES))) { FILE *f = fopen(a, "w"); ok = f && fprintf(f, "%.*s%s%s", (int)(at - now), now, HDR_YES, at + strlen(HDR_NO)) > 0; if (f) { ok &= fflush(f) == 0 && fsync(fileno(f)) == 0; ok &= fclose(f) == 0; } }
+    free(now); free(before); return ok;
+}
+
 /* 0 or the text that says what went wrong */
 static int install(package *p, const char *work) {
     char fresh[PATHS], title[PATHS], a[PATHS], b[PATHS], marker[PATHS], homebrew[PATHS]; struct statvfs vfs; struct stat st;
@@ -340,7 +356,7 @@ static int install(package *p, const char *work) {
         sleep(2);                                                  /* (the console lets go of its files) */
     }
     stage = VEYU_PLACING;
-    if (!folder(homebrew) || !folder(title)) goto failed2;
+    if (!folder(homebrew) || !folder(title) || !keep_hdr(fresh, title)) goto failed2;
     /* what the version before had and this one has not is removed below; the list goes first, so a stop halfway means "install again" */
     char *old = NULL; { FILE *f = fopen(marker, "r"); if (f) { if (fstat(fileno(f), &st) == 0 && st.st_size > 0 && st.st_size < (4 << 20) && (old = calloc(1, (size_t)st.st_size + 1))) old[fread(old, 1, (size_t)st.st_size, f)] = 0; fclose(f); } }
     if (unlink(marker) != 0 && errno != ENOENT) { free(old); goto failed2; }
