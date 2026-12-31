@@ -1,5 +1,6 @@
 /* See imports.h. The tables' layout is that of ps5-payload-dev/sdk, crt/kernel.h (John Tornblom, GPL-3.0). */
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ps5/kernel.h>
@@ -10,8 +11,11 @@ const char *const import_names[FLIP_KINDS] = { "sceAgcDcbSetFlip", "sceVideoOutS
     "sceGnmSubmitAndFlipCommandBuffersForWorkload", "sceVideoOutRegisterBuffers", "sceVideoOutRegisterBuffers2", "scePadReadState", "sceVideoOutSetFlipRate", "sceVideoOutGetFlipStatus",
     "sceAgcDriverSubmitDcb", "sceAgcDriverSubmitMultiDcbs", "sceAgcDriverSubmitCommandBuffer", "sceAgcDriverSubmitMultiCommandBuffers",
     "sceKernelGetDirectMemorySize", "sceKernelAvailableDirectMemorySize", "sceKernelAllocateDirectMemory", "sceKernelAllocateMainDirectMemory",
-    "sceVideoOutIsFlipPending", "sceVideoOutConfigureOutput", "sceVideoOutWaitVblank", "sceVideoOutAddFlipEvent", "sceVideoOutAddVblankEvent", "sceVideoOutGetVblankStatus" };
-static const char *const codes[FLIP_KINDS] = { "YUeqkyT7mEQ", "U46NwOiJpys", "j8xl+92A0q4", "xbxNatawohc", "Ga6r7H6Y0RI", "w3BY+tAEiQY", "rKBUtgRrtbk", "YndgXqQVV7c", "CBiu4mCE1DA", "SbU3dwp80lQ", "UglJIZjGssM", "6UzEidRZwkg", "b4fpgH5ZXxQ", "Fj7r9EHzF38", "pO96TwzOm5E", "C0f7TJcbfac", "rTXw65xmLIA", "B+vc2AO2Zrc", "zgXifHT9ErY", "w0hLuNarQxY", "j6RaAUlaLv0", "HXzjK9yI30k", "Xru92wHJRmg", "1FZBKy8HeNU" };
+    "sceVideoOutIsFlipPending", "sceVideoOutConfigureOutput", "sceVideoOutWaitVblank", "sceVideoOutAddFlipEvent", "sceVideoOutAddVblankEvent", "sceVideoOutGetVblankStatus",
+    "sceKernelMapDirectMemory", "sceKernelMapDirectMemory2", "sceKernelMapNamedDirectMemory", "sceKernelMemoryPoolExpand", "sceKernelMemoryPoolReserve", "sceKernelMemoryPoolCommit", "sceKernelMemoryPoolBatch",
+    "sceKernelBatchMap", "sceKernelBatchMap2", "sceKernelReleaseDirectMemory", "sceKernelMapFlexibleMemory", "sceKernelMapNamedFlexibleMemory", "sceGnmSubmitCommandBuffers", "sceGnmSubmitDone" };
+static const char *const codes[FLIP_KINDS] = { "YUeqkyT7mEQ", "U46NwOiJpys", "j8xl+92A0q4", "xbxNatawohc", "Ga6r7H6Y0RI", "w3BY+tAEiQY", "rKBUtgRrtbk", "YndgXqQVV7c", "CBiu4mCE1DA", "SbU3dwp80lQ", "UglJIZjGssM", "6UzEidRZwkg", "b4fpgH5ZXxQ", "Fj7r9EHzF38", "pO96TwzOm5E", "C0f7TJcbfac", "rTXw65xmLIA", "B+vc2AO2Zrc", "zgXifHT9ErY", "w0hLuNarQxY", "j6RaAUlaLv0", "HXzjK9yI30k", "Xru92wHJRmg", "1FZBKy8HeNU",
+    "L-Q3LEjIbgA", "BQQniolj9tQ", "NcaWUxfMNIQ", "qCSfqDILlns", "pU-QydtGcGY", "Vzl66WmfLvk", "YN878uKRBbE", "2SKEx6bSq-4", "kBJzF8x4SyE", "MBuItvba6z8", "IWIBBdTHit4", "mL8NDH86iQI", "zwY0YV91TTI", "yvZ73uQUqrk" };
 
 struct tables { uint64_t next, prev, sysvec; uint32_t refs; uint64_t size, symbols, symbols_size, names, names_size, calls, calls_size, others, others_size; };
 struct module { uint64_t next, path, unused[2]; uint32_t refs; uint64_t handle, base, size, text_size, data, data_size; };
@@ -59,6 +63,35 @@ static void look(uint64_t at, uint64_t size, uint32_t where[FLIP_KINDS][TWICE], 
 
 static int consoles(const char *path) { return strstr(path, "/common/lib/") || strstr(path, "/common_ex/lib/") || strstr(path, "/priv/lib/") || strstr(path, "/priv_ex/lib/"); }
 static int owned(const char *path) { const size_t n = strlen(path); return n > 4 && strcmp(path + n - 4, ".prx") == 0 && !consoles(path) && strncmp(path, "/system", 7) != 0; }     /* (.sprx is the console's, and many games share it) */
+static void short_name(const char *path, char module[64]) { const char *last = strrchr(path, '/'); snprintf(module, 64, "%s", last ? last + 1 : path); }
+/* the next of the console's modules, 0: no more */
+static int console_next(uint64_t *at, struct module *m, char path[256]) {
+    for (int n = 0; n < 512; ++n) { if (get(*at, at, sizeof(*at)) != 0 || !*at || get(*at, m, sizeof(*m)) != 0) return 0; memset(path, 0, 256); if (get(m->path, path, 255) == 0 && consoles(path) && m->base + m->size > m->base) return 1; }
+    return 0;
+}
+/* where this module has it (as `at`, when it has it more than once), 0: it does not */
+static uint64_t has(uint64_t of, const struct module *m, const char *code, uint64_t at) {
+    uint64_t tables, found = 0; struct tables t; if (get(of + TABLES_AT, &tables, sizeof(tables)) != 0 || get(tables, &t, sizeof(t)) != 0) return 0;
+    struct symbol *symbols = whole(t.symbols, t.symbols_size, 64u << 20); char *names = symbols ? whole(t.names, t.names_size, 64u << 20) : NULL;
+    if (names) for (uint32_t i = 1; i < t.symbols_size / sizeof(*symbols) && !(found && (!at || found == at)); ++i) if (symbols[i].value && symbols[i].name < t.names_size && t.names_size - symbols[i].name >= 11 && !strncmp(names + symbols[i].name, code, 11)) found = m->base + symbols[i].value;
+    free(names); free(symbols); return found;
+}
+static const char *code_of(const char *name) { for (int k = 0; k < FLIP_KINDS; ++k) if (!strcmp(name, import_names[k])) return codes[k]; return NULL; }
+static uint64_t list_of(pid_t pid) { const intptr_t process = kernel_get_proc(pid); uint64_t at = 0; return process && get((uint64_t)process + LIST_AT, &at, sizeof(at)) == 0 ? at : 0; }
+int imports_console(pid_t pid, uint64_t value, const char *name, char module[64]) {
+    uint64_t at = list_of(pid); struct module m; char path[256]; const char *const code = code_of(name); module[0] = 0;
+    for (int n = 0; at && n < 512 && console_next(&at, &m, path); ++n) if (value >= m.base && value < m.base + m.size) { short_name(path, module); return code && has(at, &m, code, value) == value ? 2 : 1; }
+    return 0;
+}
+uint64_t imports_function(pid_t pid, const char *name, char module[64]) {
+    uint64_t at = list_of(pid), found = 0; struct module m; char path[256]; const char *const code = code_of(name); module[0] = 0;
+    for (int n = 0; at && code && n < 512 && !found && console_next(&at, &m, path); ++n) if ((found = has(at, &m, code, 0)) != 0) short_name(path, module);
+    return found;
+}
+void imports_consoles(pid_t pid, const char *const *words, char *to, size_t size) {
+    uint64_t at = list_of(pid); struct module m; char path[256], name[64]; size_t used = 0; to[0] = 0;
+    for (int n = 0; at && n < 512 && console_next(&at, &m, path); ++n) { short_name(path, name); for (int w = 0; words[w]; ++w) if (strstr(name, words[w])) { if (used < size) used += (size_t)snprintf(to + used, size - used, " %s", name); break; } }
+}
 int imports_own(pid_t pid, struct own *out, int most) {
     const intptr_t process = kernel_get_proc(pid); uint64_t at = 0; int found = 0;
     if (!process || get((uint64_t)process + LIST_AT, &at, sizeof(at)) != 0) return 0;

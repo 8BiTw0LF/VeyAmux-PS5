@@ -65,6 +65,16 @@ int main(void) {
         memcpy((char *)&f[0].image[50] + 4, &(uint64_t){ 0x912345678 }, 8); n = imports_search(7, want, a, 8, &read, &dark); check(n == 5, "a number across two places is no pointer"); check(imports_search(7, want, a, 2, &read, &dark) == 2, "no more than there is room for");
         f[0].object[7] = 1ull << 63; f[0].object[6] = 1ull << 63; check(imports_search(7, want, a, 8, &read, &dark) == 2, "a module that cannot be: left out"); memset(want, 0, sizeof(want)); check(imports_search(7, want, a, 8, &read, &dark) == 0 && imports_search(8, want, a, 8, &read, &dark) == -1, "nothing wanted: nothing is found, not even empty places");
     }
+    {   /* what the console's own modules have, whatever they are called */
+        const char *const theirs[] = { "xbxNatawohc#A#B", "U46NwOiJpys#A#B" }; char module[64], text[64]; const char *const words[] = { "Gnm", "kernel", NULL };
+        make(0, "/app0/eboot.bin", theirs, 2); make(1, "/system/common/lib/libkernel.sprx", none, 1); make(2, "/system/common/lib/libSceGnmDriverOld.sprx", theirs, 2); chain(3); f[0].symbols[1].value = 0x40; f[2].symbols[1].value = 0x50; const uint64_t there = P(f[2].image);
+        check(imports_function(7, "sceGnmSubmitAndFlipCommandBuffers", module) == there + 0x50 && !strcmp(module, "libSceGnmDriverOld.sprx"), "a function found in a library with another name, never in the game itself");
+        check(!imports_function(7, "sceVideoOutSubmitFlip", module) && !imports_function(7, "sceSomethingElse", module) && !imports_function(8, "sceGnmSubmitAndFlipCommandBuffers", module), "one that is only asked for there, and one nobody knows: not found");
+        check(imports_console(7, there + 0x50, "sceGnmSubmitAndFlipCommandBuffers", module) == 2 && !strcmp(module, "libSceGnmDriverOld.sprx") && imports_console(7, there + 0x60, "sceGnmSubmitAndFlipCommandBuffers", module) == 1, "a pointer that leads to it, and one that leads beside it");
+        check(!imports_console(7, P(f[0].image) + 0x40, "sceGnmSubmitAndFlipCommandBuffers", module) && !imports_console(7, 0x812345678, "sceGnmSubmitAndFlipCommandBuffers", module), "one that is not linked yet, or leads nowhere");
+        imports_consoles(7, words, text, sizeof(text)); check(!strcmp(text, " libkernel.sprx libSceGnmDriverOld.sprx"), "the names, for the log"); imports_consoles(7, words, text, 12); check(strlen(text) == 11, "no more of them than there is room for");
+        f[2].tables[8] = 1ull << 60; check(!imports_function(7, "sceGnmSubmitAndFlipCommandBuffers", module), "a broken table: not found");
+    }
     {   /* the console notes no place at all for a program made for one (0; Watch Dogs, Another World on 14.42): it lies where it wants to */
         const char *const old[] = { "xbxNatawohc#A#B" }; make(0, "/app0/eboot.bin", old, 1); chain(1); const uint64_t at = f[0].object[6]; f[0].object[6] = 0; f[0].calls[0] = (struct rel){ at + 64, 1ull << 32 | 7, 0 }; f[0].image[8] = 0x812345678; imports_lowest(at);
         uint64_t want[FLIP_KINDS][IMPORTS_TWINS] = { { 0 } }; unsigned read, dark; want[FLIP_GNM][0] = 0x812345678; n = imports_find(7, a, 8, &m, IMPORTS_PROGRAM); x = of(a, n, FLIP_GNM); struct own own[2]; const int mine = imports_own(7, own, 2);

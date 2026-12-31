@@ -33,7 +33,6 @@
 #define HOOK_ROOMY 0x4000000ull                     /* 64 MiB, if there are to be two of ours for one of the game's */
 #define HOOK_RESERVE_ALONE 0x100000ull              /* the panel alone takes 256 KiB */
 #define HOOK_ASKS 16
-#define HOOK_RESERVE_OTHER 0x6000000ull             /* for all of frame generation in the other kind: 96 MiB have to be left */
 #define HOOK_RESERVE_FLEX 0x1000000ull              /* of the other kind, 16 MiB have to be left */
 #define HOOK_RESERVE_CRT 0x800000ull                /* an old screen takes so little that 8 are enough */
 enum { DOOR_PUT = 1, DOOR_GET, DOOR_CALL, DOOR_SUM };     /* SUM: `size` bytes at `at` go to memory, and are added up in `said` (door_sum) */
@@ -106,11 +105,11 @@ struct hook {                                       /* in the game's memory. Sma
     /* some games finish a picture first and then ask for it themselves (sceVideoOutSubmitFlip; The Order: 1886): there our work goes to the chip as a list of its own, by the call that also changes
      * the picture. give_said: what it said when it would not */
     uint64_t fn_give; volatile int32_t give_said;
-    /* a PS4 game that waits for a refresh, or counts them, on a screen of 120 Hz: waited: how often it did either; halved: it is told of every second one since halved_at; hidden: how many it was never told of */
-    uint64_t fn_wait; volatile uint32_t waited[2], halved; volatile uint64_t halved_at, hidden;
+    /* a PS4 game that waits for a refresh, or counts them, on a screen of 120 Hz: waited: how often it did either; halved: it is told of 60 a second since halved_time, when there were halved_at; hidden: how many it was never told of; waited_at: when its last wait ended */
+    uint64_t fn_wait; volatile uint32_t waited[2], halved; volatile uint64_t halved_at, halved_time, hidden, waited_at; uint64_t fn_time;
     /* the same game's pace: its library knows only 0 to 2, too few for 30 a second on such a screen, so it is held itself until its picture's time has come: when the last one's was */
     volatile uint64_t held_at;
-    /* other_only: never of the graphics memory, only of the other kind, all of it (a game that ends when anything is taken there). watch: what the game asks of the graphics memory is noted: how much, of what kind, and what the console said */
+    /* other_only: nothing of the graphics memory (a game that ends when anything is taken there): the panel alone. watch: what the game asks of the graphics memory is noted: how much, of what kind, and what the console said */
     uint32_t other_only, watch; volatile uint32_t asks; volatile uint64_t ask_of[HOOK_ASKS][2];
     struct frames_run program[FRAMES_PROGRAMS];
     struct door door;
@@ -135,6 +134,7 @@ int hook_look(pid_t game, uint64_t data, struct hook *out);     /* 1: it is ours
 int hook_send(pid_t game, uint64_t data, size_t at, const void *from, size_t size);    /* write a part of struct hook; 0: it is there */
 int hook_hold(pid_t game);                          /* 0: it stands still until hook_free; HOOK_BUSY, HOOK_STOP */
 void hook_free(pid_t game);
+void hook_finds(int (*is)(pid_t, uint64_t, const char *), uint64_t (*where)(pid_t, const char *));      /* how a function is known, or found, that is not in the libraries it should be in */
 uint64_t hook_function(pid_t game, const char *name, int twin);      /* where the console's function is in this game, 0: not there; twin 1: in the library's twin */
 /* the same careful ways for shell.h: read and write (0: done; a write is read back), and a free stretch in rooms that may be run (code) or written (0: none) */
 int hook_get(pid_t pid, uint64_t at, void *to, size_t size);

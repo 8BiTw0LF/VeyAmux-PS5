@@ -195,9 +195,10 @@ static int step(unsigned ms) {
         }
         if (d.h.old) {                              /* a PS4 game: by which call does it show its pictures? */
             if (d.h.flips < 128) return 1;
+            if (d.look >= 0 && !d.h.fn_give && d.h.ways[2] > d.h.ways[0] + d.h.ways[1] && d.age < 15000) return 1;       /* (veyamuxd.c looks for it) */
             if (d.h.fn_neo && !d.neo) { if (!door(DOOR_CALL, d.h.fn_neo, NULL, 0, 0, 0)) return 1; d.neo = d.h.door.said == 1 ? 2 : 1; say("%s", d.neo > 1 ? "it runs as on a PS4 Pro" : "it runs as on a PS4"); }
             say("shown by %u, %u and %u calls; %u lists, the last of %u words, the console's place %u from its end, there %08x %08x %08x %08x, at the end %08x %08x %08x %08x", d.h.ways[0], d.h.ways[1], d.h.ways[2], d.h.lists, d.h.words, d.h.place, d.h.ends[0], d.h.ends[1], d.h.ends[2], d.h.ends[3], d.h.ends[4], d.h.ends[5], d.h.ends[6], d.h.ends[7]);
-            if (d.look >= 0 && d.h.ways[2] > d.h.ways[0] + d.h.ways[1]) { if (!d.h.fn_give && d.age < 20000) return 1; if (!d.h.fn_give) { d.sets = d.h.sets; over("this PS4 game asks for its pictures itself, and the console has no call for ours", (long)d.h.ways[2]); return 1; } say("it asks for its pictures itself: ours go to the chip as lists of their own"); }
+            if (d.look >= 0 && d.h.ways[2] > d.h.ways[0] + d.h.ways[1]) { if (!d.h.fn_give) { d.sets = d.h.sets; over("this PS4 game asks for its pictures itself, and the console has no call for ours", (long)d.h.ways[2]); return 1; } say("it asks for its pictures itself: ours go to the chip as lists of their own"); }
         }
         const int may = d.h.block && d.h.first ? kernel_get_vmem_protection(d.game, (intptr_t)d.h.data[0], 16) : 0; if (d.h.block && d.h.first && (may < 0 || !(may & PROT_READ)) && d.age < 5000 && !(known.mark && (d.blind = 1, known.mark == mark_of()))) return 1;     /* (a game that starts may not have laid them out yet) */
         d.sets = d.h.sets; if (d.look < 0) { say("nothing is drawn in this game: only a screen of 120 Hz (offered: %d; the calls for the screen here: %x)", d.h.offers, d.h.more_calls); go(ONLY); return 1; }
@@ -207,7 +208,6 @@ static int step(unsigned ms) {
         say("memory: %s%s; block %llx (%08x), 120 Hz offered %d set %08x, our pictures %08x from %u, %u for each%s", d.h.block_why < BLOCK_TAKEN ? why[d.h.block_why] : "taken", d.h.flex ? " of the other kind" : "", (unsigned long long)d.h.block, (unsigned)d.h.block_said, d.h.offers, (unsigned)d.h.configured, (unsigned)d.h.joined, d.h.first, d.h.each, d.h.turns ? ", two that take turns" : "");
         if (!d.look && d.h.block && !d.h.fn_rate) { over("the console has no pace to give", 0); return 1; }
         if (!d.h.block || !d.h.first) { over(d.look ? "an old screen is not for this game yet" : "frame generation is not for this game yet", d.h.block ? d.h.joined : (long)d.h.block_why); return 1; }
-        if (d.h.refused < 0 && d.h.flex && !d.h.old) say("the console shows no pictures from the other kind of memory (%08x)", (unsigned)d.h.refused);
         /* pictures the processor may not read are looked at by the chip, as compressed ones are */
         d.blind = d.h.tight || (!d.h.old && may < 0) || (!d.h.old && !(may & PROT_READ)); if (d.h.old && (may < 0 || !(may & PROT_READ))) { over("its pictures cannot be read", may); return 1; }
         if (d.blind && !d.h.tight) say("its pictures cannot be read by the processor (%x): the chip looks at them", (unsigned)may);
