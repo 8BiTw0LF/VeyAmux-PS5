@@ -20,5 +20,10 @@ enum { IMPORTS_ALL, IMPORTS_PROGRAM, IMPORTS_OWN };  /* the last: the program an
 /* Some older PS4 games are made for one place (0x400000 most often), and their tables count from 0, not from where the program begins. at: where the first part of its file wants to lie; 0: anywhere */
 void imports_lowest(uint64_t at);
 int imports_find(pid_t pid, struct import *out, int most, int *modules, int which);
+/* Where the tables do not tell: the pointers themselves, in the written part of the program and of the modules it brought along, by where the console's functions are (target: by
+ * kind, two for the libraries that have a twin; 0: not wanted). It is known that way whatever the tables look like (the idea is edgar1016's, illusionyy/ps-patch-system). read: how many KiB were
+ * looked through, dark: how many could not be. As `out` of imports_find, all of them linked */
+enum { IMPORTS_TWINS = 2 };
+int imports_search(pid_t pid, uint64_t target[FLIP_KINDS][IMPORTS_TWINS], struct import *out, int most, unsigned *read, unsigned *dark);
 struct own { uint64_t base; char path[128]; };      /* a module the game brought along, as "sce_module/libc.prx": from the game's folder on, or its name alone */
 int imports_own(pid_t pid, struct own *out, int most);          /* the program itself comes first, as "eboot.bin"; only while the game is held still */

@@ -14,7 +14,7 @@ const char *const import_names[FLIP_KINDS] = { "sceAgcDcbSetFlip", "sceVideoOutS
 static const char *const codes[FLIP_KINDS] = { "YUeqkyT7mEQ", "U46NwOiJpys", "j8xl+92A0q4", "xbxNatawohc", "Ga6r7H6Y0RI", "w3BY+tAEiQY", "rKBUtgRrtbk", "YndgXqQVV7c", "CBiu4mCE1DA", "SbU3dwp80lQ", "UglJIZjGssM", "6UzEidRZwkg", "b4fpgH5ZXxQ", "Fj7r9EHzF38", "pO96TwzOm5E", "C0f7TJcbfac", "rTXw65xmLIA", "B+vc2AO2Zrc", "zgXifHT9ErY", "w0hLuNarQxY", "j6RaAUlaLv0", "HXzjK9yI30k", "Xru92wHJRmg", "1FZBKy8HeNU" };
 
 struct tables { uint64_t next, prev, sysvec; uint32_t refs; uint64_t size, symbols, symbols_size, names, names_size, calls, calls_size, others, others_size; };
-struct module { uint64_t next, path, unused[2]; uint32_t refs; uint64_t handle, base, size, text_size; };
+struct module { uint64_t next, path, unused[2]; uint32_t refs; uint64_t handle, base, size, text_size, data, data_size; };
 #define TABLES_AT 0x148                             /* where a module names its tables */
 #define LIST_AT 0x3e8                               /* where a process names its modules */
 struct symbol { uint32_t name; uint8_t info, other; uint16_t section; uint64_t value, size; };
@@ -71,6 +71,32 @@ int imports_own(pid_t pid, struct own *out, int most) {
         memset(&out[found], 0, sizeof(*out)); memcpy(out[found].path, from, strlen(from)); out[found++].base = m.base;
     }
     return found;
+}
+
+int imports_search(pid_t pid, uint64_t target[FLIP_KINDS][IMPORTS_TWINS], struct import *out, int most, unsigned *read, unsigned *dark) {
+    enum { PIECE = 0x10000, PAGE = 0x4000, MOST = 64 << 20 }; const intptr_t process = kernel_get_proc(pid); uint64_t at = 0; int found = 0; *read = *dark = 0;
+    if (!process || get((uint64_t)process + LIST_AT, &at, sizeof(at)) != 0) return -1;
+    uint64_t *const some = malloc(PIECE); if (!some) return -1;
+    for (int n = 0; n < 512 && found < most; ++n) {
+        struct module m; char path[256] = { 0 };
+        if (get(at, &at, sizeof(at)) != 0 || !at || get(at, &m, sizeof(m)) != 0) break;
+        if (get(m.path, path, sizeof(path) - 1) != 0) path[0] = 0;
+        if ((!n && m.handle) || (n && !owned(path)) || m.base + m.size < m.base) continue;
+        const int known = m.data_size && m.data >= m.base && m.data < m.base + m.size && m.data_size <= m.base + m.size - m.data;      /* (else all of it; what is code is never read: careful.h) */
+        uint64_t from = known ? m.data : m.base, size = known ? m.data_size : m.size; from = (from + 7) & ~7ull; size = size > MOST ? MOST : size & ~7ull;
+        for (uint64_t done = 0; done < size && found < most;) {
+            uint64_t part = PIECE - (from + done) % PIECE; if (part > size - done) part = size - done;
+            int ok = careful_read(pid, from + done, some, part) == 0;
+            if (!ok && part > PAGE) { part = PAGE - (from + done) % PAGE; ok = careful_read(pid, from + done, some, part) == 0; }        /* (a page of it may not be there: the others are) */
+            *(ok ? read : dark) += (unsigned)(part >> 10);
+            for (uint64_t i = 0; ok && i < part / 8 && found < most; ++i) for (int k = 0; some[i] && k < FLIP_KINDS; ++k) if (some[i] == target[k][0] || some[i] == target[k][1]) {
+                struct import *const o = &out[found++]; memset(o, 0, sizeof(*o)); o->kind = k; o->base = m.base; o->size = m.size; o->slot = from + done + i * 8; o->raw = o->slot - m.base; o->target = some[i]; o->linked = 1;
+                const char *last = strrchr(path, '/'); last = last ? last + 1 : path; const size_t length = strlen(last) < sizeof(o->module) ? strlen(last) : sizeof(o->module) - 1; memcpy(o->module, last, length); break;
+            }
+            done += part;
+        }
+    }
+    free(some); return found;
 }
 
 int imports_find(pid_t pid, struct import *out, int most, int *modules, int which) {

@@ -445,6 +445,19 @@ OLD static uint64_t old_pending(uint64_t handle, uint64_t b, uint64_t c, uint64_
     return after(s, (uint32_t)said, ((volatile uint32_t *)about)[14] - s->first < s->count);
 }
 
+/* A game made for 60 Hz may count refreshes, or wait for one: on a screen of 120 Hz it would run twice as fast. It gets every second one */
+OLD static uint64_t old_wait(uint64_t handle, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f) {
+    struct hook *const s = ours(); const uint64_t said = ((flip_fn)s->fn_wait)(handle, b, c, d, e, f); ++s->waited[0];
+    return (int32_t)said < 0 || s->twice != 1 ? said : ((flip_fn)s->fn_wait)(handle, b, c, d, e, f);
+}
+OLD static uint64_t old_refreshes(uint64_t handle, uint64_t to, uint64_t c, uint64_t d, uint64_t e, uint64_t f) {
+    struct hook *const s = ours(); const uint64_t said = ((flip_fn)s->fn_vblank)(handle, to, c, d, e, f); volatile uint64_t *const count = (volatile uint64_t *)to; ++s->waited[1];
+    if ((int32_t)said < 0 || !to) return said;
+    const uint64_t now = *count; if (s->twice == 1) { if (!s->halved) { s->halved_at = now; s->halved = 1; } *count = now - s->hidden - (now - s->halved_at) / 2; }
+    else { if (s->halved) { s->hidden += (now - s->halved_at) / 2; s->halved = 0; } *count = now - s->hidden; }
+    return said;
+}
+
 /* ---- this side */
 #ifdef __linux__                                    /* (tests/hook_test.c) */
 static char state_of(pid_t p) { char path[64], text[256], *end; FILE *f; size_t n; snprintf(path, sizeof(path), "/proc/%d/stat", (int)p); if (!(f = fopen(path, "r"))) return 0; n = fread(text, 1, sizeof(text) - 1, f); fclose(f); text[n] = 0; end = strrchr(text, ')'); return end && end[1] ? end[2] : 0; }
@@ -543,6 +556,16 @@ static uint64_t function(pid_t game, const char *const *libraries, const char *n
     return 0;
 }
 
+static int function_is(pid_t game, const char *const *libraries, const char *name, uint64_t at) {     /* (a library may have a twin with the same functions: that of a PS4 Pro) */
+    for (; at && *libraries; ++libraries) { uint32_t h = 0; if (kernel_dynlib_handle(game, *libraries, &h) == 0 && (uint64_t)kernel_dynlib_dlsym(game, h, name) == at) return 1; }
+    return 0;
+}
+uint64_t hook_function(pid_t game, const char *name, int twin) {
+    static const struct { const char *begins; const char *libraries[2]; } all[] = { { "sceGnm", { "libSceGnmDriver.sprx", "libSceGnmDriverForNeoMode.sprx" } }, { "sceVideoOut", { "libSceVideoOut.sprx", NULL } }, { "sceAgcDriver", { "libSceAgcDriver.sprx", NULL } }, { "sceAgc", { "libSceAgc.sprx", "libSceAgc.prx" } } };
+    for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); ++i) if (!strncmp(name, all[i].begins, strlen(all[i].begins))) { uint32_t h = 0; if (!all[i].libraries[twin] || kernel_dynlib_handle(game, all[i].libraries[twin], &h) != 0) return 0; const intptr_t a = kernel_dynlib_dlsym(game, h, name); return a > 0 ? (uint64_t)a : 0; }
+    return 0;
+}
+
 int hook_hold(pid_t game) { const int e = stop(game); if (!e) held = game; return e > 0 ? HOOK_BUSY : e ? HOOK_STOP : HOOK_IN; }
 void hook_free(pid_t game) { if (held == game) { held = 0; kill(game, SIGCONT); } }
 
@@ -562,12 +585,12 @@ int hook_enter(pid_t game, const struct hook_place *at, uint64_t *data, int *det
     if (size > sizeof(code)) return HOOK_BIG;
     *detail = 0; if (!hook_alive(game)) return HOOK_STOP;
     ours_too.from = ours_too.to = 0; if (HOOK_BY_TABLES) { step = hook_hold(game); if (step != HOOK_IN) return step; } else if (stands(game)) return HOOK_BUSY;
-    uint64_t there = 0, notes = 0; int opened = 0, was = -1, wrote = -1;
+    uint64_t there = 0, notes = 0, count = 0; int opened = 0, was = -1, wrote = -1;
     do {
         /* only the console's own functions: anything else is not linked yet, or another tool's hook */
         step = HOOK_READ; int ok = 1; for (k = 0; k < 4 && ok; ++k) for (i = 0; i < HOOK_SLOTS && at->slot[k][i] && ok; ++i) { uint64_t now = 0; ok = get(game, at->slot[k][i], &now, 8) == 0; if (!i) s.fn[k] = now; else if (now != s.fn[k]) *detail |= 1 << k; }
         if (!ok) break;
-        step = HOOK_FUNCTIONS; for (k = 0; k < 4; ++k) if (at->slot[k][0] && (!s.fn[k] || function(game, calls[k].libraries, calls[k].name) != s.fn[k])) *detail |= 1 << k;
+        step = HOOK_FUNCTIONS; for (k = 0; k < 4; ++k) if (at->slot[k][0] && !function_is(game, calls[k].libraries, calls[k].name, s.fn[k])) *detail |= 1 << k;
         if (*detail) break;
         for (k = 0; k < 4; ++k) { s.fn_sent[k] = !old && at->slot[4 + k][0] ? function(game, driver, sent_calls[k].name) : 0; for (i = 0; i < HOOK_SLOTS && at->slot[4 + k][i] && s.fn_sent[k]; ++i) { uint64_t now = 0; if (get(game, at->slot[4 + k][i], &now, 8) != 0 || now != s.fn_sent[k]) s.fn_sent[k] = 0; } }     /* (these are left out if anything is odd) */
         if (!old) { s.fn_look = function(game, video, "sceVideoOutGetFlipStatus"); s.fn_pending = at->slot[12][0] ? function(game, video, "sceVideoOutIsFlipPending") : 0; for (i = 0; i < HOOK_SLOTS && at->slot[12][i] && s.fn_pending; ++i) { uint64_t now = 0; if (get(game, at->slot[12][i], &now, 8) != 0 || now != s.fn_pending) s.fn_pending = 0; } }
@@ -582,13 +605,15 @@ int hook_enter(pid_t game, const struct hook_place *at, uint64_t *data, int *det
             if ((s.crt || s.alone) && !old) s.fn_flex = function(game, kernel, "sceKernelMapFlexibleMemory");
             if (old) { s.fn_neo = function(game, kernel, "sceKernelIsNeoMode"); if (s.want) { s.fn_sleep = function(game, kernel, "sceKernelUsleep"); s.fn_leave = function(game, video, "sceVideoOutUnregisterBuffers"); } } else s.fn_room = function(game, agc, "sceAgcCbNop");
         }
-        if (old && at->kind) { s.fn_give = function(game, gnm, "sceGnmSubmitAndFlipCommandBuffers"); s.fn_look = function(game, video, "sceVideoOutGetFlipStatus"); }
+        if (old && at->kind) { s.fn_give = s.fn[0] ? s.fn[0] : function(game, gnm, "sceGnmSubmitAndFlipCommandBuffers"); s.fn_look = function(game, video, "sceVideoOutGetFlipStatus"); }
         if (s.want) {                               /* a PS4 game: its library may have the PS5's calls for the screen, or others: the log says which */
             static const char *const calls_of[] = { "sceVideoOutIsOutputSupported", "sceVideoOutConfigureOutput", "sceVideoOutGetResolutionStatus", "sceVideoOutGetVblankStatus", "sceVideoOutConfigureOutputMode_", "sceVideoOutModeSetAny_", "sceVideoOutGetDeviceCapabilityInfo_", "sceVideoOutAddBuffer4k2kPrivilege_", "sceVideoOutConfigureOutputModeEnum" };
             for (k = 0; k < (int)(sizeof(calls_of) / sizeof(calls_of[0])); ++k) if (function(game, video, calls_of[k])) s.more_calls |= 1u << k;
             const uint64_t pace = function(game, video, "sceVideoOutSetFlipRate"), look = function(game, video, "sceVideoOutGetFlipStatus"), pending = function(game, video, "sceVideoOutIsFlipPending"); s.fn_rate = pace; s.fn_look = look; s.fn_pending = pending;
             const uint64_t is[3] = { pace, look, pending }; static const int at_slot[3] = { 4, 5, 12 }; for (int q = 0; q < 3; ++q) for (i = 0; i < HOOK_SLOTS && at->slot[at_slot[q]][i]; ++i) { uint64_t now = 0; if (!is[q] || get(game, at->slot[at_slot[q]][i], &now, 8) != 0 || now != is[q]) *detail |= 0x10 << q; }       /* (not linked yet, or another tool's: all of them or none, or the game would see ours) */
             if (*detail) { step = HOOK_FUNCTIONS; break; }
+            s.fn_wait = at->slot[6][0] ? function(game, video, "sceVideoOutWaitVblank") : 0; count = at->slot[7][0] ? function(game, video, "sceVideoOutGetVblankStatus") : 0;     /* (these are left out if anything is odd) */
+            for (i = 0; i < HOOK_SLOTS; ++i) { uint64_t now = 0; if (s.fn_wait && at->slot[6][i] && (get(game, at->slot[6][i], &now, 8) != 0 || now != s.fn_wait)) s.fn_wait = 0; if (count && at->slot[7][i] && (get(game, at->slot[7][i], &now, 8) != 0 || now != count)) count = 0; }
         }
         if (at->kind && (!old || s.want)) { s.fn_offers = function(game, video, "sceVideoOutIsOutputSupported"); s.fn_configure = function(game, video, "sceVideoOutConfigureOutput"); s.fn_rate = function(game, video, "sceVideoOutSetFlipRate"); s.fn_vblank = function(game, video, "sceVideoOutGetVblankStatus"); s.fn_resolution = function(game, video, "sceVideoOutGetResolutionStatus"); }
         there = among(game, at->code, PROT_EXEC, size, 1, &step, detail);
@@ -602,7 +627,7 @@ int hook_enter(pid_t game, const struct hook_place *at, uint64_t *data, int *det
             if (unlock(game, notes, sizeof(s), PROT_READ | PROT_WRITE, &wrote) != 0) { step = wrote < 0 ? HOOK_WAIT : HOOK_DATA; *detail = 0x100 | wrote; wrote = -1; break; } }
         memset(code, 0xcc, size); memcpy(code, from, first); if (size > first) memcpy(code + more, __start_vey_more, size - more);
         for (size_t b = 0; b + 8 <= size; ++b) { uint64_t v; memcpy(&v, code + b, 8); if (v == PLACEHOLDER) { memcpy(code + b, &notes, 8); ++marks; } }
-        step = HOOK_BIG; *detail = marks; if (marks != (old ? 7 : size > first ? 14 : 10)) break;
+        step = HOOK_BIG; *detail = marks; if (marks != (old ? 9 : size > first ? 14 : 10)) break;
         step = HOOK_WRITE; *detail = 0; if (put(game, notes, &s, sizeof(s)) != 0 || put(game, there, code, size) != 0) break;
         /* the pictures' function last: before it, nothing is ours; if one cannot be written, all of them are the console's again */
         static const int order[4] = { 3, 1, 2, 0 }; int in = 0; uint64_t done[4 * HOOK_SLOTS][2]; ok = 1;
@@ -614,6 +639,7 @@ int hook_enter(pid_t game, const struct hook_place *at, uint64_t *data, int *det
         for (i = 0; !old && s.fn_pending && i < HOOK_SLOTS && at->slot[12][i]; ++i) { const uint64_t to = there + ((uint64_t)(uintptr_t)hook_pending - (uint64_t)(uintptr_t)from); put(game, at->slot[12][i], &to, 8); }
         for (i = 0; !old && s.fn_output && i < HOOK_SLOTS && at->slot[13][i]; ++i) { const uint64_t to = there + ((uint64_t)(uintptr_t)hook_output - (uint64_t)(uintptr_t)from); put(game, at->slot[13][i], &to, 8); }
         { static const int at_slot[3] = { 4, 5, 12 }; const uint64_t to_ours[3] = { (uint64_t)(uintptr_t)old_pace, (uint64_t)(uintptr_t)old_status, (uint64_t)(uintptr_t)old_pending }; for (k = 0; k < 3 && s.want; ++k) for (i = 0; i < HOOK_SLOTS && at->slot[at_slot[k]][i]; ++i) { const uint64_t to = there + (to_ours[k] - (uint64_t)(uintptr_t)from); put(game, at->slot[at_slot[k]][i], &to, 8); } }
+        for (i = 0; old && i < HOOK_SLOTS; ++i) { const uint64_t wait = there + ((uint64_t)(uintptr_t)old_wait - (uint64_t)(uintptr_t)from), refreshes = there + ((uint64_t)(uintptr_t)old_refreshes - (uint64_t)(uintptr_t)from); if (s.fn_wait && at->slot[6][i]) put(game, at->slot[6][i], &wait, 8); if (count && at->slot[7][i]) put(game, at->slot[7][i], &refreshes, 8); }
         for (k = 0; k < 4 && s.cut; ++k) for (i = 0; i < HOOK_SLOTS && at->slot[8 + k][i]; ++i) { const uint64_t to = there + more + (memory_calls[k].ours - (uint64_t)(uintptr_t)__start_vey_more); put(game, at->slot[8 + k][i], &to, 8); }
         if (opened) *detail = 0x7f0000;
         step = HOOK_IN; *data = notes; for (i = 0; i < HOOK_ROOMS && at->code[i].size; ++i) if (there >= at->code[i].at && there < at->code[i].at + at->code[i].size) *detail = i << 16 | (int)(there - at->code[i].at);

@@ -56,6 +56,15 @@ int main(void) {
         imports_lowest(wants); n = imports_find(7, a, 8, &m, IMPORTS_PROGRAM); x = of(a, n, FLIP_GNM); const struct import *const y = of(a, n, FLIP_BUFFERS); imports_lowest(0);
         check(n == 2 && x && x->slot == P(&f[0].image[8]) && x->linked && y && y->slot == P(&f[0].image[9]) && y->target == 0x912345678, "... and with its place known; a function that is named twice");
     }
+    {   /* the pointers themselves, whatever the tables say: in the written part of the game's own modules, never in the console's; a twin counts as the same */
+        uint64_t want[FLIP_KINDS][IMPORTS_TWINS] = { { 0 } }; unsigned read, dark; const char *const old[] = { "xbxNatawohc#A#B" }; make(0, "/app0/eboot.bin", old, 1); make(1, "/app0/engine.prx", video, 1); make(2, "/system/common/lib/libSceAgc.sprx", video, 1); chain(3);
+        want[FLIP_GNM][0] = 0x812345678; want[FLIP_GNM][1] = 0x812349999; want[FLIP_BUFFERS][0] = 0x912345678;
+        for (int i = 0; i < 3; ++i) { f[i].image[3] = 0x812345678; f[i].image[200] = 0x912345678; f[i].image[300] = 0x812349999; f[i].object[9] = P(&f[i].image[100]); f[i].object[10] = 1608; }
+        n = imports_search(7, want, a, 8, &read, &dark); check(n == 4 && a[0].kind == FLIP_BUFFERS && a[0].slot == P(&f[0].image[200]) && a[1].kind == FLIP_GNM && a[1].slot == P(&f[0].image[300]) && a[1].linked && a[2].base == P(f[1].image) && !strcmp(a[2].module, "engine.prx") && !dark, "the pointers looked for themselves: only what is written, only the game's own");
+        f[0].object[10] = 1ull << 40; n = imports_search(7, want, a, 8, &read, &dark); check(n == 5 && a[0].slot == P(&f[0].image[3]) && a[0].raw == 24, "a module that does not say where its data is: all of it");
+        memcpy((char *)&f[0].image[50] + 4, &(uint64_t){ 0x912345678 }, 8); n = imports_search(7, want, a, 8, &read, &dark); check(n == 5, "a number across two places is no pointer"); check(imports_search(7, want, a, 2, &read, &dark) == 2, "no more than there is room for");
+        f[0].object[7] = 1ull << 63; f[0].object[6] = 1ull << 63; check(imports_search(7, want, a, 8, &read, &dark) == 2, "a module that cannot be: left out"); memset(want, 0, sizeof(want)); check(imports_search(7, want, a, 8, &read, &dark) == 0 && imports_search(8, want, a, 8, &read, &dark) == -1, "nothing wanted: nothing is found, not even empty places");
+    }
     chain(0); check(imports_find(7, a, 8, &m, IMPORTS_ALL) == 0 && imports_find(8, a, 8, &m, IMPORTS_ALL) == -1, "no modules; no such process");
     return bad != 0;
 }

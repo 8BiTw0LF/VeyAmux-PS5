@@ -16,7 +16,7 @@
 #define VEYD_TITLE 9u
 #define VEYD_LOADER_PORT 9021   /* the console's ELF loader */
 #define VEYD_SELF "PPSA99271"
-#define VEYD_VERSION "0.39"                        /* raise it whenever the helper changes, so VeyAmux loads the new helper */
+#define VEYD_VERSION "0.40"                        /* raise it whenever the helper changes, so VeyAmux loads the new helper */
 #define VEYD_MAX_BODY (16u * 1024u * 1024u)
 enum { OLD_FRAMES = 1, OLD_LARGE = 2, OLD_SCREEN = 4, OLD_ONLY = 8 };      /* what a PS4 game starts with: frame generation, large pictures; a screen of 120 Hz, and nothing but that (hook.h: want) */
 /* PS4 or PS5? By the beginning of the title id (playstationdev.wiki, psdevwiki.com) */

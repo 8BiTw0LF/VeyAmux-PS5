@@ -16,7 +16,7 @@
 #include "gcn.h"
 enum { PAGE = 0x4000, W = 1920, H = 1080, BYTES = 0x900000 };
 struct how { int look, neo, says, way, end, ten, rows, few, elsewhere, slow, flat, odd, constants, anew, empty, format, want, refuse, hz, wish, falls, rises, tight, panel, no_give; };     /* way: 0 submit, 1 workload, 2 video; end: how the last list ends; want: frame generation (1), large pictures (2); hz: the console offers 120; falls, rises: from which picture on it makes 30, and 60 again */
-static struct shared { volatile uint32_t turn, done, wrong, drawn, smalls, small_turn, seen, more, registers, second, between, large, larges, filled, pairs, alone, own, total, leaves, configured, looked, joined, panels; volatile int32_t rate, screen_now, waiting; char what[96]; struct how how; } *c;
+static struct shared { volatile uint32_t turn, done, wrong, drawn, smalls, small_turn, seen, more, registers, second, between, large, larges, filled, pairs, alone, own, total, leaves, configured, looked, joined, panels, refreshed, counted, waits; volatile int32_t rate, screen_now, waiting; char what[96]; struct how how; } *c;
 static unsigned char *code, *data; static uint64_t *slots; static uint32_t *words[3], *screen[3]; static struct old_gpu chip; static int torn;
 static void wrong(const char *what) { if (!c->wrong) { c->wrong = 1; snprintf(c->what, sizeof(c->what), "%s", what); } }
 static uint32_t shade(uint32_t x, uint32_t y, uint32_t t) { const uint32_t r = 200 + x * 600 / W, g = 900 - y * 700 / H, b = 300 + (x + y) / 12 + t % 8; return c->how.flat ? 0xff202020u : c->how.ten ? 0xc0000000u | b << 20 | g << 10 | r : 0xff000000u | b >> 2 << 16 | g >> 2 << 8 | r >> 2; }
@@ -75,6 +75,8 @@ static int32_t status(int32_t h, uint64_t *to) {      /* sometimes ours is still
     to[0] = c->total; ((int32_t *)to)[13] = c->waiting; ((int32_t *)to)[14] = c->screen_now; return 0;
 }
 static int32_t pending(int32_t h) { return h == 5 ? c->waiting : -1; }
+static int32_t refresh(int32_t h) { if (h != 5) wrong("a wait for another screen"); ++c->refreshed; return 0; }
+static int32_t refreshes(int32_t h, uint64_t *to) { if (h != 5) wrong("a question about another screen"); to[0] = 1000 + c->refreshed; return 0; }
 static int32_t leave(int32_t h, int32_t set) { if (h != 5 || set != (int32_t)c->joined) wrong("another registration is taken back"); ++c->leaves; c->joined = 0; return 0; }
 static int32_t rest(uint32_t us) { if (us != 500) wrong("a long sleep"); if (c->waiting) --c->waiting; return 0; }
 static int32_t offered(int32_t h, uint32_t mode, void *x, void *y, void *z) { (void)x; (void)y; (void)z; return h == 5 && mode == 15; }
@@ -114,7 +116,7 @@ static int neo_mode(void) { return c->how.says == 2 ? !c->how.neo : c->how.neo; 
 int kernel_dynlib_handle(pid_t p, const char *l, uint32_t *h) { (void)p; static const char *const n[] = { "libkernel.sprx", "libSceGnmDriver.sprx", "libSceVideoOut.sprx" }; for (uint32_t i = 0; i < 3; ++i) if (!strcmp(l, n[i])) { *h = i + 1; return 0; } return -1; }
 intptr_t kernel_dynlib_dlsym(pid_t p, uint32_t h, const char *n) {
     static const struct { uint32_t h; const char *n; void *f; } t[] = { { 2, "sceGnmSubmitAndFlipCommandBuffers", submit }, { 2, "sceGnmSubmitAndFlipCommandBuffersForWorkload", workload }, { 3, "sceVideoOutSubmitFlip", video }, { 3, "sceVideoOutRegisterBuffers", buffers }, { 1, "sceKernelGetDirectMemorySize", memory_size },
-        { 1, "sceKernelAvailableDirectMemorySize", memory_free }, { 1, "sceKernelAllocateDirectMemory", memory_take }, { 1, "sceKernelMapDirectMemory", memory_map }, { 1, "sceKernelIsNeoMode", neo_mode }, { 3, "sceVideoOutSetFlipRate", pace }, { 3, "sceVideoOutGetFlipStatus", status }, { 3, "sceVideoOutIsFlipPending", pending }, { 3, "sceVideoOutUnregisterBuffers", leave }, { 1, "sceKernelUsleep", rest }, { 3, "sceVideoOutIsOutputSupported", offered }, { 3, "sceVideoOutConfigureOutput", configure } };
+        { 1, "sceKernelAvailableDirectMemorySize", memory_free }, { 1, "sceKernelAllocateDirectMemory", memory_take }, { 1, "sceKernelMapDirectMemory", memory_map }, { 1, "sceKernelIsNeoMode", neo_mode }, { 3, "sceVideoOutSetFlipRate", pace }, { 3, "sceVideoOutGetFlipStatus", status }, { 3, "sceVideoOutIsFlipPending", pending }, { 3, "sceVideoOutWaitVblank", refresh }, { 3, "sceVideoOutGetVblankStatus", refreshes }, { 3, "sceVideoOutUnregisterBuffers", leave }, { 1, "sceKernelUsleep", rest }, { 3, "sceVideoOutIsOutputSupported", offered }, { 3, "sceVideoOutConfigureOutput", configure } };
     (void)p; for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); ++i) if (t[i].h == h && !strcmp(n, t[i].n)) return (c->how.says == 1 && t[i].f == (void *)neo_mode) || (!c->how.hz && (t[i].f == (void *)offered || t[i].f == (void *)configure)) ? 0 : (intptr_t)t[i].f;
     return 0;
 }
@@ -142,6 +144,7 @@ static void game(void) {
         if (c->how.empty) said = ((s_fn)at[0])(1, only, tail, k, ks, 5, i, 1, arg); else said = c->how.way == 0 ? ((s_fn)at[0])(2, lists, sizes, k, ks, 5, i, 1, arg) : c->how.way == 1 ? ((w_fn)at[1])(77, 2, lists, sizes, k, ks, 5, i, 1, arg) : ((v_fn)at[2])(5, i, 3, arg);
         if (said != 0x99) wrong("the game's flip was answered wrongly");
         if (c->how.want && (t == 1 || (c->how.falls && t == (uint32_t)c->how.falls))) ((v_fn)at[4])(5, (uint64_t)(c->how.falls > (int)t ? 0 : c->how.wish), 0, 0);
+        if (c->how.want) { uint64_t n[8]; const uint32_t was = c->refreshed; ((v_fn)at[8])(5, 0, 0, 0); const uint32_t took = c->refreshed - was; if (took != 1 && took != 2) wrong("a strange wait"); ((v_fn)at[9])(5, (uint64_t)n, 0, 0); if (c->waits && (uint32_t)n[0] - c->counted != 1 && took == c->waits) wrong("refreshes are not counted as the game waits for them"); c->counted = (uint32_t)n[0]; c->waits = took; }        /* it waits for a refresh and counts them: on a screen of 120 Hz each of its own is two */
         if (!c->how.look) {                         /* it asks how far the screen is: it must not see ours */
             uint64_t about[32];
             if (c->second) wrong("ours was shown, and nothing of the game's after it");
@@ -162,7 +165,7 @@ static char told[16384]; static void say(const char *text) { if (strlen(told) + 
 static int ended;
 static void play(const char *name, struct how how, uint32_t turns) {
     memset(c, 0, sizeof(*c)); c->how = how; told[0] = 0; ended = 0; torn = 0; const pid_t p = fork(); if (!p) game();
-    const struct hook_place at = { HOOK_OLD, { { (uint64_t)&slots[0] }, { (uint64_t)&slots[1] }, { (uint64_t)&slots[2] }, { (uint64_t)&slots[3] }, { how.want ? (uint64_t)&slots[4] : 0 }, { how.want ? (uint64_t)&slots[5] : 0 }, { 0 }, { 0 }, { 0 }, { 0 }, { 0 }, { 0 }, { how.want ? (uint64_t)&slots[6] : 0 } }, 0, 0, { { (uint64_t)code + 0x40, 0x3f00 } }, { { (uint64_t)data + 0x40, 0x3000 } }, { { 0, 0 } }, 0, (uint32_t)how.want }; int detail; uint64_t where = 0;
+    const struct hook_place at = { HOOK_OLD, { { (uint64_t)&slots[0] }, { (uint64_t)&slots[1] }, { (uint64_t)&slots[2] }, { (uint64_t)&slots[3] }, { how.want ? (uint64_t)&slots[4] : 0 }, { how.want ? (uint64_t)&slots[5] : 0 }, { how.want ? (uint64_t)&slots[8] : 0 }, { how.want ? (uint64_t)&slots[9] : 0 }, { 0 }, { 0 }, { 0 }, { 0 }, { how.want ? (uint64_t)&slots[6] : 0 } }, 0, 0, { { (uint64_t)code + 0x40, 0x3f00 } }, { { (uint64_t)data + 0x40, 0x3000 } }, { { 0, 0 } }, 0, (uint32_t)how.want }; int detail; uint64_t where = 0;
     if (dead_at) {                                  /* every write fails once: the pointers are the console's own again */
         int total = 0, fine = 1; uint64_t now[4]; for (; dead_at < 30; ++dead_at) { writes = 0; if (hook_enter(p, &at, &where, &detail) == HOOK_IN) break; ++total; fine &= kernel_proc_copyout(p, (intptr_t)slots, now, 32) == 0 && !memcmp(now, slots, 32); const unsigned char none[0x3000] = { 0 }; const int m = memory(p); fine &= pwrite(m, none, 0x3000, (off_t)at.code[0].at) > 0 && pwrite(m, none, 0x3000, (off_t)at.data[0].at) > 0; close(m); }
         dead_at = 0; check(fine && total >= 6, "a PS4 game: whatever stops the way in, all its pointers are its own again"); if (hook_enter(p, &at, &where, &detail) != HOOK_FUNCTIONS) wrong("it goes in twice");
@@ -183,7 +186,7 @@ int main(void) {
     const int f = MAP_PRIVATE | MAP_ANONYMOUS, rw = PROT_READ | PROT_WRITE; c = mmap(NULL, sizeof(*c), rw, MAP_SHARED | MAP_ANONYMOUS, -1, 0); setvbuf(stdout, NULL, _IOLBF, 0);
     unsigned char *const all = mmap(NULL, 5 * PAGE, rw, f, -1, 0); code = (unsigned char *)(((uintptr_t)all + PAGE - 1) & ~(uintptr_t)(PAGE - 1)); data = code + PAGE; slots = (uint64_t *)(void *)(code + 2 * PAGE);
     for (int i = 0; i < 2; ++i) words[i] = mmap(NULL, PAGE, rw, f, -1, 0); for (int i = 0; i < 3; ++i) screen[i] = mmap((void *)(0x300000000ull + (uint64_t)i * 0x1000000), BYTES, rw, f | MAP_FIXED_NOREPLACE, -1, 0);
-    slots[0] = (uint64_t)submit; slots[1] = (uint64_t)workload; slots[2] = (uint64_t)video; slots[3] = (uint64_t)buffers; slots[4] = (uint64_t)pace; slots[5] = (uint64_t)status; slots[6] = (uint64_t)pending; mprotect(code, PAGE, PROT_READ | PROT_EXEC);
+    slots[0] = (uint64_t)submit; slots[1] = (uint64_t)workload; slots[2] = (uint64_t)video; slots[3] = (uint64_t)buffers; slots[4] = (uint64_t)pace; slots[5] = (uint64_t)status; slots[6] = (uint64_t)pending; slots[8] = (uint64_t)refresh; slots[9] = (uint64_t)refreshes; mprotect(code, PAGE, PROT_READ | PROT_EXEC);
     dead_at = 1; play("as it should be", (struct how){ .look = 2 }, 1500); check(shown() && c->registers == 1, "CRT-Lottes in a PS4 game: one list more, in front of the console's place; every picture drawn anew");
     play("Pro", (struct how){ .look = 1, .neo = 1, .way = 1, .ten = 1, .constants = 1 }, 1500); check(shown() && strstr(told, "PS4 Pro ("), "the same as a PS4 Pro lays its pictures out, 10 bits a colour, and by the other call");
     play("trailing", (struct how){ .look = 5, .end = 1, .says = 1 }, 1500); check(shown(), "a game that puts settings behind the console's place");
@@ -205,14 +208,14 @@ int main(void) {
     play("panel", (struct how){ .want = 1, .falls = 1, .wish = 1, .panel = 1 }, 1500); check(FINE(!ended && c->pairs > 200 && c->panels > c->pairs * 2 - 10), "the small panel over ours and over its own");
     play("panel alone", (struct how){ .want = 1, .panel = 1 }, 1800); check(FINE(!ended && !c->pairs && c->panels > 200), "a game that fills the screen has it, too, though none of ours is shown");
     play("no", (struct how){ .want = 1, .falls = 1, .way = 2, .no_give = 1 }, 1500); check(FINE(ended && !c->pairs && c->own > 1000 && SAID("did not take our commands")), "a console that says no to our list: the game's own way, and nothing is lost");
-    play("only a screen", (struct how){ .look = -1, .want = OLD_SCREEN | OLD_ONLY, .hz = 1 }, 1500); check(FINE(!ended && !c->more && c->configured == 1 && c->rate == 1 && SAID("after 5 s")), "a PS4 game with nothing chosen: a screen of 120 Hz, and each of its pictures for two refreshes");
+    play("only a screen", (struct how){ .look = -1, .want = OLD_SCREEN | OLD_ONLY, .hz = 1 }, 1500); check(FINE(!ended && !c->more && c->configured == 1 && c->rate == 1 && c->waits == 2 && SAID("after 5 s")), "a PS4 game with nothing chosen: a screen of 120 Hz, and each of its pictures for two refreshes");
     play("only a screen, 30", (struct how){ .look = -1, .want = OLD_SCREEN | OLD_ONLY, .hz = 1, .falls = 1, .wish = 1, .way = 2 }, 1200); check(FINE(!ended && !c->more && c->configured == 1 && c->rate == 3), "... and for four if it wants 30");
     play("CRT at 120", (struct how){ .look = 1, .want = OLD_SCREEN, .hz = 1 }, 1800); check(FINE(!ended && c->drawn > 100 && c->configured == 1 && c->rate == 1), "an old screen in a PS4 game, on a screen of 120 Hz");
     play("no room, 120 all the same", (struct how){ .want = 1 | OLD_SCREEN, .hz = 1, .few = 1 }, 1500); check(FINE(!ended && !c->more && c->configured == 1 && SAID("too little memory")), "a game that leaves no memory has the screen of 120 Hz all the same");
-    play("60", (struct how){ .want = 1 }, 1800); check(FINE(!ended && !c->pairs && SAID("ours are shown when it does not")), "one that makes 60 on a screen of 60 Hz: nothing is shown, it is only watched");
+    play("60", (struct how){ .want = 1 }, 1800); check(FINE(!ended && !c->pairs && c->waits == 1 && SAID("ours are shown when it does not")), "one that makes 60 on a screen of 60 Hz: nothing is shown, it is only watched");
     play("60, then 30", (struct how){ .want = 1, .falls = 1200, .wish = 1, .way = 1, .neo = 1, .ten = 1, .constants = 1 }, 2200); check(FINE(!ended && c->pairs > 300 && SAID("ours are shown\n")), "... and when it falls to 30, ours are there");
     play("30, then 60", (struct how){ .want = 1, .falls = 1, .rises = 1200 }, 3600); check(FINE(!ended && c->pairs > 200 && SAID("the game makes 6")), "a game that was only slow for a while gets its 60 back");
-    play("120 Hz", (struct how){ .want = 1, .hz = 1 }, 1800); check(FINE(!ended && c->pairs > 300 && c->configured == 1 && !c->rate), "a console that offers a PS4 game 120 Hz: from 60 to 120");
+    play("120 Hz", (struct how){ .want = 1, .hz = 1 }, 1800); check(FINE(!ended && c->pairs > 300 && c->configured == 1 && !c->rate && c->waits == 2), "a console that offers a PS4 game 120 Hz: from 60 to 120");
     play("large", (struct how){ .want = 2 }, 1500); check(FINE(!ended && !c->pairs && c->alone > 200 && SAID("accepted")), "large pictures alone: the game's own, made as large as the screen");
     play("large and 30", (struct how){ .want = 3, .falls = 1, .wish = 1, .neo = 1 }, 1500); check(FINE(!ended && c->pairs > 200 && c->joined == 4), "both: ours and the game's own, all of them large");
     play("large and 60", (struct how){ .want = 3, .end = 1 }, 1800); check(FINE(!ended && !c->pairs && c->alone > 300), "both, with a game that fills the screen: large pictures only");

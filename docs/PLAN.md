@@ -218,6 +218,12 @@ Status 25. december 2026: VeyAmux kører på en PS5 Pro (14.42): menuen, billede
      - Film, YouTube (VP9.2) og Moonlight (HEVC Main10) beholder deres 10 bit PQ hele vejen, også gennem frame generation. Sender pc'en 10 bit uden HDR, regnes det for almindelig farve.
      - *SDR til HDR* løfter kun det lyseste (fra omkring halv styrke og op, til 650 nits), alle tre farver lige meget. Tekst og menuer røres ikke.
      - Kontrolleret på pc: menuerne er ens med og uden HDR (0,7 af 255 i snit), og en films 16 gråtrin kommer ud med præcis de PQ-tal, de har i filen.
+   - **31/12, hjælper 0.40: vejen ind uden tabeller, og PS4-spil i rigtig fart på 120 Hz. Ikke set på konsollen endnu:**
+     - *Søgning efter pegepinde* (`imports_search`, `fg_search`): siger spillets tabeller ikke, hvor en pegepind ligger, slås konsollens funktion op, og spillets egne dataområder læses igennem efter præcis den adresse. Idéen er edgar1016's (ps-patch-system 5ba1f3b). Kun programmet og dets egne moduler, aldrig kode og aldrig konsollens. Det, tabellerne siger, bruges først. Gælder også PS5-spil. Loggen: "the tables do not say where".
+     - En pegepind, der peger ind i spillet selv i mere end 1,5 s, er ikke en pegepind; før ventede hjælperen for evigt på den.
+     - *Tvillingen:* PS4 Pro-udgaven af grafikbiblioteket har de samme funktioner et andet sted. Begge godkendes nu.
+     - *Rigtig fart:* PS4-spil, der venter på en skærmopdatering eller tæller dem (`sceVideoOutWaitVblank`, `sceVideoOutGetVblankStatus`), ville gå dobbelt så hurtigt på 120 Hz. De får hver anden (`old_wait`, `old_refreshes`). Spil, der bruger `sceVideoOutAddVblankEvent`, er *ikke* dækket; loggen siger, om et spil har kaldet ("it keeps time by").
+     - ps-patch-system beder også PS4-spil om 120 Hz med mode 15 og de samme to kald som os, så vejen findes i konsollens bibliotek til PS4-spil.
    - **SDR til HDR i konsollens egne spil mangler.** Planen: spillets billeder laves om på deres egen plads, lige før de vises, og hele sættet skifter format; en prøve af nogle punkter afgør, om et billede allerede er lavet om. Det begyndes først, når skiftet er set virke i VeyAmux selv.
    - **Næste:** en log fra PS4-spil på konsollen. Og 40 billeder i sekundet jævnt på VRR.
    - Prøvet på pc: `tests/frames_test.c` og `tests/director_test.c` med et opdigtet spil, en model af chippen og af skærmen, og 14 slags fejl.

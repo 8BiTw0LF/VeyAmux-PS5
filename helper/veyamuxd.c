@@ -98,7 +98,7 @@ static pid_t process(const char *id) {              /* the game with this title 
     free(all); return found;
 }
 enum { FG_OFF, FG_START, FG_LINK, FG_SET, FG_RUNS };
-static struct { char id[VEYD_TITLE + 1]; int vast, look_of, state, tries, waits, said, again, placed; unsigned ms, age, next, look; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; int busy; } fg;
+static struct { char id[VEYD_TITLE + 1]; int vast, look_of, state, tries, waits, said, again, placed, searched; unsigned ms, age, next, look; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; int busy; } fg;
 static int room_of(const char *id, const char *file, uint64_t base, struct hook_place *at, int *codes, int *datas) {     /* from the head of the file */
     static const char *const places[] = { "/mnt/sandbox/%s_000/app0/%s", "/mnt/sandbox/%s_001/app0/%s", "/system_ex/app/%s/%s", "/user/app/%s/%s" };
     int said = -9;
@@ -151,14 +151,27 @@ static int fg_full(const char *id) { if (!is_full(id) && !(has_ended(id) && is_t
 static int fg_quick(void) { return fg.state == FG_START || fg.state == FG_LINK || (fg.state != FG_OFF && fg.busy == 1); }
 static void fg_told(const char *text) { record("%s", text); }
 /* the pointers among `all` that this kind of game needs. 2: all there and linked, 1: not linked yet, 0: they are not all there */
-static void add_slot(int k, uint64_t slot) { int to = 0; while (to < HOOK_SLOTS && fg.at.slot[k][to]) ++to; if (to < HOOK_SLOTS) fg.at.slot[k][to] = slot; }
+static void add_slot(int k, uint64_t slot) { int to = 0; while (to < HOOK_SLOTS && fg.at.slot[k][to] && fg.at.slot[k][to] != slot) ++to; if (to < HOOK_SLOTS) fg.at.slot[k][to] = slot; }
 static int fg_slots(const struct import *all, int n) {
     static const int kinds[2][4] = { { FLIP_AGC, FLIP_BUFFERS2, FLIP_RATE, FLIP_STATUS }, { FLIP_GNM, FLIP_GNM_WORK, FLIP_VIDEO, FLIP_BUFFERS } }; const int old = fg.at.kind == HOOK_OLD; int linked = 1; memset(fg.at.slot, 0, sizeof(fg.at.slot));
     for (int i = 0; i < n; ++i) for (int k = 0; k < 4; ++k) if (all[i].kind == kinds[old][k] && all[i].slot && !all[i].system) { add_slot(k, all[i].slot); linked &= all[i].linked; }
     if (old && fg.at.want) for (int i = 0; i < n; ++i) if ((all[i].kind == FLIP_RATE || all[i].kind == FLIP_STATUS || all[i].kind == FLIP_PENDING) && all[i].slot && !all[i].system) { add_slot(all[i].kind == FLIP_RATE ? 4 : all[i].kind == FLIP_STATUS ? 5 : 12, all[i].slot); linked &= all[i].linked; }
+    if (old && fg.at.want) for (int i = 0; i < n; ++i) if ((all[i].kind == FLIP_WAITS || all[i].kind == FLIP_WAITS + 3) && all[i].slot && !all[i].system) { add_slot(all[i].kind == FLIP_WAITS ? 6 : 7, all[i].slot); linked &= all[i].linked; }
     if (!old) for (int i = 0; i < n; ++i) if (all[i].kind >= FLIP_SENT && all[i].kind < FLIP_WAITS && (all[i].kind < FLIP_MEMORY || all[i].kind >= FLIP_PENDING || fg.at.cut) && all[i].slot && !all[i].system && all[i].linked) add_slot(4 + all[i].kind - FLIP_SENT, all[i].slot);
     if (old ? !fg.at.slot[3][0] || !(fg.at.slot[0][0] || fg.at.slot[1][0] || fg.at.slot[2][0]) : !fg.at.slot[0][0] || !fg.at.slot[1][0]) return 0;
     return linked ? 2 : 1;
+}
+/* The tables name what the game calls, or do not even do that, but not where: then the pointers themselves are looked for, and stand in for those that are missing. How many there are now */
+static int fg_search(struct import *all, int n, int most) {
+    static struct import more[64]; uint64_t target[FLIP_KINDS][IMPORTS_TWINS] = { { 0 } }; unsigned read = 0, dark = 0; int has[FLIP_KINDS] = { 0 }, there = 0, took = 0;
+    const uint32_t both = 1u << FLIP_RATE | 1u << FLIP_STATUS | 1u << FLIP_PENDING, wants = both | (fg.at.kind == HOOK_OLD ? 1u << FLIP_GNM | 1u << FLIP_GNM_WORK | 1u << FLIP_VIDEO | 1u << FLIP_BUFFERS | 1u << FLIP_WAITS | 1u << (FLIP_WAITS + 3) : 1u << FLIP_AGC | 1u << FLIP_BUFFERS2 | 1u << FLIP_OUTPUT);
+    for (int i = 0; i < n; ++i) if (!all[i].system && all[i].slot && all[i].linked) has[all[i].kind] = 1;
+    for (int k = 0; k < FLIP_KINDS; ++k) if (!has[k] && (wants >> k & 1)) for (int q = 0; q < IMPORTS_TWINS; ++q) { target[k][q] = hook_function(fg.game, import_names[k], q); there += target[k][q] != 0; }
+    const int found = there ? imports_search(fg.game, target, more, 64, &read, &dark) : 0;
+    for (int i = 0; i < found; ++i) { int at = -1; for (int j = 0; j < n && at < 0; ++j) if (all[j].kind == more[i].kind && !all[j].system && !(all[j].slot && all[j].linked)) at = j; if (at < 0) { if (n >= most) break; at = n++; } all[at] = more[i]; ++took; }
+    if (!fg.searched++ || took) { char text[300] = ""; size_t m = 0; for (int i = 0; i < found && m < sizeof(text); ++i) m += (size_t)snprintf(text + m, sizeof(text) - m, " %s (%s+%llx)", import_names[more[i].kind], more[i].module, (unsigned long long)more[i].raw);
+        record("fg: the tables do not say where: %d of the console's functions looked for in %u KiB (%u could not be read), found:%s", there, read, dark, found > 0 ? text : " none"); }
+    return n;
 }
 static void fg_names(const struct import *all, int n) {      /* what the game uses instead, for the log */
     char text[400] = ""; size_t m = 0; for (int i = 0; i < n && m < sizeof(text); ++i) m += (size_t)snprintf(text + m, sizeof(text) - m, " %s (%s)", import_names[all[i].kind], all[i].module);
@@ -172,11 +185,12 @@ static void fg_link(void) {
     if (fg.age < fg.next) return;
     if (!fg.placed) { fg_place(); if (fg.placed || fg.age < 2000) return; }      /* (then the tables are read anew) */
     there = fg_slots(all, n);
-    if (there == 1) return;
-    if (!there) {                                   /* (the list of modules changes while a game starts, so two looks have to agree) */
+    if (there == 1 && fg.age < 1500) return;       /* (longer than that: it is not a pointer at all) */
+    if (there != 2) {                                   /* (the list of modules changes while a game starts, so two looks have to agree) */
         static struct import again[64]; int m2 = 0; fg.next = fg.age + 150;
         n = imports_find(fg.game, all, 64, &modules, IMPORTS_OWN); if (n < 0 || imports_find(fg.game, again, 64, &m2, IMPORTS_OWN) != n || m2 != modules || memcmp(all, again, (size_t)n * sizeof(*all)) != 0) return;
-        there = fg_slots(all, n); if (there != 2) { if (fg.age > 19000) { fg_names(all, n); fg_end("this game shows its picture in a way that is not supported yet", modules); } return; }
+        there = fg_slots(all, n); if (there != 2 && fg.searched < 20) { n = fg_search(all, n, 64); there = fg_slots(all, n); if (there != 2) fg.next = fg.age + (fg.searched < 8 ? 100 : 1000); }
+        if (there != 2) { if (fg.age > 19000) { fg_names(all, n); fg_end("this game shows its picture in a way that is not supported yet", modules); } return; }
         if (!fg.tries) record("fg: the game calls the console from a module of its own (%d looked at)", modules);
     }
     if (!fg.waits && !fg.tries) { char by[300] = ""; size_t m = 0; for (int i = 0; i < n && m < sizeof(by); ++i) if (all[i].kind == FLIP_RATE || all[i].kind == FLIP_STATUS || all[i].kind == FLIP_PENDING || all[i].kind >= FLIP_WAITS) m += (size_t)snprintf(by + m, sizeof(by) - m, " %s", import_names[all[i].kind] + 11);
@@ -200,7 +214,7 @@ static void fg_say(const char *when, const struct hook *h) {
         h->handle, h->set, h->count, h->start, (unsigned)(h->attribute[1] >> 32), (unsigned)h->attribute[2], (unsigned long long)h->attribute[4], (unsigned)(h->attribute[0] >> 32), (unsigned long long)h->attribute[6], (unsigned long long)(h->free >> 10), (unsigned)h->free_said);
 }
 static void fg_sent(const struct hook *h) {         /* how it hands its commands over: what a way for games with too short a list has to go by */
-    if (h->old) return;
+    if (h->old) { if (h->waited[0] | h->waited[1]) record("fg: it waited for a refresh %u times and asked %u times how many there were%s", h->waited[0], h->waited[1], h->twice == 1 ? "; it gets every second one" : ""); return; }
     record("fg: sent by %u, %u, %u, %u calls; the change of picture found in %u, %u others before it; words free %u%s, too few %u times; asked what is shown %u times, how many wait %u", h->sent[0], h->sent[1], h->sent[2], h->sent[3], h->found, h->between, h->left, h->grows ? " (it grows)" : "", h->few, h->looked[0], h->looked[1]);
     for (int k = 0; k < 4; ++k) if (h->sent[k]) record("fg:   %s: %llx %llx %llx %llx", import_names[FLIP_SENT + k], (unsigned long long)h->with[k][0], (unsigned long long)h->with[k][1], (unsigned long long)h->with[k][2], (unsigned long long)h->with[k][3]);
 }

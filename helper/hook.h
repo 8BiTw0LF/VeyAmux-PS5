@@ -104,6 +104,8 @@ struct hook {                                       /* in the game's memory. Sma
     /* some games finish a picture first and then ask for it themselves (sceVideoOutSubmitFlip; The Order: 1886): there our work goes to the chip as a list of its own, by the call that also changes
      * the picture. give_said: what it said when it would not */
     uint64_t fn_give; volatile int32_t give_said;
+    /* a PS4 game that waits for a refresh, or counts them, on a screen of 120 Hz: waited: how often it did either; halved: it is told of every second one since halved_at; hidden: how many it was never told of */
+    uint64_t fn_wait; volatile uint32_t waited[2], halved; volatile uint64_t halved_at, hidden;
     struct frames_run program[FRAMES_PROGRAMS];
     struct door door;
 };
@@ -118,7 +120,7 @@ enum { HOOK_COUNT, HOOK_FRAMES, HOOK_CRT, HOOK_OLD, HOOK_SCREEN };    /* only co
 struct hook_room { uint64_t at, size; };            /* size 0: the end of the list */
 /* slot: the pointers, by function (as struct hook's fn; then fn_sent and fn_memory, which may be left out; the last only with a cut; then fn_pending and fn_output), 0: the end; code, data: rooms, the first one with a free stretch that can be read is taken; open: rooms behind any part
  * that is not code, for a game whose code is locked (every one from the store, from firmware 14.42 on): the first with a stretch is allowed what it lacks */
-struct hook_place { int kind; uint64_t slot[14][HOOK_SLOTS], cut, early; struct hook_room code[HOOK_ROOMS], data[HOOK_ROOMS], open[HOOK_OPEN]; int alone; uint32_t want; };       /* want: as struct hook's. In a PS4 game slot[4] and [5] are the pace and the question what is on the screen */
+struct hook_place { int kind; uint64_t slot[14][HOOK_SLOTS], cut, early; struct hook_room code[HOOK_ROOMS], data[HOOK_ROOMS], open[HOOK_OPEN]; int alone; uint32_t want; };       /* want: as struct hook's. In a PS4 game slot[4] and [5] are the pace and the question what is on the screen, [6] and [7] the wait for a refresh and how many there were */
 enum { HOOK_IN, HOOK_BIG, HOOK_STOP, HOOK_READ, HOOK_FUNCTIONS, HOOK_CODE, HOOK_DATA, HOOK_WRITE, HOOK_SET, HOOK_FLIP, HOOK_BUSY, HOOK_WAIT };
 /* HOOK_FUNCTIONS: not linked yet, or another tool's; HOOK_BUSY: another tool holds the game right now; HOOK_WAIT: the room
  * cannot be read yet (a page of a big program is not there before it is used): try again. HOOK_IN: *data is where struct hook is */
@@ -127,6 +129,7 @@ int hook_look(pid_t game, uint64_t data, struct hook *out);     /* 1: it is ours
 int hook_send(pid_t game, uint64_t data, size_t at, const void *from, size_t size);    /* write a part of struct hook; 0: it is there */
 int hook_hold(pid_t game);                          /* 0: it stands still until hook_free; HOOK_BUSY, HOOK_STOP */
 void hook_free(pid_t game);
+uint64_t hook_function(pid_t game, const char *name, int twin);      /* where the console's function is in this game, 0: not there; twin 1: in the library's twin */
 /* the same careful ways for shell.h: read and write (0: done; a write is read back), and a free stretch in rooms that may be run (code) or written (0: none) */
 int hook_get(pid_t pid, uint64_t at, void *to, size_t size);
 int hook_put(pid_t pid, uint64_t at, const void *from, size_t size);
