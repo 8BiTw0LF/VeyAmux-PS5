@@ -58,10 +58,6 @@ gcc -D_GNU_SOURCE -O1 -Wall -Wextra -Werror -I"$root/tests/stubs" "$root/tests/h
 gcc -D_GNU_SOURCE -Os -fno-builtin -fno-jump-tables -fno-stack-protector -fcf-protection=none -Wall -Wextra -I"$root/tests/stubs" -c "$root/helper/shell.c" -o "$work/shell.o"
 if readelf -SW "$work/shell.o" | grep -q "rela[.]\?vey_shell"; then echo "FAIL the code for the shell refers to something outside itself"; exit 1; fi
 gcc -D_GNU_SOURCE -O1 -Wall -Wextra -Werror -I"$root/tests/stubs" "$root/tests/shell_test.c" "$work/hook0.o" "$work/shell.o" -lpthread -o "$work/shell"; "$work/shell"
-# more memory for PS4 games on the Pro: a made-up shell and kernel
-gcc -D_GNU_SOURCE -Os -fno-builtin -fno-jump-tables -fno-stack-protector -fcf-protection=none -Wall -Wextra -I"$root/tests/stubs" -DMORE_LOWEST=4096 -c "$root/helper/more.c" -o "$work/more.o"
-if readelf -SW "$work/more.o" | grep -q "rela[.]\?vey_mount"; then echo "FAIL the code for the shell refers to something outside itself"; exit 1; fi
-gcc -D_GNU_SOURCE -O1 -Wall -Wextra -Werror -I"$root/tests/stubs" "$root/tests/more_test.c" "$work/hook0.o" "$work/more.o" -lpthread -o "$work/more"; "$work/more"
 shaders=(-DSHADERS="\"$root/framegen/veyamux/built\"" -DCRT_SHADERS="\"$root/framegen/crt/built\"" "$root/helper/frames.c" "$root/helper/shaders.c" "$root/helper/panel.c" "$root/helper/fgng/gpu/ng_gpu_words.c" "$root/framegen/veyamux/plan.c")
 gcc -Wall -Wextra -Werror -fsanitize=undefined,address -g "$root/tests/panel_test.c" "$root/helper/panel.c" -o "$work/panel"; "$work/panel"
 gcc -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover -g "$root/tests/frames_test.c" "${shaders[@]}" -o "$work/frames"; "$work/frames"

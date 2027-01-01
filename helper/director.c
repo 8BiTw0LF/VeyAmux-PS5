@@ -267,8 +267,8 @@ static int step(unsigned ms) {
             const int large = (int)d.h.large, e = frames_build_old(&d.as, large, d.h.block, d.h.far, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, made, &d.frames); if (e) { over("the work could not be laid out", e); return 1; }
             d.whole = d.as; if (large) { d.whole.width = d.frames.width; d.whole.height = d.frames.height; d.whole.pitch = d.frames.pitch; }
             d.time = .5f; d.tune = 0; d.tries = 0; d.fg = (d.h.want & OLD_FRAMES) != 0;
-        } else { const int e = frames_crt_old(d.look, &d.as, d.h.block, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, made, &d.frames); if (e) { over("the work could not be laid out", e); return 1; } }
-        say("the work: %zu bytes, %u commands, %u x %u, %d bits a colour", d.frames.size, d.frames.run[0].words_all, d.look ? d.frames.width : d.whole.width, d.look ? d.frames.height : d.whole.height, d.ten ? 10 : 8); go(SEND); d.own_flips = d.h.flips; d.own_ms = 0; return 1;
+        } else { const int e = d.look == ALONE ? frames_alone_old(&d.as, d.h.block, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, made, &d.frames) : frames_crt_old(d.look, &d.as, d.h.block, (const uint64_t *)(uintptr_t)d.h.data, d.h.count, made, &d.frames); if (e) { over("the work could not be laid out", e); return 1; } }
+        say("the work: %zu bytes, %u commands, %u x %u, %d bits a colour", d.frames.size, d.frames.run[0].words_all, d.look == ALONE ? d.as.width : d.look ? d.frames.width : d.whole.width, d.look == ALONE ? d.as.height : d.look ? d.frames.height : d.whole.height, d.ten ? 10 : 8); go(SEND); d.own_flips = d.h.flips; d.own_ms = 0; return 1;
     case BITS:                                      /* 8 or 10 bits a colour? */
         if (!d.asked && !d.part && d.age < 1000) return 1;
         if (!door(DOOR_GET, sample(d.h.data[0], d.part, width(), height()), NULL, HOOK_CHUNK, 0, 0)) return 1;
@@ -517,4 +517,3 @@ static int step(unsigned ms) {
 /* the game has shown nothing yet, for 15 looks or more */
 int director_dark(void) { return (d.state == BITS || (d.state == LAYOUT && !d.look)) && d.tries >= 15; }
 int director_poor(void) { return d.poor; }
-int director_neo(void) { return d.neo == 2; }

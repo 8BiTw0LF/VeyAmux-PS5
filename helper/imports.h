@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <sys/types.h>
 
-enum { FLIP_AGC, FLIP_VIDEO, FLIP_EOP, FLIP_GNM, FLIP_GNM_WORK, FLIP_BUFFERS, FLIP_BUFFERS2, FLIP_PAD, FLIP_RATE, FLIP_STATUS, FLIP_SENT, FLIP_MEMORY = FLIP_SENT + 4, FLIP_PENDING = FLIP_MEMORY + 4, FLIP_OUTPUT, FLIP_WAITS, FLIP_ALSO = FLIP_WAITS + 4, FLIP_SUBMIT = FLIP_ALSO + 12, FLIP_MOUNT = FLIP_ALSO + 14, FLIP_KINDS };       /* FLIP_SENT: the four ways to hand commands to the chip; FLIP_MEMORY: the four to ask for graphics memory; FLIP_WAITS: four a game can keep time by; FLIP_ALSO: how it takes its memory and hands over a PS4 game's commands, only for the log */
+enum { FLIP_AGC, FLIP_VIDEO, FLIP_EOP, FLIP_GNM, FLIP_GNM_WORK, FLIP_BUFFERS, FLIP_BUFFERS2, FLIP_PAD, FLIP_RATE, FLIP_STATUS, FLIP_SENT, FLIP_MEMORY = FLIP_SENT + 4, FLIP_PENDING = FLIP_MEMORY + 4, FLIP_OUTPUT, FLIP_WAITS, FLIP_ALSO = FLIP_WAITS + 4, FLIP_SUBMIT = FLIP_ALSO + 12, FLIP_KINDS = FLIP_ALSO + 14 };       /* FLIP_SENT: the four ways to hand commands to the chip; FLIP_MEMORY: the four to ask for graphics memory; FLIP_WAITS: four a game can keep time by; FLIP_ALSO: how it takes its memory and hands over a PS4 game's commands, only for the log */
 extern const char *const import_names[FLIP_KINDS];
 struct import {
     int kind, system;                               /* system: the module is the console's own, not the game's */

@@ -26,7 +26,7 @@ struct Entry { uint32_t icon; const Text *title, *sub; };
 constexpr int kEntryCount = 4;
 const Entry kEntries[kEntryCount] = { { icon::gamepad, &tr::games, &tr::gamesSub }, { icon::sys_pad8, &tr::retro, &tr::retroSub }, { icon::display, &tr::remote, &tr::remoteSub }, { icon::tv, &tr::stream, &tr::streamSub } };
 constexpr int kColumns = 6, kCards = 5;
-enum SetRow { SetTheme, SetLanguage, SetMusic, SetVolume, SetMoving, SetHdr, SetShine, SetWhite, SetSpeakers, SetAchievements, SetTry, SetFps, SetRoomy, SetTests, SetUpdate, SetQuit, SetRows };
+enum SetRow { SetTheme, SetLanguage, SetMusic, SetVolume, SetMoving, SetHdr, SetShine, SetWhite, SetSpeakers, SetAchievements, SetTry, SetFps, SetTests, SetUpdate, SetQuit, SetRows };
 uint32_t systemIcon(const std::string &i) {
     return i == "gb" || i == "gbc" || i == "gba" || i == "gamegear" || i == "ngp" || i == "wonderswan" || i == "atarilynx" || i == "pokemini" ? icon::sys_handheld : i == "nds" ? icon::sys_dual : i == "arcade" ? icon::sys_cabinet : i == "vb" ? icon::sys_visor : i == "snes" ? icon::sys_pad16
         : i == "megadrive" || i == "32x" ? icon::sys_pad6 : i == "saturn" || i == "psx" || i == "megacd" || i == "pcenginecd" || i == "neogeocd" || i == "3do" ? icon::sys_disc : i == "atari2600" || i == "atari5200" || i == "atari7800" || i == "coleco" || i == "vectrex" ? icon::sys_stick
@@ -54,7 +54,6 @@ void App::load() {
         else if (key == "covers") set.covers = v != 0;
         else if (key == "moving") set.moving = v != 0;
         else if (key == "fps") set.fps = v != 0;
-        else if (key == "roomy") set.roomy = std::clamp(v, 0, 2);
         else if (key == "hdr") set.hdr = std::clamp(v, 0, 2);
         else if (key == "white") set.white = std::clamp(v, 100, 400);
         else if (key == "shine") set.shine = v != 0;
@@ -83,7 +82,7 @@ void App::save() const {
     if (test) return;
     const std::string part = settingsPath + ".new";
     { std::ofstream f(part);
-      f << "theme " << set.theme << "\nlanguage " << set.language << "\nvolume " << set.volume << "\nmusic " << int(set.music) << "\ncovers " << int(set.covers) << "\nmoving " << int(set.moving) << "\nfps " << int(set.fps) << "\nroomy " << set.roomy << "\nhdr " << set.hdr << "\nwhite " << set.white << "\nshine " << int(set.shine) << "\ntv " << set.crt << "\nrewind " << int(set.rewind) << "\nsgsr " << int(set.sgsr) << "\nsmoothGames " << int(set.smoothGames) << "\nsmooth " << int(set.smooth) << "\nspeakers " << set.speakers << "\nwords " << set.words << "\nliveHeight " << set.liveHeight << "\nliveRate " << set.liveRate << "\nliveSpeed " << set.liveSpeed << "\nliveNumbers " << int(set.liveNumbers) << "\ntwitchOwn " << int(set.twitchOwn) << "\ntwitchChat " << int(set.twitchChat) << "\ntubeHeight " << set.tubeHeight << "\ntubeSkip " << set.tubeSkip << "\ntubeTitles " << int(set.tubeTitles) << "\ntubeShorts " << int(set.tubeShorts) << "\ntubeUnseen " << int(set.tubeUnseen) << "\ntests " << int(set.tests) << "\n";
+      f << "theme " << set.theme << "\nlanguage " << set.language << "\nvolume " << set.volume << "\nmusic " << int(set.music) << "\ncovers " << int(set.covers) << "\nmoving " << int(set.moving) << "\nfps " << int(set.fps) << "\nhdr " << set.hdr << "\nwhite " << set.white << "\nshine " << int(set.shine) << "\ntv " << set.crt << "\nrewind " << int(set.rewind) << "\nsgsr " << int(set.sgsr) << "\nsmoothGames " << int(set.smoothGames) << "\nsmooth " << int(set.smooth) << "\nspeakers " << set.speakers << "\nwords " << set.words << "\nliveHeight " << set.liveHeight << "\nliveRate " << set.liveRate << "\nliveSpeed " << set.liveSpeed << "\nliveNumbers " << int(set.liveNumbers) << "\ntwitchOwn " << int(set.twitchOwn) << "\ntwitchChat " << int(set.twitchChat) << "\ntubeHeight " << set.tubeHeight << "\ntubeSkip " << set.tubeSkip << "\ntubeTitles " << int(set.tubeTitles) << "\ntubeShorts " << int(set.tubeShorts) << "\ntubeUnseen " << int(set.tubeUnseen) << "\ntests " << int(set.tests) << "\n";
       for (const auto &c : set.core) f << "core " << c.first << " " << c.second << "\n";
       if (!set.server.empty()) f << "server " << set.server << "\n";
       if (!set.host.empty()) f << "host " << set.host << "\n";
@@ -222,7 +221,6 @@ void App::press(uint32_t b) {
             else if (setting_ == SetWhite) { static constexpr int kWhite[] = { 100, 150, 203, 250, 300, 400 }; int i = 0; while (i < 5 && kWhite[i] < set.white) ++i; set.white = kWhite[(i + step + 6) % 6]; }
             else if (setting_ == SetSpeakers) set.speakers = (set.speakers + step + 3) % 3;
             else if (setting_ == SetFps) set.fps = !set.fps;
-            else if (setting_ == SetRoomy) set.roomy = (set.roomy + step + 3) % 3;
             else if (setting_ == SetTests) set.tests = !set.tests;
             else break;
             changed = true; save();
@@ -885,7 +883,7 @@ void App::drawHdr() {
 void App::drawSettings() {
     const Theme &c = th();
     backdrop(.55f); top();
-    const float w = 1040, rowH = 47, x = (W - w) / 2, h = SetRows * rowH + 40, y = 154;
+    const float w = 1040, rowH = 50, x = (W - w) / 2, h = SetRows * rowH + 40, y = 154;
     ui.text(t(tr::settings), x + 4, 94, { c.head, 44 * c.headScale, c.heading, c.bg.alpha(.8f), 3, c.headCaps });
     ui.fill(x, y, w, h, c.surfaceDeep.alpha(.94f), 22 * c.round); ui.line(x, y, w, h, set.theme == Retro ? rgb(0) : c.accent.alpha(.4f), 22 * c.round, 1.8f);
     static const Text achievements = { { "RetroAchievements", "RetroAchievements", "RetroAchievements", "RetroAchievements", "RetroAchievements", "RetroAchievements", "RetroAchievements", "RetroAchievements" } };
@@ -894,7 +892,7 @@ void App::drawSettings() {
         { icon::sparkles, &tr::hdrScreen, t(hdrClosed && set.hdr ? tr::hdrClosed : set.hdr == 1 ? tr::liveAuto : set.hdr ? tr::on : tr::off) }, { icon::sparkles, &tr::hdrShine, t(set.shine ? tr::on : tr::off) }, { icon::sparkles, &tr::hdrWhite, std::to_string(set.white) + " nits" },
         { icon::tv, &tr::filmSpeakers, t(set.speakers == 0 ? tr::soundStereo : set.speakers == 1 ? tr::soundWide : tr::soundHead) }, { icon::trophy, &achievements, ra.user().empty() ? t(tr::raSignIn) : ra.user() },
         { icon::sparkles, &tr::tryTitle, "" }, { icon::tv, &tr::fpsPanel, t(set.fps ? tr::on : tr::off) },
-        { icon::sparkles, &tr::roomy, t(set.roomy == 1 ? tr::liveAuto : set.roomy ? tr::on : tr::off) }, { icon::flask, &tr::testVersions, t(set.tests ? tr::on : tr::off) },
+        { icon::flask, &tr::testVersions, t(set.tests ? tr::on : tr::off) },
         { icon::refresh, &tr::update, set.tests && !built.empty() ? built : std::string(VEYAMUX_VERSION) }, { icon::power, &tr::quit, "" } };
     for (int i = 0; i < SetRows; ++i) {
         const float ry = y + 20 + float(i) * rowH; const bool on = setting_ == i;

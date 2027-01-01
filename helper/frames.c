@@ -291,6 +291,25 @@ int frames_crt_old(int look, const struct frames_old *as, uint64_t base, const u
     }
     out->size = used; return FRAMES_OK;
 }
+int frames_alone_old(const struct frames_old *as, uint64_t base, const uint64_t *picture, uint32_t count, unsigned char *made, struct frames *out) {
+    size_t used = 0; const uint64_t here = base + FRAMES_MADE; const size_t room = FRAMES_RING - FRAMES_MADE; memset(out, 0, sizeof(*out)); memset(made, 0, FRAMES_HEAD - FRAMES_MADE);
+    if (as->width < 1280 || as->width > 3840 || as->height < 720 || as->height > 2160 || as->pitch < as->width || as->pitch > 4096 || as->pitch % (as->tiled ? 128 : 64) || !count || count > FRAMES_SETS) return FRAMES_SIZE;
+    if ((base & 0xffff) || (base + FRAMES_HEAD) >> 32 != base >> 32) return FRAMES_PLACE;
+    for (uint32_t i = 0; i < count; ++i) if (!picture[i] || (picture[i] & 0xff) || (as->tiled && picture[i] & 0x7fff) || picture[i] >> 40) return FRAMES_PLACE;
+    struct old_panel panel; int e = old_panel_lay(&panel, base, as->height, as->ten, made, &used, room, &out->panel); if (e) return e;
+    for (uint32_t c = 0; c < count; ++c) {
+        static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, 0, NULL }; struct frames_run *const run = &out->run[c];
+        const struct old_picture whole = { picture[c], as->width, as->height, as->pitch, as->ten, as->tiled, as->neo }; const uint64_t bytes = (uint64_t)as->pitch * UP(as->height, 128) * 4;
+        PUT(&m, PACKET(0x46, 1, 0), 0x407); old_ready(&m); old_wait(&m, base + FRAMES_FENCE); PUT(&m, PACKET(0x58, 6, 0), 0x82003fc0, (uint32_t)(bytes >> 8), 0, (uint32_t)(picture[c] >> 8), (uint32_t)(picture[c] >> 40), 10); old_fresh(&m);
+        old_note(&m, base + FRAMES_CLOCK, 3); old_note(&m, base + FRAMES_CLOCK + 8, 3); old_wait(&m, base + FRAMES_DONE); old_fresh(&m); run->words_first = (uint32_t)(m.w.at - words); run->marks_first = m.marked;
+        if ((e = old_panel_draw(&m, &panel, &whole, made, &used, room))) return e;
+        old_note(&m, base + FRAMES_CLOCK + 8, 3); old_wait(&m, base + FRAMES_DONE); old_fresh(&m); run->words_more = run->words_all = (uint32_t)(m.w.at - words); run->marks_more = run->marks_all = m.marked; run->raise = m.count;
+        used = UP(used, 64); if (m.w.overflow || used + run->words_all * 4u + m.marked * 4u > room) return FRAMES_ROOM;
+        memcpy(made + used, words, run->words_all * 4u); run->words = here + used; used += run->words_all * 4u;
+        memcpy(made + used, marks, m.marked * 4u); run->marks = here + used; used += m.marked * 4u;
+    }
+    out->size = used; return FRAMES_OK;
+}
 
 /* a piece of memory as an image for that chip: the pictures as above, what we work with row by row */
 static void old_entry(uint32_t t[8], const struct old_picture *p, int format) {

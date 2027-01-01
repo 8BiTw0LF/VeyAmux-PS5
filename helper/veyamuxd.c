@@ -11,7 +11,6 @@
 #include <dirent.h>
 #include <errno.h>
 #include <netinet/in.h>
-#include <pthread.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -26,7 +25,6 @@
 #include "director.h"
 #include "hook.h"
 #include "imports.h"
-#include "more.h"
 #include "room.h"
 #include "shell.h"
 #endif
@@ -101,7 +99,7 @@ static pid_t process(const char *id) {              /* the game with this title 
     free(all); return found;
 }
 enum { FG_OFF, FG_START, FG_LINK, FG_ASK, FG_SET, FG_RUNS };
-static struct { char id[VEYD_TITLE + 1]; int vast, look_of, state, tries, waits, said, again, placed, searched, gives, lacks; unsigned ms, age, next, look; uint64_t asker; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; int busy; } fg;
+static struct { char id[VEYD_TITLE + 1]; int vast, look_of, state, tries, waits, said, again, placed, searched, gives; unsigned ms, age, next, look; uint64_t asker; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; int busy; } fg;
 static int room_of(const char *id, const char *file, uint64_t base, struct hook_place *at, int *codes, int *datas) {     /* from the head of the file */
     static const char *const places[] = { "/mnt/sandbox/%s_000/app0/%s", "/mnt/sandbox/%s_001/app0/%s", "/system_ex/app/%s/%s", "/user/app/%s/%s" };
     int said = -9;
@@ -187,6 +185,7 @@ static int fg_search(struct import *all, int n, int most) {
 static void fg_asks(const struct hook *h) {
     if (h->magic != HOOK_MAGIC) return;
     record("fg: the other kind of memory: %llu MiB were there; block %llx (%08x, %u), our pictures %08x; the graphics memory was asked for %u large pieces; %llu MiB of it are free in one piece now", (unsigned long long)h->left_of >> 20, (unsigned long long)h->block, (unsigned)h->block_said, h->block_why, (unsigned)h->joined, h->asks, (unsigned long long)h->free_now >> 20);
+    record("fg: it got %u pieces under 16 MiB, %llu MiB in all, and %u larger ones, %llu MiB", h->all_asks[0], (unsigned long long)h->all_asked[0] >> 20, h->all_asks[1], (unsigned long long)h->all_asked[1] >> 20);
     for (uint32_t i = 0; i < h->asks && i < HOOK_ASKS; i += 4) { char text[400] = ""; size_t m = 0; for (uint32_t k = i; k < i + 4 && k < h->asks && k < HOOK_ASKS && m < sizeof(text); ++k) m += (size_t)snprintf(text + m, sizeof(text) - m, "  %llu KiB of kind %x (%08x)", (unsigned long long)h->ask_of[k][0] >> 10, (unsigned)(h->ask_of[k][1] >> 32), (unsigned)h->ask_of[k][1]); record("fg: %s", text); }
 }
 static void fg_names(const struct import *all, int n) {      /* what the game uses instead, for the log */
@@ -249,7 +248,7 @@ static void fg_say(const char *when, const struct hook *h) {
         h->handle, h->set, h->count, h->start, (unsigned)(h->attribute[1] >> 32), (unsigned)h->attribute[2], (unsigned long long)h->attribute[4], (unsigned)(h->attribute[0] >> 32), (unsigned long long)h->attribute[6], (unsigned long long)(h->free >> 10), (unsigned)h->free_said);
 }
 static void fg_sent(const struct hook *h) {         /* how it hands its commands over: what a way for games with too short a list has to go by */
-    if (h->old) { record("fg: %u works given to the chip, the last to stage %u, held %u times; it says %u times for each picture that it is complete%s", h->made, h->stage, h->slept, h->per, h->ahead ? "; ours go along with its own" : ""); if (h->waited[0] | h->waited[1]) record("fg: it waited for a refresh %u times and asked %u times how many there were%s", h->waited[0], h->waited[1], h->twice == 1 ? "; it gets 60 a second" : ""); return; }
+    if (h->old) { record("fg: %u works given to the chip, the last to stage %u, held %u times; %u of its pictures were complete, %u asked for%s", h->made, h->stage, h->slept, h->dones, h->shows, h->ahead == 1 ? "; ours go along with its own" : h->ahead ? "; whether ours can go along is being found out" : ""); if (h->waited[0] | h->waited[1]) record("fg: it waited for a refresh %u times and asked %u times how many there were%s", h->waited[0], h->waited[1], h->twice == 1 ? "; it gets 60 a second" : ""); return; }
     record("fg: sent by %u, %u, %u, %u calls; the change of picture found in %u, %u others before it; words free %u%s, too few %u times; asked what is shown %u times, how many wait %u", h->sent[0], h->sent[1], h->sent[2], h->sent[3], h->found, h->between, h->left, h->grows ? " (it grows)" : "", h->few, h->looked[0], h->looked[1]);
     for (int k = 0; k < 4; ++k) if (h->sent[k]) record("fg:   %s: %llx %llx %llx %llx", import_names[FLIP_SENT + k], (unsigned long long)h->with[k][0], (unsigned long long)h->with[k][1], (unsigned long long)h->with[k][2], (unsigned long long)h->with[k][3]);
 }
@@ -276,36 +275,6 @@ static void gate_open(const char *id) {
     record("120 Hz: the shell is process %d at %llx; room behind the code %llx (%llu), behind the data %llx (%llu)", (int)at.pid, (unsigned long long)at.base, (unsigned long long)code.at, (unsigned long long)code.size, (unsigned long long)data.at, (unsigned long long)data.size);
     e = shell_open(&at, id, has, &detail); gate_told = 0; record("120 Hz: %s (%d, %x); attributes %x %x %x%s%s", what[e], e, (unsigned)detail, (unsigned)has[0], (unsigned)has[1], (unsigned)has[2], e == SHELL_ROOM ? "; " : "", e == SHELL_ROOM ? hook_seen() : "");
 }
-/* More memory for PS4 games that run as on a PS4 Pro (more.h). The setting: 0 never, 1 for those that left too little for frame generation the last time, 2 for all of them */
-#define SHORT "/data/veyamux/short_memory.txt"
-static int is_short(const char *id) { char line[32]; int found = 0; FILE *f = fopen(SHORT, "r"); while (f && fgets(line, sizeof(line), f)) if (strncmp(line, id, VEYD_TITLE) == 0 && found >= 0) found = strstr(line, " not") ? -1 : 1; if (f) fclose(f); return found; }
-static void set_short(const char *id, const char *how) { FILE *f = fopen(SHORT, "a"); if (!f) return; fprintf(f, "%s%s\n", id, how); fclose(f); chmod(SHORT, 0666); }
-static int more_wanted(void) { char line[64]; int is = 1, v; FILE *f = fopen("/data/homebrew/" VEYD_SELF "/settings.txt", "r"); while (f && fgets(line, sizeof(line), f)) if (sscanf(line, "roomy %d", &v) == 1) is = v; if (f) fclose(f); return is < 0 || is > 2 ? 1 : is; }
-static void more_said(const char *text) { record("%s", text); }
-static int more_find(struct more_place *at) {
-    static struct import all[64]; struct own own; struct room code, data; unsigned char head[0x2000]; int modules = 0, e = -1; uint32_t h = 0; memset(at, 0, sizeof(*at)); at->pid = shell_process(); imports_lowest(0);
-    if (at->pid <= 0 || imports_own(at->pid, &own, 1) != 1 || kernel_dynlib_handle(at->pid, "libkernel_sys.sprx", &h) != 0) return 0;
-    static const char *const files[] = { "/system/vsh/SceShellCore.elf", "/system_ex/vsh/SceShellCore.elf" };
-    for (size_t i = 0; i < 2 && e != 0; ++i) { FILE *const f = fopen(files[i], "rb"); if (!f) continue; const size_t n = fread(head, 1, sizeof(head), f); fclose(f); e = room_find(head, n, &code, &data); }
-    if (e != 0) return 0;
-    at->code = (struct hook_room){ own.base + code.at, code.size }; at->data = (struct hook_room){ own.base + data.at, data.size };
-    const intptr_t call = kernel_dynlib_dlsym(at->pid, h, import_names[FLIP_MOUNT]), rest = kernel_dynlib_dlsym(at->pid, h, "sceKernelUsleep"); at->function = call > 0 ? (uint64_t)call : 0; at->sleep = rest > 0 ? (uint64_t)rest : 0;
-    const int n = imports_find(at->pid, all, 64, &modules, IMPORTS_PROGRAM); for (int i = 0; i < n; ++i) if (all[i].kind == FLIP_MOUNT && all[i].slot) at->slot = all[i].slot;
-    return at->slot && at->function;
-}
-static int more_open(const char *id) {
-    const int want = more_wanted(), lacks = is_short(id); struct more_place at; if (!veyd_ps4(id) || !want || lacks < 0 || (want == 1 && !lacks)) return 0;
-    if (!more_known(kernel_get_fw_version())) { record("more memory: firmware %08x is not known to it", kernel_get_fw_version()); return 0; }
-    if (!more_find(&at)) { record("more memory: the shell's call was not found (%llx, %llx)", (unsigned long long)at.slot, (unsigned long long)at.function); return 0; }
-    if (!more_start(&at, id, more_said)) return 0;
-    record("more memory: %s is waited for", id); return 1;
-}
-static void more_again(void) { struct more_place at; if (more_known(kernel_get_fw_version()) && more_find(&at)) more_back(&at, more_said); }      /* (this helper may be a newer one) */
-static int more_tick(unsigned ms) { static char id[VEYD_TITLE + 1]; if (fg.state != FG_OFF) memcpy(id, fg.id, sizeof(id)); return more_step(ms, more_has() && id[0] && process(id) > 0); }
-/* the shell may not answer before the game has its place, and there it waits for us: so the start goes its own way meanwhile */
-static struct { const char *id; volatile int done, said; } begun;
-static void *begin(void *unused) { begun.said = launch(begun.id); begun.done = 1; return unused; }
-static int launch_beside(const char *id) { pthread_t t; begun.id = id; begun.done = 0; if (pthread_create(&t, NULL, begin, NULL) != 0) return launch(id); while (!begun.done) { more_tick(5); usleep(5000); } pthread_join(t, NULL); return begun.said; }
 static void gate_look(void) {                       /* once the game runs: what became of it */
     struct shell_notes n; char text[600]; size_t m = 0; if (gate_told || !shell_is_open() || !shell_look(&n)) return;
     gate_told = 1; record("120 Hz: %u descriptions read, %u of this game; attribute3 %x became %x, at word %u", n.calls, n.asked, n.before, n.after, n.at ? n.at - 1 : 0);
@@ -338,7 +307,6 @@ static void fg_step(unsigned ms) {
     fg.look = fg.ms = 0;
     if (!hook_alive(fg.game)) {
         record("fg: %s has ended after %u s", fg.id, fg.age / 1000); const int ran = fg.state == FG_RUNS; fg.state = FG_OFF; if (h.old) fg_sent(&h);
-        if (more_has() && fg.age < 10000 && !ran) { set_short(fg.id, " not"); record("fg: it ended at once with more memory: not again (%s)", SHORT); }
         if (fg.asker && fg.age < 10000 && !h.sets) { set_full(fg.id, 1); record("fg: it ended with the memory it was asked for: from now on it starts without us (%s)", FULL); }
         if (fg.at.other_only) { fg_asks(&h); if (fg.age < 10000 || director_dark()) { set_full(fg.id, 1); record("fg: not with the other kind of memory either: from now on it starts without frame generation (%s)", FULL); } return; }
         if (fg.at.kind == HOOK_FRAMES && fg.age < 10000 && !fg.at.cut) { set_full(fg.id, 0); record("fg: it ended at once: ours took what it wanted for itself. The next time nothing is taken of the graphics memory (%s)", FULL); return; }
@@ -351,7 +319,6 @@ static void fg_step(unsigned ms) {
         ++fg.gives; char module[64]; const uint64_t at = imports_function(fg.game, import_names[FLIP_SUBMIT], module);
         if (at && hook_send(fg.game, fg.data, offsetof(struct hook, fn_give), &at, sizeof(at)) == 0) record("fg: the call for lists of our own is in %s, after %u ms", module, fg.age); else if (fg.gives == 16) console_names();
     }
-    if (h.old && h.sets && h.block_why == BLOCK_FEW && director_neo() && !fg.lacks) { fg.lacks = 1; if (!is_short(fg.id)) { set_short(fg.id, ""); record("fg: it leaves too little memory. The next time it gets 3 GiB more, if the setting allows it (%s)", SHORT); } }
     if (fg.state == FG_SET) {
         if (h.registers && h.flips) { fg.vast = h.block && !h.flex && h.free > HOOK_VAST; gate_look(); fg_say("the first pictures", &h); fg_buffers(&h); if (h.cut) record("fg: memory: asked for the size %u times, held below the line %u times, let above it %u times (%llu %llu %llu %llu KiB); ours %llu MiB at %llx (%08x)", h.asked[0], h.asked[1], h.asked[2], (unsigned long long)(h.wish_of[0] >> 10), (unsigned long long)(h.wish_of[1] >> 10), (unsigned long long)(h.wish_of[2] >> 10), (unsigned long long)(h.wish_of[3] >> 10), (unsigned long long)h.early >> 20, (unsigned long long)h.early_at, (unsigned)h.early_said);
             if (!fg.look_of && director_poor() && fg.at.cut) { set_tight(fg.id, " left"); record("fg: there was no room even so (%d, %08x, %llu MiB in one piece at first): from now on it is left alone", (int)(h.early >> 20), (unsigned)h.early_said, (unsigned long long)h.early_most >> 20); }
@@ -369,10 +336,6 @@ static int fg_quick(void) { return 0; }
 static int fg_full(const char *id) { (void)id; return 0; }
 static void gate_open(const char *id) { note("120 Hz for %s", id); }
 static void gate_shut(void) { }
-static int more_open(const char *id) { (void)id; return 0; }
-static int launch_beside(const char *id) { return launch(id); }
-static void more_again(void) { }
-static int more_tick(unsigned ms) { (void)ms; return 0; }
 static void fg_step(unsigned ms) { (void)ms; }
 #endif
 
@@ -617,19 +580,19 @@ int main(int argc, char **argv) {
     setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
     if (s < 0 || bind(s, (struct sockaddr *)&a, sizeof(a)) != 0 || listen(s, 4) != 0) { note("port %d: %s (already running?)", VEYD_PORT, strerror(errno)); return 1; }
     note("version " VEYD_VERSION " answers on 127.0.0.1:%d", VEYD_PORT);
-    own_pictures(); more_again(); int soon = 0;
+    own_pictures();
     while (!stop) {
-        fd_set set; struct timeval tv = { 0, fg_quick() || soon ? 10000 : 250000 };      /* (a game that starts does not wait) */
+        fd_set set; struct timeval tv = { 0, fg_quick() ? 10000 : 250000 };      /* (a game that starts does not wait) */
         FD_ZERO(&set); FD_SET(s, &set);
         if (select(s + 1, &set, NULL, NULL, &tv) > 0) { const int c = accept(s, NULL, NULL); if (c >= 0) { serve(c); close(c); } }
         struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); const uint64_t now = (uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u;
-        static uint64_t last; const unsigned gone = last ? (unsigned)(now - last) : 0; last = now; fg_step(gone > 2000 ? 0 : gone); soon = more_tick(gone > 2000 ? 0 : gone);   /* (rest mode does not count) */
+        static uint64_t last; const unsigned gone = last ? (unsigned)(now - last) : 0; last = now; fg_step(gone > 2000 ? 0 : gone);   /* (rest mode does not count) */
         if (pending[0]) {                           /* wait until nothing runs in front, at most 20 s */
             char id[32];
             if (!running(id, sizeof(id)) && ++pending_ticks >= 2) {
                 if ((pending_fg == 1 || pending_fg >= 10) && fg_full(pending)) pending_fg = 0;
                 char name[256]; const int screen = !title_of(pending, name, sizeof(name)); if (screen) gate_open(pending);      /* every game gets 120 Hz and a variable refresh rate; media apps are left alone */
-                const int said = screen && more_open(pending) ? launch_beside(pending) : launch(pending); note("start %s: 0x%08x", pending, (unsigned)said);
+                const int said = launch(pending); note("start %s: 0x%08x", pending, (unsigned)said);
                 if ((pending_fg || screen) && said >= 0) fg_begin(pending, pending_fg);
                 pending[0] = 0;
             }

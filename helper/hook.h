@@ -33,6 +33,7 @@
 #define HOOK_ROOMY 0x4000000ull                     /* 64 MiB, if there are to be two of ours for one of the game's */
 #define HOOK_RESERVE_ALONE 0x100000ull              /* the panel alone takes 256 KiB */
 #define HOOK_ASKS 16
+#define HOOK_RESERVE_OLD 0x80000ull                 /* ... and in a PS4 game so much is left (Watch Dogs has 960 KiB), or of the other kind */
 #define HOOK_RESERVE_FLEX 0x1000000ull              /* of the other kind, 16 MiB have to be left */
 #define HOOK_RESERVE_CRT 0x800000ull                /* an old screen takes so little that 8 are enough */
 enum { DOOR_PUT = 1, DOOR_GET, DOOR_CALL, DOOR_SUM };     /* SUM: `size` bytes at `at` go to memory, and are added up in `said` (door_sum) */
@@ -106,15 +107,18 @@ struct hook {                                       /* in the game's memory. Sma
      * the pictures are asked for as the game does. fn_give: sceGnmSubmitCommandBuffers, the game's own if it has one. give_said: what it said when it would not, or OLD_SLOW: the chip was not done in
      * time, three times in a row (behind). stage: how far the last one came: 1 given to the chip, 2 taken, 3 done, 4 shown */
     uint64_t fn_give; volatile int32_t give_said; volatile uint32_t behind, stage;
-    /* fn_done: sceGnmSubmitDone. The console gives lists to the chip when a game says that its picture is complete, so that is said behind ours, too. If that does not do it, ours goes along with the game's
-     * own, right before it says so (ahead: 1), for the picture that is to come: `kept`, until the game asks for it. That only works where it says so once for each picture (per; dones: since the last one) */
-    uint64_t fn_done; volatile uint32_t ahead, per, dones, latest; volatile struct { uint32_t on, now, more, to, second, done; } kept;
+    /* fn_done: sceGnmSubmitDone: the game's picture is complete. A game may have given the chip its next picture already when it asks for this one, and that waits for this one to be shown (The Order: 1886):
+     * ours behind it would wait for ever. Then ours goes to the chip right when a picture is said to be complete, and is there when the game asks for it. ahead: 0 ours is given when the game asks, 1 it
+     * goes along, 2 that is being found out. dones, shows: how many pictures were complete, and asked for. Which is which the chip says: it notes each one that it has finished (FRAMES_NOTED), and what
+     * it has noted when the game asks for a picture, less how many it asked for, is never less than `apart`: the least of 30, and then of 12 each time (least, same). queued: how often the next one was with the chip already.
+     * latest: which buffer was last. kept: ours that are on their way, by the number of the picture */
+    uint64_t fn_done; volatile uint32_t ahead, dones, shows, same, apart, latest, queued; volatile int32_t least; volatile struct { uint32_t number, now, more, to, second, done; } kept[4];
     /* a PS4 game that waits for a refresh, or counts them, on a screen of 120 Hz: waited: how often it did either; halved: it is told of 60 a second since halved_time, when there were halved_at; hidden: how many it was never told of; waited_at: when its last wait ended */
     uint64_t fn_wait; volatile uint32_t waited[2], halved; volatile uint64_t halved_at, halved_time, hidden, waited_at; uint64_t fn_time;
     /* the same game's pace: its library knows only 0 to 2, too few for 30 a second on such a screen, so it is held itself until its picture's time has come: when the last one's was */
     volatile uint64_t held_at;
-    /* other_only: nothing of the graphics memory (a game that ends when anything is taken there): the panel alone. watch: what the game asks of the graphics memory is noted: how much, of what kind, and what the console said; free_now: how much is free in one piece, looked at now and then */
-    uint32_t other_only, watch; volatile uint64_t free_now; volatile uint32_t asks; volatile uint64_t ask_of[HOOK_ASKS][2];
+    /* other_only: nothing of the graphics memory (a game that ends when anything is taken there): the panel alone. watch: what the game asks of the graphics memory is noted: how much, of what kind, and what the console said; all_asks, all_asked: every one that it got, under 16 MiB and from there on: how many, and how much in all; free_now: how much is free in one piece, looked at now and then */
+    uint32_t other_only, watch; volatile uint64_t free_now; volatile uint32_t asks, all_asks[2]; volatile uint64_t all_asked[2]; volatile uint64_t ask_of[HOOK_ASKS][2];
     struct frames_run program[FRAMES_PROGRAMS];
     struct door door;
 };

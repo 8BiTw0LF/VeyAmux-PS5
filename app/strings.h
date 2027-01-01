@@ -120,7 +120,6 @@ T(theme, "Theme", "Tema", "Design", "Tema", "Thème", "Tema", "Tema", "Тема"
 T(language, "Language", "Sprog", "Sprache", "Idioma", "Langue", "Språk", "Språk", "Язык")
 T(music, "Start music", "Startmusik", "Startmusik", "Música de inicio", "Musique d'accueil", "Startmusik", "Startmusikk", "Музыка")
 T(volume, "Music volume", "Musikkens lydstyrke", "Musiklautstärke", "Volumen de la música", "Volume de la musique", "Musikvolym", "Musikkvolum", "Громкость музыки")
-T(roomy, "8 GB for PS4 Pro games", "8 GB til PS4 Pro-spil", "8 GB für PS4-Pro-Spiele", "8 GB para juegos de PS4 Pro", "8 Go pour les jeux PS4 Pro", "8 GB för PS4 Pro-spel", "8 GB til PS4 Pro-spill", "8 ГБ для игр PS4 Pro")
 T(fpsPanel, "FPS panel in games", "FPS-panel i spil", "FPS-Anzeige in Spielen", "Panel de FPS en juegos", "Affichage des FPS en jeu", "FPS-panel i spel", "FPS-panel i spill", "Счётчик FPS в играх")
 T(moving, "Moving background", "Levende baggrund", "Bewegter Hintergrund", "Fondo animado", "Fond animé", "Rörlig bakgrund", "Levende bakgrunn", "Живой фон")
 T(hdrScreen, "HDR", "HDR", "HDR", "HDR", "HDR", "HDR", "HDR", "HDR")

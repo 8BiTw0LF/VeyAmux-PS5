@@ -12,6 +12,8 @@
 #define FRAMES_DONE 0x040u                          /* ... and that a picture is finished */
 #define FRAMES_CLOCK 0x080u                         /* two clocks: the start and the end of a picture's work */
 #define FRAMES_NOTE 0x100u                          /* 256 bytes for the console's answers */
+#define FRAMES_NOTED 0x0c0u                         /* ... a PS4 game: and which of its pictures it has finished */
+#define FRAMES_NOTES 0xc00u                         /* ... by sixteen small lists in turn, 32 bytes each */
 #define FRAMES_MADE 0x1000u                         /* what frames_build makes is to be put here */
 #define FRAMES_HEAD 0x40000u
 /* a picture as the screen wants it, 32 bits a pixel; and the whole block for frame generation with `count` pictures of ours, and what the work needs */
@@ -55,6 +57,8 @@ int frames_peek(uint32_t width, uint32_t height, uint64_t base, const uint64_t *
 /* the same in a PS4 game, with the older chip's commands and shaders. tiled, neo: how its pictures lie (neo: as on a PS4 Pro); pitch: pixels from a row to the next */
 struct frames_old { uint32_t width, height, pitch; int tiled, neo, ten; };
 int frames_crt_old(int look, const struct frames_old *as, uint64_t base, const uint64_t *picture, uint32_t count, unsigned char *made, struct frames *out);
+/* only the small panel, as frames_alone */
+int frames_alone_old(const struct frames_old *as, uint64_t base, const uint64_t *picture, uint32_t count, unsigned char *made, struct frames *out);
 uint64_t frames_old_at(const struct frames_old *as, uint32_t x, uint32_t y);       /* where the 8 x 8 pixels from (x, y) on are in such a picture, if tiled; else the pixel */
 /* Frame generation in a PS4 game: the same passes as in a PS5 game, and, if `large`, the game's picture and ours made as large as a 4K screen (SGSR 1; only pictures that fill 16:9 well and are
  * at most 2560 across). far: where ours begin: the ones in between, one for each of the game's, as large as the game's; or with `large` one of those that nobody sees, then `count` large ones in
