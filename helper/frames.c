@@ -76,7 +76,7 @@ int frames_build(uint32_t width, uint32_t height, uint64_t base, uint64_t far, c
     memset(out, 0, sizeof(*out)); memset(made, 0, FRAMES_HEAD - FRAMES_MADE); memset(image, 0, sizeof(image));
     if (fg_plan_make(&plan, width, height)) return FRAMES_SIZE;
     if ((base & 0xffff) || (base + FRAMES_HEAD) >> 32 != base >> 32) return FRAMES_PLACE;
-    if (count < 2 || count > 4 || each < 1 || each > 2 || (own != count && (own != 2 || count != 3))) return FRAMES_SIZE;
+    if (count < 2 || count > 4 || each < 1 || each > 2 || (own ? own != count && (own != 2 || count != 3) : count < 3 || each > 1 || tight != NULL)) return FRAMES_SIZE;
     if (tight) for (uint32_t i = 0; i < count; ++i) if (!tight->keys[i] || tight->keys[i] & 255) return FRAMES_PLACE;
     for (uint32_t i = 0; i < count; ++i) if (!picture[i] || (picture[i] & 0xffff) || picture[i] == picture[(i + 1) % count]) return FRAMES_PLACE;
     const uint32_t whole = frames_picture(width, height); const uint64_t ours = far; uint64_t at = ours + (uint64_t)own * each * whole;
@@ -84,7 +84,7 @@ int frames_build(uint32_t width, uint32_t height, uint64_t base, uint64_t far, c
         static const uint8_t formats[] = { NG_FMT_RGBA8, NG_FMT_R8, NG_FMT_R16F, NG_FMT_RGBA16F }; const struct fg_image *const p = &plan.image[i]; const enum ng_format f = p->format == FG_COLOUR && ten ? NG_FMT_RGB10A2 : (enum ng_format)formats[p->format];
         if (i < FG_WORK ? ng_image_tiled(&image[i], f, p->width, p->height) : ng_image_linear(&image[i], f, p->width, p->height)) return FRAMES_SIZE;
         if (i < FG_OURS) image[i].address = picture[i];
-        else if (i < FG_WORK) { image[i].address = ours + (uint64_t)(i - FG_OURS) * whole; if (image[i].bytes > whole) return FRAMES_SIZE; }
+        else if (i < FG_WORK) { image[i].address = own ? ours + (uint64_t)(i - FG_OURS) * whole : picture[1]; if (image[i].bytes > whole) return FRAMES_SIZE; }
         else { image[i].address = at; at += UP(image[i].bytes, 0x10000); }
         out->image[i] = image[i].address;
     }
@@ -98,7 +98,7 @@ int frames_build(uint32_t width, uint32_t height, uint64_t base, uint64_t far, c
     }
     const size_t panel = UP(used, 256); if (panel_on) { used = panel + FRAMES_PANEL; if (used > room) return FRAMES_ROOM; if (frames_panel_lay(base, here + panel, made + panel, height, ten)) return FRAMES_SHADER; out->panel = here + panel + PANEL_NUMBERS + 16; }
     for (uint32_t r = 0; r < (count & 1 ? count * 2 : count); ++r) {
-        const uint32_t now = r % count, c = count & 1 ? r / count : r & 1; image[FG_GAME + c].address = picture[now]; image[FG_GAME + (c ^ 1)].address = picture[(now + count - 1) % count]; image[FG_OURS + c].address = ours + (uint64_t)(own < count ? c : now) * whole;
+        const uint32_t now = r % count, c = count & 1 ? r / count : r & 1; image[FG_GAME + c].address = picture[now]; image[FG_GAME + (c ^ 1)].address = picture[(now + count - 1) % count]; image[FG_OURS + c].address = own ? ours + (uint64_t)(own < count ? c : now) * whole : picture[(now + 1) % count];
         if (tight) { keys[c] = tight->keys[now]; keys[c ^ 1] = tight->keys[(now + count - 1) % count]; }
         static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, tight != NULL, words, 0 }; struct frames_run *const run = &out->run[r];
         keys_out(&m); barrier(&m);                  /* the game's own drawing is finished */

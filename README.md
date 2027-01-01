@@ -35,7 +35,7 @@ zfast-LCD by Greg Hogan (GPL-2.0-or-later), and CRT-Lottes by Timothy Lottes (pu
 Films and streams are enlarged with [Snapdragon Game Super Resolution 1](https://github.com/SnapdragonStudios/snapdragon-gsr) by Qualcomm (BSD-3-Clause; its licence stands in `shaders/glsl/veyamux/sgsr.glsl`).
 The way into PS4 games follows what [VCFG](https://github.com/vcfg-labs/vcfg) (MIT) and [OpenGNM](https://github.com/PS4-OpenGNM/opengnm) (MIT) found out, and the room behind a game's own modules was found by
 [ViceTuner](https://github.com/HSgod/ViceTuner) (GPL-3.0). Sending our own list of commands behind a game's, and leaving room for frame generation in games that take all of the
-memory follow [Prism5](https://github.com/HSgod/Prism5) by HSgod and [ps5-mvfg](https://github.com/Swordpdf/ps5-fgng) by Swordpdf (GPL-3.0).
+memory follow [Prism5](https://github.com/HSgod/Prism5) by HSgod and [ps5-mvfg and FGNG](https://github.com/Swordpdf/ps5-fgng) by Swordpdf and contributors (GPL-3.0); where GTA VI keeps the account of its memory is FGNG's finding.
 
 <p align="center"><img src="docs/images/retro.jpg" width="860" alt="Retro games: the systems on the left, a system's games on the right"></p>
 

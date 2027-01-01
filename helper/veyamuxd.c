@@ -137,6 +137,14 @@ static const char *const looks[] = { "frame generation", "CRT-Geom", "CRT-Lottes
 static int is_full(const char *id) { char line[32]; int found = !strcmp(id, "PPSA01547") || !strcmp(id, "PPSA38500"); FILE *f = fopen(FULL, "r"); while (f && fgets(line, sizeof(line), f)) if (strncmp(line, id, VEYD_TITLE) == 0) { const int now = strstr(line, " never") ? 2 : 1; if (now > found) found = now; } if (f) fclose(f); return found; }
 static void set_full(const char *id, int never) { if (is_full(id) > never) return; FILE *f = fopen(FULL, "a"); if (!f) return; fprintf(f, "%s%s\n", id, never ? " never" : ""); fclose(f); chmod(FULL, 0666); }
 /* Games that take all of the graphics memory: the next time they are told of a little less, so that frame generation fits. If a game does not start then, never again */
+/* games that keep an account of the graphics memory they use (hook.h: book), by where two of their pointers lie: another version of the game has them elsewhere, and is left alone. The places are FGNG's
+ * (Swordpdf and contributors, GPL-3.0; games/gta6/game.c). A game that ended early or stayed dark with it is noted in FULL as " account", and goes without from then on */
+static const struct { char id[2][VEYD_TITLE + 1]; const char *version; uint64_t flip, buffers, book, on, most, limit; } accounts[] = {
+    { { "PPSA01547", "PPSA38500" }, "01.003.001", 0xa3477b8, 0xa346b20, 0xe479a70, 0xe479a68, 0xe2d9a78, 0x185c00000 },
+    { { "PPSA01547", "PPSA38500" }, "01.002.001", 0xa3eb6c0, 0xa3eaa28, 0xe55d3a0, 0xe55d398, 0xe3bd3f8, 0x185c00000 } };
+static int account_bad(const char *id) { char line[32]; int found = 0; FILE *f = fopen(FULL, "r"); while (f && fgets(line, sizeof(line), f)) found |= strncmp(line, id, VEYD_TITLE) == 0 && strstr(line, " account"); if (f) fclose(f); return found; }
+static void set_account_bad(const char *id) { FILE *f = fopen(FULL, "a"); if (!f) return; fprintf(f, "%s account\n", id); fclose(f); chmod(FULL, 0666); }
+
 #define TIGHT "/data/veyamux/tight_memory.txt"
 #define TIGHT_CUT (256ull << 20)
 static int is_tight(const char *id) { char line[32]; int found = 0; FILE *f = fopen(TIGHT, "r"); while (f && fgets(line, sizeof(line), f)) if (strncmp(line, id, VEYD_TITLE) == 0 && found >= 0) found = strstr(line, " left") ? -1 : 1; if (f) fclose(f); return found; }      /* (older versions wrote " firm", " no", " never" and " alone" for ways that are gone or took more) */
@@ -158,13 +166,27 @@ static int fg_quick(void) { return fg.state == FG_START || fg.state == FG_LINK |
 static void fg_told(const char *text) { record("%s", text); }
 /* the pointers among `all` that this kind of game needs. 2: all there and linked, 1: not linked yet, 0: they are not all there */
 static void add_slot(int k, uint64_t slot) { int to = 0; while (to < HOOK_SLOTS && fg.at.slot[k][to] && fg.at.slot[k][to] != slot) ++to; if (to < HOOK_SLOTS) fg.at.slot[k][to] = slot; }
+static void fg_account(const struct import *all, int n) {
+    if (fg.at.kind != HOOK_FRAMES || fg.at.book[0] || account_bad(fg.id)) return;
+    for (size_t k = 0; k < sizeof(accounts) / sizeof(accounts[0]); ++k) {
+        uint64_t base = 0; int flip = 0, buffers = 0; if (strcmp(fg.id, accounts[k].id[0]) && strcmp(fg.id, accounts[k].id[1])) continue;
+        for (int i = 0; i < n; ++i) if (!all[i].system && all[i].slot && all[i].linked) { if (all[i].kind == FLIP_AGC && all[i].slot - all[i].base == accounts[k].flip) { flip = 1; base = all[i].base; } if (all[i].kind == FLIP_BUFFERS2 && all[i].slot - all[i].base == accounts[k].buffers) buffers = 1; }
+        uint64_t used = 0, most = 0; unsigned char on = 0; if (!flip || !buffers || careful_read(fg.game, base + accounts[k].book, &used, 8) || careful_read(fg.game, base + accounts[k].most, &most, 8) || careful_read(fg.game, base + accounts[k].on, &on, 1) || on > 1 || used > accounts[k].limit || most > accounts[k].limit) continue;
+        fg.at.book[0] = base + accounts[k].book; fg.at.book[1] = base + accounts[k].on; fg.at.book[2] = base + accounts[k].most; fg.at.book[3] = accounts[k].limit;
+        record("fg: version %s: it keeps an account of its graphics memory (%llu MiB now, %llu at most, %d), and ours is put on it", accounts[k].version, (unsigned long long)used >> 20, (unsigned long long)accounts[k].limit >> 20, on); return;
+    }
+    if (is_full(fg.id) && (!strcmp(fg.id, accounts[0].id[0]) || !strcmp(fg.id, accounts[0].id[1])) && !fg.tries) {
+        uint64_t flip = 0, buffers = 0; for (int i = 0; i < n; ++i) if (!all[i].system && all[i].slot) { if (all[i].kind == FLIP_AGC) flip = all[i].slot - all[i].base; if (all[i].kind == FLIP_BUFFERS2) buffers = all[i].slot - all[i].base; }
+        record("fg: a version of this game whose account is not known (its pointers lie at %llx and %llx): no frame generation", (unsigned long long)flip, (unsigned long long)buffers);
+    }
+}
 static int fg_slots(const struct import *all, int n) {
     static const int kinds[2][4] = { { FLIP_AGC, FLIP_BUFFERS2, FLIP_RATE, FLIP_STATUS }, { FLIP_GNM, FLIP_GNM_WORK, FLIP_VIDEO, FLIP_BUFFERS } }; const int old = fg.at.kind == HOOK_OLD; int linked = 1; memset(fg.at.slot, 0, sizeof(fg.at.slot)); fg.at.send = 0;
     for (int i = 0; i < n; ++i) for (int k = 0; k < 4; ++k) if (all[i].kind == kinds[old][k] && all[i].slot && !all[i].system) { add_slot(k, all[i].slot); linked &= all[i].linked; }
     if (old && fg.at.want) for (int i = 0; i < n; ++i) if ((all[i].kind == FLIP_RATE || all[i].kind == FLIP_STATUS || all[i].kind == FLIP_PENDING) && all[i].slot && !all[i].system) { add_slot(all[i].kind == FLIP_RATE ? 4 : all[i].kind == FLIP_STATUS ? 5 : 12, all[i].slot); linked &= all[i].linked; }
     if (old && fg.at.want) for (int i = 0; i < n; ++i) if (all[i].kind == FLIP_SUBMIT && all[i].slot && all[i].linked && !all[i].system) fg.at.send = all[i].slot;
     if (old && fg.at.want) for (int i = 0; i < n; ++i) if ((all[i].kind == FLIP_WAITS || all[i].kind == FLIP_WAITS + 3) && all[i].slot && !all[i].system) { add_slot(all[i].kind == FLIP_WAITS ? 6 : 7, all[i].slot); linked &= all[i].linked; }
-    if (!old) for (int i = 0; i < n; ++i) if (all[i].kind >= FLIP_SENT && all[i].kind < FLIP_WAITS && (all[i].kind < FLIP_MEMORY || all[i].kind >= FLIP_PENDING || fg.at.cut || fg.at.other_only) && all[i].slot && !all[i].system && all[i].linked) add_slot(4 + all[i].kind - FLIP_SENT, all[i].slot);
+    if (!old) for (int i = 0; i < n; ++i) if (all[i].kind >= FLIP_SENT && all[i].kind < FLIP_WAITS && (all[i].kind < FLIP_MEMORY || all[i].kind >= FLIP_PENDING || fg.at.cut || fg.at.other_only || fg.at.book[0]) && all[i].slot && !all[i].system && all[i].linked) add_slot(4 + all[i].kind - FLIP_SENT, all[i].slot);
     if (old ? !fg.at.slot[3][0] || !(fg.at.slot[0][0] || fg.at.slot[1][0] || fg.at.slot[2][0]) : !fg.at.slot[0][0] || !fg.at.slot[1][0]) return 0;
     return linked ? 2 : 1;
 }
@@ -185,6 +207,7 @@ static void fg_asks(const struct hook *h) {
     if (h->magic != HOOK_MAGIC) return;
     record("fg: the other kind of memory: %llu MiB were there; block %llx (%08x, %u), our pictures %08x; the graphics memory was asked for %u large pieces; %llu MiB of it are free in one piece now", (unsigned long long)h->left_of >> 20, (unsigned long long)h->block, (unsigned)h->block_said, h->block_why, (unsigned)h->joined, h->asks, (unsigned long long)h->free_now >> 20);
     record("fg: it got %u pieces under 16 MiB, %llu MiB in all, and %u larger ones, %llu MiB", h->all_asks[0], (unsigned long long)h->all_asked[0] >> 20, h->all_asks[1], (unsigned long long)h->all_asked[1] >> 20);
+    if (h->book) { static uint64_t used; uint64_t now = 0; if (hook_alive(fg.game) && careful_read(fg.game, h->book, &now, 8) == 0) used = now; record("fg: its account: %llu MiB when ours was put on it, %llu when last looked at; ours %llu MiB, put there %u times", (unsigned long long)h->book_was >> 20, (unsigned long long)used >> 20, (unsigned long long)h->lent >> 20, h->booked); }
     for (uint32_t i = 0; i < h->asks && i < HOOK_ASKS; i += 4) { char text[400] = ""; size_t m = 0; for (uint32_t k = i; k < i + 4 && k < h->asks && k < HOOK_ASKS && m < sizeof(text); ++k) m += (size_t)snprintf(text + m, sizeof(text) - m, "  %llu KiB of kind %x (%08x)", (unsigned long long)h->ask_of[k][0] >> 10, (unsigned)(h->ask_of[k][1] >> 32), (unsigned)h->ask_of[k][1]); record("fg: %s", text); }
 }
 static void fg_names(const struct import *all, int n) {      /* what the game uses instead, for the log */
@@ -218,6 +241,7 @@ static void fg_link(void) {
         for (int i = 0; i < found; ++i) { char file[160]; const int one = room_of(fg.id, own[i].path, own[i].base, &fg.at, &codes, &datas); if (!i) said = one; else if (one == -9 && !strchr(own[i].path, '/')) { snprintf(file, sizeof(file), "sce_module/%s", own[i].path); room_of(fg.id, file, own[i].base, &fg.at, &codes, &datas); } }
         if ((!codes || !datas) && !fg.at.open[0].size) { fg_end("no room found in this game", said); return; }
     }
+    fg_account(all, n); if (fg.at.book[0]) fg_slots(all, n);
     const int e = hook_enter(fg.game, &fg.at, &fg.data, &detail);
     if (e == HOOK_BUSY) return;                     /* (another tool holds the game: after it) */
     if (e == HOOK_WAIT) { if (!fg.waits++) record("fg: waiting for the game's pages: %s", hook_seen()); fg.next = fg.age + 50; if (fg.waits >= 20) fg_end("there is no way in: no room that can be used", detail); return; }
@@ -301,12 +325,13 @@ static void fg_step(unsigned ms) {
     }
     if (fg.state == FG_ASK) { if (!hook_alive(fg.game)) fg_end("the game ended while it started", 0); else fg_ask(); return; }
     if (fg.busy) { const unsigned gone = fg.ms; fg.ms = 0; fg.busy = director_step(gone); fg.look += gone; } else fg.look = fg.ms;
-    if (fg.look < (fg.at.other_only && fg.state == FG_SET ? 100u : 1000u)) return;
+    if (fg.look < ((fg.at.other_only || fg.at.book[0]) && fg.state == FG_SET ? 100u : 1000u)) return;
     { const char *const what = fg.busy ? director_learned() : NULL; if (what) { set_known(fg.id, what); record("fg: remembered for the next time (%s)", what); } }
     fg.look = fg.ms = 0;
     if (!hook_alive(fg.game)) {
         record("fg: %s has ended after %u s", fg.id, fg.age / 1000); const int ran = fg.state == FG_RUNS; fg.state = FG_OFF; if (h.old) fg_sent(&h);
         if (fg.asker && fg.age < 10000 && !h.sets) { set_full(fg.id, 1); record("fg: it ended with the memory it was asked for: from now on it starts without us (%s)", FULL); }
+        if (fg.at.book[0]) { fg_asks(&h); if (fg.age < 10000 || director_dark() || (h.flips > 600 && !h.booked)) { set_account_bad(fg.id); record("fg: %s: from now on nothing of the graphics memory is taken (%s)", h.booked ? "not with ours on its account either" : "what should be its account does not look like one", FULL); } return; }
         if (fg.at.other_only) { fg_asks(&h); if (fg.age < 10000 || director_dark()) { set_full(fg.id, 1); record("fg: not with the other kind of memory either: from now on it starts without frame generation (%s)", FULL); } return; }
         if (fg.at.kind == HOOK_FRAMES && fg.age < 10000 && !fg.at.cut) { set_full(fg.id, 0); record("fg: it ended at once: ours took what it wanted for itself. The next time nothing is taken of the graphics memory (%s)", FULL); return; }
         if (fg.at.cut && !ran) { set_tight(fg.id, " left"); record("fg: it showed nothing with less memory: from now on it is told of all of it again (%s)", TIGHT); }
@@ -331,7 +356,7 @@ static void fg_step(unsigned ms) {
         return;
     }
     static const unsigned when[3] = { 10, 30, 120 };                /* seconds */
-    if (fg.said < 5) { if (fg.said < 2) fg.said = 2; if (fg.age / 1000 >= when[fg.said - 2]) { char t[64]; snprintf(t, sizeof(t), "after %u s, %u a second", fg.age / 1000, (h.flips - fg.flips) / (fg.age / 1000)); fg_say(t, &h); if (fg.said == 2 || fg.said == 3) fg_sent(&h); if (fg.at.other_only) fg_asks(&h); ++fg.said; } }
+    if (fg.said < 5) { if (fg.said < 2) fg.said = 2; if (fg.age / 1000 >= when[fg.said - 2]) { char t[64]; snprintf(t, sizeof(t), "after %u s, %u a second", fg.age / 1000, (h.flips - fg.flips) / (fg.age / 1000)); fg_say(t, &h); if (fg.said == 2 || fg.said == 3) fg_sent(&h); if (fg.at.other_only || fg.at.book[0]) fg_asks(&h); ++fg.said; } }
 }
 #else
 static void fg_begin(const char *id, int how) { note("%s in %s", how > 1 ? "an old screen" : how ? "frame generation" : "a screen of 120 Hz", id); }

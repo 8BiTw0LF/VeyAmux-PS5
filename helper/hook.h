@@ -32,6 +32,7 @@
 #define HOOK_VAST 0x40000000ull
 #define HOOK_ROOMY 0x4000000ull                     /* 64 MiB, if there are to be two of ours for one of the game's */
 #define HOOK_RESERVE_ALONE 0x100000ull              /* the panel alone takes 256 KiB */
+#define HOOK_LENT 0x2000000ull                      /* 32 MiB more than ours takes are put on the game's account */
 #define HOOK_ASKS 16
 #define HOOK_RESERVE_OLD 0x80000ull                 /* ... and in a PS4 game so much is left (Watch Dogs has 960 KiB), or of the other kind */
 #define HOOK_RESERVE_FLEX 0x1000000ull              /* of the other kind, 16 MiB have to be left */
@@ -117,6 +118,14 @@ struct hook {                                       /* in the game's memory. Sma
     volatile uint64_t held_at;
     /* other_only: nothing of the graphics memory (a game that ends when anything is taken there): the panel alone. watch: what the game asks of the graphics memory is noted: how much, of what kind, and what the console said; all_asks, all_asked: every one that it got, under 16 MiB and from there on: how many, and how much in all; free_now: how much is free in one piece, looked at now and then */
     uint32_t other_only, watch; volatile uint64_t free_now; volatile uint32_t asks, all_asks[2]; volatile uint64_t all_asked[2]; volatile uint64_t ask_of[HOOK_ASKS][2];
+    /* A game may keep an account of the graphics memory it uses, and ask for no more once that reaches a limit of its own (Grand Theft Auto VI: 6236 MiB). Its code may be locked, the account is plain data: what
+     * ours takes is added there (`lent`), so the game does with so much less. Only when it looks like such an account: the byte at book_on is 1, and what is in use is more than nothing and no more than the
+     * most so far (book_most) and the limit. (The places, and what they are: FGNG, Swordpdf and contributors, GPL-3.0.) booked: how often it was added, more than once if the game begins its account anew;
+     * book_was: what it was the first time */
+    uint64_t fn_book, book, book_on, book_most, book_limit; volatile uint64_t lent, book_was; volatile uint32_t booked;
+    /* loan: a game with three pictures or more that leaves no graphics memory, but some of the other kind, which the screen cannot show: ours is drawn into the game's own picture that comes next. That one
+     * has just left the screen, and the game waits for it until ours has, too. So it is told that its own picture is on the screen only once it is, not when ours is */
+    volatile uint32_t loan;
     struct frames_run program[FRAMES_PROGRAMS];
     struct door door;
 };
@@ -132,7 +141,7 @@ enum { HOOK_COUNT, HOOK_FRAMES, HOOK_CRT, HOOK_OLD, HOOK_SCREEN };    /* only co
 struct hook_room { uint64_t at, size; };            /* size 0: the end of the list */
 /* slot: the pointers, by function (as struct hook's fn; then fn_sent and fn_memory, which may be left out; the last only with a cut; then fn_pending and fn_output), 0: the end; code, data: rooms, the first one with a free stretch that can be read is taken; open: rooms behind any part
  * that is not code, for a game whose code is locked (every one from the store, from firmware 14.42 on): the first with a stretch is allowed what it lacks */
-struct hook_place { int kind; uint64_t slot[14][HOOK_SLOTS], cut, early; struct hook_room code[HOOK_ROOMS], data[HOOK_ROOMS], open[HOOK_OPEN]; int alone; uint32_t want; int other_only; uint64_t send; };       /* want: as struct hook's. In a PS4 game slot[4] and [5] are the pace and the question what is on the screen, [6] and [7] the wait for a refresh and how many there were; send: where it calls sceGnmSubmitCommandBuffers from, or 0 */
+struct hook_place { int kind; uint64_t slot[14][HOOK_SLOTS], cut, early; struct hook_room code[HOOK_ROOMS], data[HOOK_ROOMS], open[HOOK_OPEN]; int alone; uint32_t want; int other_only; uint64_t send, book[4]; };       /* want: as struct hook's. In a PS4 game slot[4] and [5] are the pace and the question what is on the screen, [6] and [7] the wait for a refresh and how many there were; send: where it calls sceGnmSubmitCommandBuffers from, or 0; book: struct hook's book, book_on, book_most and book_limit, or 0 */
 enum { HOOK_IN, HOOK_BIG, HOOK_STOP, HOOK_READ, HOOK_FUNCTIONS, HOOK_CODE, HOOK_DATA, HOOK_WRITE, HOOK_SET, HOOK_FLIP, HOOK_BUSY, HOOK_WAIT };
 /* HOOK_FUNCTIONS: not linked yet, or another tool's; HOOK_BUSY: another tool holds the game right now; HOOK_WAIT: the room
  * cannot be read yet (a page of a big program is not there before it is used): try again. HOOK_IN: *data is where struct hook is */

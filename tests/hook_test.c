@@ -17,7 +17,7 @@
 #include "../helper/raw.h"
 
 enum { PAGE = 0x4000 };
-#define PLACE(f, r, c, cn, d, dn, k) { k, { { f }, { r } }, 0, 0, { { c, cn } }, { { d, dn } }, { { 0, 0 } }, 0, 0, 0, 0 }
+#define PLACE(f, r, c, cn, d, dn, k) { k, { { f }, { r } }, 0, 0, { { c, cn } }, { { d, dn } }, { { 0, 0 } }, 0, 0, 0, 0, { 0 } }
 static struct shared { volatile uint32_t turn, done, flips, registers, wrong, refuse; volatile uint64_t args[6], work; } *c;
 static unsigned char *code, *data, *module; static uint64_t *slots;     /* slots[3]: flip, slots[700]: register */
 static uint64_t game_flip(uint64_t a, uint64_t b, uint64_t d, uint64_t e, uint64_t f, uint64_t g) { const uint64_t v[6] = { a, b, d, e, f, g }; for (int i = 0; i < 6; ++i) c->args[i] = v[i]; ++c->flips; return 0x1122334455667788ull; }
@@ -118,7 +118,7 @@ int main(int argc, char **argv) {
     check(fine, "GTA VI beside Leonida: there is no room for both, so the game is left as Leonida has it");
     /* GTA VI's code on the console: it can be run, the console's own way brings nothing and says yes, only the page tables lead there */
     memset(c, 0, sizeof(*c)); turn = 0; raws = 0; mprotect(code, PAGE, rw); memset(code, 0, PAGE); mprotect(code, PAGE, PROT_READ | PROT_EXEC); memset(data, 0, PAGE); { const pid_t g = fork(); if (g == 0) game(); usleep(50000);
-        const struct hook_place dark = PLACE(at.slot[0][0], at.slot[1][0], (uint64_t)code + 0x1040, 0x1f80, at.data[0].at, at.data[0].size, 0); away = (intptr_t)code + 0x1000; const int k = hook_enter(g, &dark, &where, &detail); away = 0;
+        const struct hook_place dark = PLACE(at.slot[0][0], at.slot[1][0], (uint64_t)code + 0x1040, 0x2b80, at.data[0].at, at.data[0].size, 0); away = (intptr_t)code + 0x1000; const int k = hook_enter(g, &dark, &where, &detail); away = 0;
         if (plain) { static unsigned char now[2][PAGE]; int clean = 1; kernel_proc_copyout(g, (intptr_t)code, now[0], PAGE); kernel_proc_copyout(g, (intptr_t)data, now[1], PAGE); for (int i = 0; i < PAGE; ++i) clean &= !now[0][i] && !now[1][i];
             check(k == HOOK_WAIT && !raws && clean && step() && step() && c->flips == 1 && c->registers == 1, "code that cannot be read (GTA VI): on the console nothing goes in, nothing is changed, the tables are never used"); }
         if (!plain) check(k == HOOK_IN && raws >= 3 && !loose && step() && step() && c->flips == 1 && c->registers == 1 && hook_look(g, where, &h) && h.flips == 1, "code that cannot be read (GTA VI): it goes in by the page tables, only while the game is held");
