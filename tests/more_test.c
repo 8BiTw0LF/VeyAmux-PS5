@@ -45,7 +45,7 @@ static void rest(uint32_t us) { usleep(us / 10); }
 static void shell(void) { for (uint32_t at = 0;;) { while (c->turn == at) usleep(50); at = c->turn; struct wish w; w.category = c->category; memcpy(w.title, c->title, 10); const uint64_t was = AT(ADDED, uint64_t); (void)was;
     c->got = ((uint64_t (*)(const struct wish *, uint64_t, uint64_t))*(volatile uint64_t *)slot)(&w, 2, 3); c->seen = AT(ADDED, uint64_t); if (AT(PLACE, uint64_t)) { AT(BOX + 0x38, uint64_t) = 0x150000000ull + 0x1c000000 + c->seen; AT(BOX + 0x150, uint8_t) = 0x40; } c->done = at; } }
 static char told[4096]; static void tell(const char *t) { if (strlen(told) + strlen(t) + 2 < sizeof(told)) { strcat(told, t); strcat(told, "\n"); } }
-static uint32_t turn; static int runs;
+static uint32_t turn;
 static void ask(const char *title, uint32_t category) { snprintf(c->title, sizeof(c->title), "%s", title); c->category = category; c->turn = ++turn; }
 static int ends(int steps) { for (int i = 0; i < 20000 && c->done != turn; ++i) { if (steps) more_step(5, 0); usleep(100); } return c->done == turn; }
 static pid_t p; static struct more_place at;
@@ -76,6 +76,7 @@ int main(void) {
     int total = 0; ok = 1; for (dead_at = 1; dead_at < 12; ++dead_at) { go(); writes = 0; const int e = more_start(&at, "CUSA00002", tell); ask("CUSA00002", 0xf000); ok &= ends(1); place(0, 0); more_step(300, 0); more_step(300, 0); const int n = writes < dead_at; dead_at += 100; if (!n) { ++total; ask("CUSA00003", 0xf000); ok &= ends(1); place(0, 0); } dead_at -= 100; ok &= !AT(ADDED, uint64_t); (void)e; if (n) break; }
     dead_at = 0; OK(ok && total >= 6, "a write into the shell that fails: no number is left behind, and games start");
     /* the helper is started anew while the game runs */
-    go(); ok = more_start(&at, "CUSA00002", tell); ask("CUSA00002", 0xf000); ok &= ends(1) && more_has(); fflush(stdout); const pid_t q = fork(); if (!q) { extern void more_forget(void); more_forget(); told[0] = 0; int fine = more_back(&at, tell) == 1 && more_has() && !strcmp(told, "CUSA00002 still has more memory\n"); more_step(300, 1); fine &= more_has(); place(0, 0); more_step(300, 0); _exit(fine && !more_has() && usual() ? 0 : 1); }
-    int st; waitpid(q, &st, 0); check(ok && st == 0, "the helper started anew: it knows what the one before it did, and puts it back"); (void)runs; kill(p, SIGKILL); check(!loose, "and nothing else in the kernel was written"); return bad != 0;
+    go(); ok = more_start(&at, "CUSA00002", tell); ask("CUSA00002", 0xf000); ok &= ends(1) && more_has(); { extern void more_forget(void); more_forget(); } told[0] = 0;
+    ok &= !more_has() && more_back(&at, tell) == 1 && more_has() && !strcmp(told, "CUSA00002 still has more memory\n"); more_step(300, 1); ok &= more_has(); place(0, 0); more_step(300, 0); OK(ok && !more_has() && usual(), "the helper started anew: it knows what the one before it did, and puts it back");
+    kill(p, SIGKILL); check(!loose, "and nothing else in the kernel was written"); return bad != 0;
 }
