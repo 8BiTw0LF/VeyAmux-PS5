@@ -19,4 +19,5 @@ const char *director_learned(void);
 /* the small panel: how many pictures a second, over every picture that is shown */
 void director_panel(int wanted);
 int director_dark(void);
+int director_neo(void);                             /* 1: a PS4 game that runs as on a PS4 Pro */
 int director_poor(void);                            /* the game left too little graphics memory for frame generation */                            /* 1: it still waits for a first picture that is more than one colour, and has for 20 seconds or so */

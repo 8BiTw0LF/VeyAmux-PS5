@@ -13,9 +13,9 @@ const char *const import_names[FLIP_KINDS] = { "sceAgcDcbSetFlip", "sceVideoOutS
     "sceKernelGetDirectMemorySize", "sceKernelAvailableDirectMemorySize", "sceKernelAllocateDirectMemory", "sceKernelAllocateMainDirectMemory",
     "sceVideoOutIsFlipPending", "sceVideoOutConfigureOutput", "sceVideoOutWaitVblank", "sceVideoOutAddFlipEvent", "sceVideoOutAddVblankEvent", "sceVideoOutGetVblankStatus",
     "sceKernelMapDirectMemory", "sceKernelMapDirectMemory2", "sceKernelMapNamedDirectMemory", "sceKernelMemoryPoolExpand", "sceKernelMemoryPoolReserve", "sceKernelMemoryPoolCommit", "sceKernelMemoryPoolBatch",
-    "sceKernelBatchMap", "sceKernelBatchMap2", "sceKernelReleaseDirectMemory", "sceKernelMapFlexibleMemory", "sceKernelMapNamedFlexibleMemory", "sceGnmSubmitCommandBuffers", "sceGnmSubmitDone" };
+    "sceKernelBatchMap", "sceKernelBatchMap2", "sceKernelReleaseDirectMemory", "sceKernelMapFlexibleMemory", "sceKernelMapNamedFlexibleMemory", "sceGnmSubmitCommandBuffers", "sceGnmSubmitDone", "sceKernelBeginAppMount2" };
 static const char *const codes[FLIP_KINDS] = { "YUeqkyT7mEQ", "U46NwOiJpys", "j8xl+92A0q4", "xbxNatawohc", "Ga6r7H6Y0RI", "w3BY+tAEiQY", "rKBUtgRrtbk", "YndgXqQVV7c", "CBiu4mCE1DA", "SbU3dwp80lQ", "UglJIZjGssM", "6UzEidRZwkg", "b4fpgH5ZXxQ", "Fj7r9EHzF38", "pO96TwzOm5E", "C0f7TJcbfac", "rTXw65xmLIA", "B+vc2AO2Zrc", "zgXifHT9ErY", "w0hLuNarQxY", "j6RaAUlaLv0", "HXzjK9yI30k", "Xru92wHJRmg", "1FZBKy8HeNU",
-    "L-Q3LEjIbgA", "BQQniolj9tQ", "NcaWUxfMNIQ", "qCSfqDILlns", "pU-QydtGcGY", "Vzl66WmfLvk", "YN878uKRBbE", "2SKEx6bSq-4", "kBJzF8x4SyE", "MBuItvba6z8", "IWIBBdTHit4", "mL8NDH86iQI", "zwY0YV91TTI", "yvZ73uQUqrk" };
+    "L-Q3LEjIbgA", "BQQniolj9tQ", "NcaWUxfMNIQ", "qCSfqDILlns", "pU-QydtGcGY", "Vzl66WmfLvk", "YN878uKRBbE", "2SKEx6bSq-4", "kBJzF8x4SyE", "MBuItvba6z8", "IWIBBdTHit4", "mL8NDH86iQI", "zwY0YV91TTI", "yvZ73uQUqrk", "HRDq-RDIGmI" };
 
 struct tables { uint64_t next, prev, sysvec; uint32_t refs; uint64_t size, symbols, symbols_size, names, names_size, calls, calls_size, others, others_size; };
 struct module { uint64_t next, path, unused[2]; uint32_t refs; uint64_t handle, base, size, text_size, data, data_size; };
