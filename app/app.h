@@ -99,7 +99,7 @@ private:
     void hints(const std::vector<Hint> &list, float y);
     void button(const char *glyph, float x, float y, float size);
     void primary(float x, float y, float w, float h, const std::string &text, bool lit);
-    void drawStart(); void drawGames(); void drawServices(); void drawEmpty(); void drawChoice(); void drawDemo(); void drawHdr(); void drawSettings(); void drawUpdate(); void drawRetro(); void drawPlay();
+    void drawStart(); void drawGames(); void drawServices(); void drawEmpty(); void drawChoice(const Played &p, int now); void drawDemo(); void drawHdr(); void drawSettings(); void drawUpdate(); void drawRetro(); void drawPlay();
     std::string cut(std::string text, const Ui::Style &s, float width) const;
     void startRetro(); void leaveRetro(); void menuPress(int dx, bool ok);
     std::vector<int> menuItems() const;
@@ -147,10 +147,12 @@ private:
     // one of the ways, never two. `by`: the next one this game can have. A PS5 game draws for 4K itself: nothing to enlarge
     int way(const Game &g) const { const auto w = set.ways.find(g.id); return w == set.ways.end() || !wayFits(g, w->second) ? 0 : w->second; }
     static bool wayFits(const Game &g, int way) { return way < WayBoth || veyd_ps4(g.id.c_str()); }
-    void nextWay(const Game &g, int by) {
-        static constexpr int order[Ways] = { 0, 1, WayBoth, WayLarge, 1 + CrtGeom, 1 + CrtLottes, 1 + CrtEasymode, 1 + CrtZfast, 1 + CrtLcd }; int at = int(std::find(order, order + Ways, way(g)) - order) % Ways;
-        do at = (at + by + Ways) % Ways; while (!wayFits(g, order[at])); if (order[at]) set.ways[g.id] = order[at]; else set.ways.erase(g.id); save();
-    }
+    static constexpr int kWays[Ways] = { 0, 1, WayBoth, WayLarge, 1 + CrtGeom, 1 + CrtLottes, 1 + CrtEasymode, 1 + CrtZfast, 1 + CrtLcd };
+    template <class Fits> static int wayAfter(int now, int by, Fits fits) { int at = int(std::find(kWays, kWays + Ways, now) - kWays) % Ways; do at = (at + by + Ways) % Ways; while (!fits(kWays[at])); return kWays[at]; }
+    void nextWay(const Game &g, int by) { const int to = wayAfter(way(g), by, [&](int w) { return wayFits(g, w); }); if (to) set.ways[g.id] = to; else set.ways.erase(g.id); save(); }
+    // the same question for a game that was played last. A game of the console's own has its own answer; all retro games share one, as in their menu, and so do the games from a PC, which have no old screens
+    Played asked_;                                     // the game it is about (empty: none)
+    int askedWay() const; void nextAsked(int by);
     Games::State state_ = Games::State::Looking;
     // retro games
     std::vector<RetroSystem> systems_;

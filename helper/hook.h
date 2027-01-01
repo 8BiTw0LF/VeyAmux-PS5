@@ -107,12 +107,10 @@ struct hook {                                       /* in the game's memory. Sma
      * the pictures are asked for as the game does. fn_give: sceGnmSubmitCommandBuffers, the game's own if it has one. give_said: what it said when it would not, or OLD_SLOW: the chip was not done in
      * time, three times in a row (behind). stage: how far the last one came: 1 given to the chip, 2 taken, 3 done, 4 shown */
     uint64_t fn_give; volatile int32_t give_said; volatile uint32_t behind, stage;
-    /* fn_done: sceGnmSubmitDone: the game's picture is complete. A game may have given the chip its next picture already when it asks for this one, and that waits for this one to be shown (The Order: 1886):
-     * ours behind it would wait for ever. Then ours goes to the chip right when a picture is said to be complete, and is there when the game asks for it. ahead: 0 ours is given when the game asks, 1 it
-     * goes along, 2 that is being found out. dones, shows: how many pictures were complete, and asked for. Which is which the chip says: it notes each one that it has finished (FRAMES_NOTED), and what
-     * it has noted when the game asks for a picture, less how many it asked for, is never less than `apart`: the least of 30, and then of 12 each time (least, same). queued: how often the next one was with the chip already.
-     * latest: which buffer was last. kept: ours that are on their way, by the number of the picture */
-    uint64_t fn_done; volatile uint32_t ahead, dones, shows, same, apart, latest, queued; volatile int32_t least; volatile struct { uint32_t number, now, more, to, second, done; } kept[4];
+    /* The chip may have the next picture of such a game already when it asks for this one, and that waits for this one to be shown (The Order: 1886; v0idFPS found the same and leaves such games alone): ours
+     * behind it would wait for ever. So ours has a queue of its own, one of those for work beside the drawing, which waits for nobody: fn_queue: sceGnmMapComputeQueue, fn_ring: sceGnmDingDong. lane: its
+     * number, 0: not asked yet, -1: none to be had (then the list goes as above). Its ring is the head's eight rooms for commands: each work fills one, rung counts them. lane_said: the console's last answer */
+    uint64_t fn_queue, fn_ring; volatile int32_t lane, lane_said; volatile uint32_t rung;
     /* a PS4 game that waits for a refresh, or counts them, on a screen of 120 Hz: waited: how often it did either; halved: it is told of 60 a second since halved_time, when there were halved_at; hidden: how many it was never told of; waited_at: when its last wait ended */
     uint64_t fn_wait; volatile uint32_t waited[2], halved; volatile uint64_t halved_at, halved_time, hidden, waited_at; uint64_t fn_time;
     /* the same game's pace: its library knows only 0 to 2, too few for 30 a second on such a screen, so it is held itself until its picture's time has come: when the last one's was */
@@ -134,7 +132,7 @@ enum { HOOK_COUNT, HOOK_FRAMES, HOOK_CRT, HOOK_OLD, HOOK_SCREEN };    /* only co
 struct hook_room { uint64_t at, size; };            /* size 0: the end of the list */
 /* slot: the pointers, by function (as struct hook's fn; then fn_sent and fn_memory, which may be left out; the last only with a cut; then fn_pending and fn_output), 0: the end; code, data: rooms, the first one with a free stretch that can be read is taken; open: rooms behind any part
  * that is not code, for a game whose code is locked (every one from the store, from firmware 14.42 on): the first with a stretch is allowed what it lacks */
-struct hook_place { int kind; uint64_t slot[14][HOOK_SLOTS], cut, early; struct hook_room code[HOOK_ROOMS], data[HOOK_ROOMS], open[HOOK_OPEN]; int alone; uint32_t want; int other_only; uint64_t send, done[HOOK_SLOTS]; };       /* want: as struct hook's. In a PS4 game slot[4] and [5] are the pace and the question what is on the screen, [6] and [7] the wait for a refresh and how many there were; send: where it calls sceGnmSubmitCommandBuffers from, or 0; done: sceGnmSubmitDone */
+struct hook_place { int kind; uint64_t slot[14][HOOK_SLOTS], cut, early; struct hook_room code[HOOK_ROOMS], data[HOOK_ROOMS], open[HOOK_OPEN]; int alone; uint32_t want; int other_only; uint64_t send; };       /* want: as struct hook's. In a PS4 game slot[4] and [5] are the pace and the question what is on the screen, [6] and [7] the wait for a refresh and how many there were; send: where it calls sceGnmSubmitCommandBuffers from, or 0 */
 enum { HOOK_IN, HOOK_BIG, HOOK_STOP, HOOK_READ, HOOK_FUNCTIONS, HOOK_CODE, HOOK_DATA, HOOK_WRITE, HOOK_SET, HOOK_FLIP, HOOK_BUSY, HOOK_WAIT };
 /* HOOK_FUNCTIONS: not linked yet, or another tool's; HOOK_BUSY: another tool holds the game right now; HOOK_WAIT: the room
  * cannot be read yet (a page of a big program is not there before it is used): try again. HOOK_IN: *data is where struct hook is */

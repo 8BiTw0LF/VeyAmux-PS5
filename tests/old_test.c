@@ -14,11 +14,11 @@ int main(int argc, char **argv) {
     for (int look = 1; look < FRAMES_LOOKS; ++look) {
         static uint32_t *first; int same = 1; const char *wrong = NULL; float mean[2] = { 0, 0 }, worst = 0; double apart = 0; uint32_t over = 0; if (!first) first = malloc(3840 * 2160 * 4);
         for (int way = 0; way < (!full && (look == 1 || look == 4) ? 3 : 1); ++way) {    /* as a PS4's, a PS4 Pro's, and row by row */
-            const struct frames_old as = { w, h, w, way < 2, way == 1, 0 }; const struct gcn_image im = screen(at, &as);
+            const struct frames_old as = { w, h, w, way < 2, way == 1, 0, way == 1 }; const struct gcn_image im = screen(at, &as);
             for (uint32_t y = 0; y < h; ++y) for (uint32_t x = 0; x < w; ++x) { const unsigned char *const p = from ? from + ((size_t)y * w + x) * 3 : NULL; *gcn_pixel(&im, x, y) = p ? 0xff000000u | (uint32_t)p[2] << 16 | (uint32_t)p[1] << 8 | p[0] : 0xff000000u | (x * 200 / w + 30) << 16 | (y * 180 / h + 40) << 8 | ((x / 40 + y / 40) & 1 ? 200 : 90); }
             const uint64_t two[2] = { at, at }; const int e = frames_crt_old(look, &as, base, two, 2, block + FRAMES_MADE, &f); if (e) { printf("     %d\n", e); wrong = "not laid out"; break; }
             memset(block, 0, 0x200); for (int turn = 0; turn < 2; ++turn) {       /* first only the small picture, then all */
-                static uint32_t words[2048]; struct old_gpu g = { .runs = 1 }; const struct frames_run *const r = &f.run[turn]; const uint32_t n = turn ? r->words_all : r->words_first, m = turn ? r->marks_all : r->marks_first, value = (uint32_t)turn * r->raise; memcpy(words, (const void *)r->words, n * 4); const uint32_t *const marks = (const void *)r->marks;
+                static uint32_t words[2048]; struct old_gpu g = { .runs = 1, .beside = way == 1 }; const struct frames_run *const r = &f.run[turn]; const uint32_t n = turn ? r->words_all : r->words_first, m = turn ? r->marks_all : r->marks_first, value = (uint32_t)turn * r->raise; memcpy(words, (const void *)r->words, n * 4); const uint32_t *const marks = (const void *)r->marks;
                 for (uint32_t i = 0; i < m; ++i) words[marks[i] & 0xffff] = value + (marks[i] >> 16);
                 old_run(&g, words, n); if (g.wrong) { printf("     %s, word %u of the shader\n", g.wrong, g.chip.at); wrong = g.wrong; } if (g.jobs != turn + 1 || !g.fresh || *(uint32_t *)(void *)(block + FRAMES_DONE) != value + (turn ? r->raise : r->raise - 1)) wrong = "not finished as planned";
                 if (!turn && *gcn_pixel(&im, 5, 5) >> 24 != 0xff) wrong = "the game's picture was touched too soon";
@@ -33,8 +33,8 @@ int main(int argc, char **argv) {
             printf("     against Vulkan: %.4f of 255 apart on average, at most %.0f, %.4f %% more than 4\n", apart / (w * h * 3.), (double)worst, over * 100. / (w * h * 3.)); check(apart / (w * h * 3.) < .5 && over < w * h * 3 / (look == 5 ? 200 : 1000), "the same picture as Vulkan draws with these shaders"); free(want);
         }
     }
-    const struct frames_old odd[] = { { 1920, 1080, 1984, 1, 0, 0 }, { 1920, 1080, 1900, 0, 0, 0 }, { 640, 480, 640, 1, 0, 0 }, { 3840, 2400, 3840, 1, 1, 0 } }; int all = 1; const uint64_t one = at, off = at + 0x4000;
-    for (int i = 0; i < 4; ++i) all &= frames_crt_old(1, &odd[i], base, &one, 1, block + FRAMES_MADE, &f) == FRAMES_SIZE; const struct frames_old good = { 1920, 1080, 1920, 1, 1, 1 };
-    all &= frames_crt_old(1, &good, base, &off, 1, block + FRAMES_MADE, &f) == FRAMES_PLACE && frames_crt_old(1, &good, base + 0x100000000ull, &one, 1, block + FRAMES_MADE, &f) != FRAMES_OK && frames_crt_old(0, &good, base, &one, 1, block + FRAMES_MADE, &f) == FRAMES_SIZE && frames_crt_old(6, &good, base, &one, 1, block + FRAMES_MADE, &f) == FRAMES_SIZE && frames_crt_old(2, &good, base, &one, 1, block + FRAMES_MADE, &f) == FRAMES_OK;
+    const struct frames_old odd[] = { { 1920, 1080, 1984, 1, 0, 0, 0 }, { 1920, 1080, 1900, 0, 0, 0, 0 }, { 640, 480, 640, 1, 0, 0, 0 }, { 3840, 2400, 3840, 1, 1, 0, 0 } }; int all = 1; const uint64_t one = at, off = at + 0x4000;
+    for (int i = 0; i < 4; ++i) all &= frames_crt_old(1, &odd[i], base, &one, 1, block + FRAMES_MADE, &f) == FRAMES_SIZE; const struct frames_old good = { 1920, 1080, 1920, 1, 1, 1, 0 };
+    all &= frames_crt_old(1, &good, base, &off, 1, block + FRAMES_MADE, &f) == FRAMES_PLACE && frames_crt_old(1, &good, base + 0x10000000000ull, &one, 1, block + FRAMES_MADE, &f) != FRAMES_OK && frames_crt_old(0, &good, base, &one, 1, block + FRAMES_MADE, &f) == FRAMES_SIZE && frames_crt_old(6, &good, base, &one, 1, block + FRAMES_MADE, &f) == FRAMES_SIZE && frames_crt_old(2, &good, base, &one, 1, block + FRAMES_MADE, &f) == FRAMES_OK;
     check(all, "sizes and places it is not made for are refused"); return bad != 0;
 }

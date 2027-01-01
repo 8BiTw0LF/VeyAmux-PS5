@@ -98,6 +98,7 @@ void App::go(Page p) {
     if (p == Page::RetroList) { library.scan(); covered_ = 0; if (page == Page::Start) side_ = 0; }
     if (p == Page::Settings) { setting_ = 0; raOpen_ = false; hdrStep_ = 0; }
     if (p == Page::Start) { recentAt_ = 0; if (page == Page::GameList || servicePage()) chosen_ = {}; }
+    asked_ = {};
     page = p; changed = true; glowTime_ = 0;
 }
 void App::startDemo() {
@@ -126,13 +127,19 @@ void App::press(uint32_t b) {
     if ((b == PAD_L1 || b == PAD_R1) && page != Page::Demo && page != Page::Film) { theme(b == PAD_L1 ? -1 : 1); return; }
     switch (page) {
     case Page::Start: {
+        if (!asked_.id.empty()) {                      // what the game starts with
+            if (b == PAD_CIRCLE) asked_ = {};
+            else if (dx) nextAsked(dx);
+            else if (b == PAD_CROSS) startRecent(std::exchange(asked_, {}));
+            break;
+        }
         const bool terminal = set.theme == Code;       // its entries lie below each other
         if (row_ == 0 && terminal) {
             if (dy) { col_ += dy; if (col_ >= kEntryCount) { row_ = recents_.empty() ? 0 : 1; col_ = recents_.empty() ? kEntryCount - 1 : 0; } col_ = std::max(col_, 0); }
         } else if (dy > 0 && row_ == 0 && !recents_.empty()) { row_ = 1; col_ = std::min(col_, int(recents_.size()) - 1); }
         else if (dy < 0 && row_ == 1) { row_ = 0; col_ = terminal ? kEntryCount - 1 : std::min(col_, kEntryCount - 1); }
         if (dx && !(row_ == 0 && terminal)) col_ = std::clamp(col_ + dx, 0, row_ == 1 ? int(recents_.size()) - 1 : kEntryCount - 1);
-        if (b == PAD_CROSS) { if (row_ == 1) startRecent(recents_[size_t(col_)]); else if (col_ == 0) go(Page::GameList); else if (col_ == 1) go(Page::RetroList); else go(col_ == 2 ? Page::Remote : Page::Stream); }
+        if (b == PAD_CROSS) { if (row_ == 1) { const Played &p = recents_[size_t(col_)]; if (p.kind <= Played::Pc) asked_ = p; else startRecent(p); } else if (col_ == 0) go(Page::GameList); else if (col_ == 1) go(Page::RetroList); else go(col_ == 2 ? Page::Remote : Page::Stream); }
         if (b == PAD_OPTIONS) go(Page::Settings);
         break; }
     case Page::GameList: {
@@ -311,6 +318,17 @@ void App::recentUpdate(float dt) {
         go(Page::RetroList); return;                   // (that page says what it lacks)
     }
 }
+int App::askedWay() const {
+    if (asked_.kind == Played::Console) return way({ asked_.id, asked_.name });
+    if (asked_.kind == Played::Pc) return set.smooth;
+    const bool smooth = set.smoothGames && refresh > 100; return set.crt ? 1 + set.crt : smooth && set.sgsr ? int(WayBoth) : set.sgsr ? int(WayLarge) : smooth;
+}
+void App::nextAsked(int by) {
+    if (asked_.kind == Played::Console) { nextWay({ asked_.id, asked_.name }, by); return; }
+    if (asked_.kind == Played::Pc) { set.smooth = !set.smooth; save(); return; }
+    const int to = wayAfter(askedWay(), by, [&](int w) { return refresh > 100 || (w != 1 && w != WayBoth); });
+    set.crt = to > 1 && to < WayBoth ? to - 1 : 0; set.sgsr = to == WayBoth || to == WayLarge; if (refresh > 100 || set.crt) set.smoothGames = to == 1 || to == WayBoth; save();
+}
 void App::startRecent(const Played &p) {
     if (p.kind == Played::Console) { const std::vector<Game> all = games.list(); const auto g = std::find_if(all.begin(), all.end(), [&](const Game &x) { return x.id == p.id; }); games.start(p.id, g != all.end() ? way(*g) : 0, set.fps); starting_ = p; starting_.when = 0; leaving_ = 0; }
     else if (p.kind == Played::Retro) { if (!library.looking()) library.scan(); retroWanted_ = p; }
@@ -435,6 +453,11 @@ void App::tiles(float y) {
     }
 }
 
+static std::string playedOn(const Played &p) {
+    if (p.kind == Played::Retro) { for (const System &q : systems()) if (p.place == q.id) return q.name; return ""; }
+    return p.kind == Played::Console ? veyd_ps4(p.id.c_str()) ? "PS4" : "PS5" : p.kind == Played::Pc ? "Moonlight" : p.kind == Played::Xbox ? "Xbox Cloud" : "GeForce NOW";
+}
+
 void App::drawStart() {
     const Theme &c = th();
     backdrop(); top();
@@ -457,7 +480,7 @@ void App::drawStart() {
         ui.fill(px, py, ps, ps, c.surface, r); const auto l = coverLayer.find(p.kind == Played::Console ? p.id : "file:" + p.picture);
         if (l != coverLayer.end()) ui.picture(Cover, px, py, ps, ps, float(l->second), rgb(0xffffff), r); else ui.icon(p.kind == Played::Console ? icon::gamepad : p.kind == Played::Retro ? systemIcon(p.place) : p.kind == Played::Pc ? icon::svc_moonlight : p.kind == Played::Xbox ? icon::svc_xbox : icon::svc_gfn, x + size / 2 - 38, y + size / 2 - 38, 76, on ? c.accent2 : c.dim);
         ui.line(px, py, ps, ps, on ? c.accent : c.border, r, on ? 4 : 1.5f);
-        std::string from = p.kind == Played::Console ? veyd_ps4(p.id.c_str()) ? "PS4" : "PS5" : p.kind == Played::Pc ? "Moonlight" : p.kind == Played::Xbox ? "Xbox Cloud" : p.kind == Played::Gfn ? "GeForce NOW" : ""; if (from.empty()) for (const System &q : systems()) if (p.place == q.id) from = q.name;
+        const std::string from = playedOn(p);
         const Ui::Style name{ on ? c.strong : c.body, 18, ink, edge, 2 }, kind{ c.body, 15, faint, edge, 2 }; ui.text(cut(p.name, name, size + 16), x + size / 2, y + size + 12, name, Align::Center); ui.text(cut(from, kind, size + 16), x + size / 2, y + size + 36, kind, Align::Center);
     }
 
@@ -471,6 +494,7 @@ void App::drawStart() {
         ui.fill(x, dy + 11, cw, 42, p.surface, 12 * c.round); ui.line(x, dy + 11, cw, 42, on ? p.accent : c.border, 12 * c.round, on ? 2.6f : 1.2f);
         const float n = ui.width(p.title, { c.body, 18 }); ui.picture(Logo, x + (cw - n - 32) / 2, dy + 20, 24, 24, float(i)); ui.text(p.title, x + (cw - n - 32) / 2 + 32, dy + 20, { on ? c.strong : c.body, 18, p.text });
     }
+    if (!asked_.id.empty()) { drawChoice(asked_, askedWay()); return; }
     hints({ { "×", t(tr::choose) }, { "△", (std::string(t(tr::musicHint)) + ": " + t(set.music ? tr::on : tr::off)).c_str() }, { "≡", t(tr::settings) } }, dy + 70);
 }
 
@@ -554,27 +578,27 @@ void App::drawGames() {
     ui.shape(FillDown, 0, H - 210, W, 210, c.bg.alpha(0), c.bg.alpha(.95f));
     std::string why; const Games::Launch l = games.launch(&why); const bool failed = leaving_ >= 0 && l == Games::Launch::Refused;
     ui.fit(leaving_ >= 0 ? (failed ? std::string(t(tr::refused)) + (why.empty() ? "" : " (" + why + ")") : t(tr::starting) + std::string("  ") + g.name) : g.name, W / 2, H - 122, 1500, { c.strong, 32, failed ? c.accent2 : c.heading }, Align::Center);
-    if (!chosen_.id.empty() && leaving_ < 0) { drawChoice(); return; }
+    if (!chosen_.id.empty() && leaving_ < 0) { drawChoice({ Played::Console, chosen_.id, "", chosen_.name, "", 0 }, way(chosen_)); return; }
     hints({ { "×", t(tr::choose) }, { "□", t(tr::again) }, { "○", t(tr::back) } }, H - 58);
 }
 
-void App::drawChoice() {                               // before a game starts: as usual, with frame generation, or as an old screen shows it
-    const Theme &c = th(); const int now = way(chosen_);
-    const char *const about = t(now == WayBoth ? tr::bothOn : now == WayLarge ? tr::largeOn : now > 1 ? tr::crtOn : now ? tr::framesOn : tr::framesOff);
+void App::drawChoice(const Played &p, int now) {       // before a game starts: as usual, with frame generation, or as an old screen shows it
+    const Theme &c = th(); const bool own = p.kind == Played::Console;
+    const char *const about = !own ? t(p.kind == Played::Pc ? tr::forPc : tr::forRetro) : t(now == WayBoth ? tr::bothOn : now == WayLarge ? tr::largeOn : now > 1 ? tr::crtOn : now ? tr::framesOn : tr::framesOff);
     const Ui::Style s{ c.body, 22, c.label };
-    float text = 0; for (const Text *each : { &tr::crtOn, &tr::framesOn, &tr::framesOff, &tr::bothOn, &tr::largeOn }) text = std::max(text, ui.wrap(t(*each), 0, 0, 820, s, Align::Center, 0, true));   // (the panel keeps its size)
+    float text = 0; for (const Text *each : { &tr::crtOn, &tr::framesOn, &tr::framesOff, &tr::bothOn, &tr::largeOn, &tr::forRetro }) text = std::max(text, ui.wrap(t(*each), 0, 0, 820, s, Align::Center, 0, true));   // (the panel keeps its size)
     const float w = 960, pic = 200, h = 500 + text, x = (W - w) / 2, y = (H - h) / 2 - 20, r = 22 * c.round;
     ui.fill(0, 0, W, H, rgb(0, .62f));
     ui.fill(x, y, w, h, c.surfaceDeep.alpha(.98f), r); ui.line(x, y, w, h, set.theme == Retro ? rgb(0) : c.accent.alpha(.5f), r, 1.8f);
     const float px = x + 48, py = y + 44; ui.fill(px, py, pic, pic, c.surface, 14 * c.round);
-    const auto l = coverLayer.find(chosen_.id);
-    if (l != coverLayer.end()) ui.picture(Cover, px, py, pic, pic, float(l->second), rgb(0xffffff), 14 * c.round); else ui.icon(icon::gamepad, px + pic / 2 - 42, py + pic / 2 - 42, 84, c.dim);
+    const auto l = coverLayer.find(own ? p.id : "file:" + p.picture);
+    if (l != coverLayer.end()) ui.picture(Cover, px, py, pic, pic, float(l->second), rgb(0xffffff), 14 * c.round); else ui.icon(own ? icon::gamepad : p.kind == Played::Pc ? icon::svc_moonlight : systemIcon(p.place), px + pic / 2 - 42, py + pic / 2 - 42, 84, c.dim);
     ui.line(px, py, pic, pic, c.border, 14 * c.round, 1.5f);
-    ui.wrap(chosen_.name, px + pic + 36, py + 34, w - pic - 132, { c.strong, 36, c.heading }, Align::Left, 2);
-    ui.text(veyd_ps4(chosen_.id.c_str()) ? "PS4" : "PS5", px + pic + 36, py + pic - 38, { c.strong, 21, c.accent2 });
+    ui.wrap(p.name, px + pic + 36, py + 34, w - pic - 132, { c.strong, 36, c.heading }, Align::Left, 2);
+    ui.text(playedOn(p), px + pic + 36, py + pic - 38, { c.strong, 21, c.accent2 });
     const float ry = py + pic + 32;                    // the choice
     ui.fill(x + 48, ry, w - 96, 78, c.accent.alpha(.20f), 14 * c.round); ui.line(x + 48, ry, w - 96, 78, c.accent, 14 * c.round, 2.4f);
-    ui.icon(now > 1 && now < WayBoth ? icon::tv : icon::sparkles, x + 72, ry + 22, 34, c.accent2); ui.fit(t(tr::frames), x + 126, ry + 24, 300, { c.strong, 26, c.text });
+    ui.icon(now > 1 && now < WayBoth ? icon::tv : icon::sparkles, x + 72, ry + 22, 34, c.accent2); ui.fit(t(own ? tr::frames : tr::screen), x + 126, ry + 24, 300, { c.strong, 26, c.text });
     const float vx = x + w - 260; ui.fit(now == WayBoth ? std::string(t(tr::framesName)) + " + SGSR 1" : now == WayLarge ? "SGSR 1" : now > 1 ? kCrtNames[now - 1] : now ? t(tr::framesName) : t(tr::off), vx, ry + 24, 300, { c.strong, 26, c.heading }, Align::Center);
     ui.text("‹", vx - 178, ry + 19, { Bold, 34, c.accent2 }); ui.text("›", vx + 166, ry + 19, { Bold, 34, c.accent2 });
     ui.wrap(about, W / 2, ry + 98, 820, s, Align::Center);

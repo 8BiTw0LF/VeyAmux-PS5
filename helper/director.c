@@ -70,8 +70,8 @@ static int run(uint32_t how) { return hook_send(d.game, d.data, offsetof(struct 
 static int pairs(int yes) { const uint32_t fg = (uint32_t)yes; d.fg = yes; return d.h.fg == fg ? 0 : hook_send(d.game, d.data, offsetof(struct hook, fg), &fg, sizeof(fg)); }
 /* a PS4 game's chip that is not done: how far did it come? */
 static void chip_said(void) {
-    uint32_t at[2] = { 0, 0 }; uint64_t clock[2] = { 0, 0 }; const int e = careful_read(d.game, d.h.block + FRAMES_FENCE, &at[0], 4) | careful_read(d.game, d.h.block + FRAMES_DONE, &at[1], 4) | careful_read(d.game, d.h.block + FRAMES_CLOCK, clock, 16);
-    say("the chip: %u works given, the last to stage %u; it stands at %u, done %u, of %u; begun %llx, ended %llx (%d)", d.h.made, d.h.stage, at[0], at[1], d.h.value, (unsigned long long)clock[0], (unsigned long long)clock[1], e);
+    uint32_t at[3] = { 0, 0, 0 }; uint64_t clock[2] = { 0, 0 }; const int e = careful_read(d.game, d.h.block + FRAMES_FENCE, &at[0], 4) | careful_read(d.game, d.h.block + FRAMES_DONE, &at[1], 4) | careful_read(d.game, d.h.block + FRAMES_READ, &at[2], 4) | careful_read(d.game, d.h.block + FRAMES_CLOCK, clock, 16);
+    say("the chip: %u works given, the last to stage %u; it stands at %u, done %u, of %u; begun %llx, ended %llx (%d); queue %d read to %u, rung %u times", d.h.made, d.h.stage, at[0], at[1], d.h.value, (unsigned long long)clock[0], (unsigned long long)clock[1], e, d.h.lane, at[2], d.h.rung);
 }
 static void over(const char *why, long number) {
     run(0); say("%s (%ld); the game runs on without it", why, number); go(OVER); d.ending = d.free; }     /* (then the game's own pace again) */
@@ -203,10 +203,11 @@ static int step(unsigned ms) {
         }
         if (d.h.old) {                              /* a PS4 game: by which call does it show its pictures? */
             if (d.h.flips < 128) return 1;
-            if (d.look >= 0 && !d.h.fn_give && d.h.ways[2] > d.h.ways[0] + d.h.ways[1] && d.age < 15000) return 1;       /* (veyamuxd.c looks for it) */
+            if (d.look >= 0 && !d.h.lane && d.h.block && d.h.ways[2] > d.h.ways[0] + d.h.ways[1] && d.age < 15000) return 1;       /* (veyamuxd.c looks for the calls) */
             if (d.h.fn_neo && !d.neo) { if (!door(DOOR_CALL, d.h.fn_neo, NULL, 0, 0, 0)) return 1; d.neo = d.h.door.said == 1 ? 2 : 1; say("%s", d.neo > 1 ? "it runs as on a PS4 Pro" : "it runs as on a PS4"); }
             say("shown by %u, %u and %u calls; %u lists, the last of %u words, the console's place %u from its end, there %08x %08x %08x %08x, at the end %08x %08x %08x %08x", d.h.ways[0], d.h.ways[1], d.h.ways[2], d.h.lists, d.h.words, d.h.place, d.h.ends[0], d.h.ends[1], d.h.ends[2], d.h.ends[3], d.h.ends[4], d.h.ends[5], d.h.ends[6], d.h.ends[7]);
-            if (d.look >= 0 && d.h.ways[2] > d.h.ways[0] + d.h.ways[1]) { if (!d.h.fn_give) { d.sets = d.h.sets; over("this PS4 game asks for its pictures itself, and the console has no call for ours", (long)d.h.ways[2]); return 1; } say("it asks for its pictures itself: ours go to the chip as lists of their own"); }
+            if (d.look >= 0 && d.h.ways[2] > d.h.ways[0] + d.h.ways[1]) { if (!d.h.fn_give && d.h.lane <= 0) { d.sets = d.h.sets; over("this PS4 game asks for its pictures itself, and the console has no call for ours", (long)d.h.ways[2]); return 1; } if (!d.h.lane) { const int32_t none = -1; if (hook_send(d.game, d.data, offsetof(struct hook, lane), &none, sizeof(none)) != 0) return 1; d.h.lane = none; }      /* (not later either: the work is laid out for one or the other) */
+                say("it asks for its pictures itself: ours go to the chip %s (%d, %08x)", d.h.lane > 0 ? "by a queue of their own" : "as lists of their own, behind its own", d.h.lane, (unsigned)d.h.lane_said); }
         }
         const int may = d.h.block && d.h.first ? kernel_get_vmem_protection(d.game, (intptr_t)d.h.data[0], 16) : 0; if (d.h.block && d.h.first && (may < 0 || !(may & PROT_READ)) && d.age < 5000 && !(known.mark && (d.blind = 1, known.mark == mark_of()))) return 1;     /* (a game that starts may not have laid them out yet) */
         d.sets = d.h.sets; if (d.look < 0) { say("nothing is drawn in this game: only a screen of 120 Hz (offered: %d; the calls for the screen here: %x)", d.h.offers, d.h.more_calls); go(ONLY); return 1; }
@@ -223,7 +224,7 @@ static int step(unsigned ms) {
         if (d.blind && d.h.bytes < FRAMES_CRT_BYTES) { over("too little memory for the chip to look at them", (long)d.h.bytes); return 1; }
         d.tries = 0; if (!d.h.old && d.blind) { d.way = 0; d.same = 0; memset(d.ways, 0, sizeof(d.ways)); if (d.h.tight) say("its pictures are compressed (%x; the first at %llx, its keys at %llx; %llx)", (unsigned)d.h.attribute[6], (unsigned long long)d.h.data[0], (unsigned long long)d.h.meta[0], (unsigned long long)d.h.clear); go(PEEK); return 1; }
         if (!d.h.old) { go(BITS); return 1; }
-        d.ten = (uint32_t)(d.h.attribute[4] >> 32) >> 24 == 0x88; d.as = (struct frames_old){ width(), height(), (uint32_t)d.h.attribute[1], !(d.h.attribute[0] >> 32), 0, d.ten }; go(LAYOUT); return 1;
+        d.ten = (uint32_t)(d.h.attribute[4] >> 32) >> 24 == 0x88; d.as = (struct frames_old){ width(), height(), (uint32_t)d.h.attribute[1], !(d.h.attribute[0] >> 32), 0, d.ten, d.h.lane > 0 }; go(LAYOUT); return 1;
     case PEEK: {                                    /* compressed pictures cannot be read from here, so the chip makes them small in each way they may lie: 8 or 10 bits, and two for the keys. One of them looks like a picture */
         enum { ROWS = 24, LONG = 64 };
         if (!d.stage) {

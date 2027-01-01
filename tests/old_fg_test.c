@@ -23,7 +23,7 @@ int main(int argc, char **argv) {
     base = (uint64_t)block; far = base + FRAMES_HEAD; const uint64_t picture[4] = { 0x300000000ull, 0x302000000ull, 0x304000000ull, 0x306000000ull };
     unsigned char *a = NULL, *b = NULL, *want = NULL; if (argc > 3) { a = load(argv[1]); b = load(argv[2]); want = load(argv[3]); }
     for (int way = argc == 2 ? atoi(argv[1]) : getenv("ONLY_PANEL") ? 9 : 0; way < (argc > 3 ? 1 : argc == 2 ? atoi(argv[1]) + 1 : 4); ++way) {   /* as on a PS4; a PS4 Pro, 10 bits, three pictures, large; row by row; a PS4, large */
-        const struct frames_old as = { W, H, (W + 127) & ~127u, way != 2, way == 1, way == 1 }; const uint32_t count = way == 1 ? 3 : 2; const int large = way == 1 || way == 3; char text[200];
+        const struct frames_old as = { W, H, (W + 127) & ~127u, way != 2, way == 1, way == 1, way & 1 }; g.beside = way & 1; const uint32_t count = way == 1 ? 3 : 2; const int large = way == 1 || way == 3; char text[200];
         const int e = frames_build_old(&as, large, base, far, picture, count, block + FRAMES_MADE, &f); if (e) { printf("     %d\n", e); check(0, "laid out"); continue; }
         printf("     %zu bytes, %u and %u words, %u marks, block %u KiB\n", f.size, f.run[0].words_first, f.run[0].words_all, f.run[0].marks_all, frames_old_bytes(W, H, as.pitch, count, large) >> 10); memset(block, 0, 0x200); const char *wrong = NULL;
         struct gcn_image im[4]; for (uint32_t i = 0; i < count; ++i) im[i] = as_image(picture[i], &as, W, H, as.pitch);
@@ -38,7 +38,7 @@ int main(int argc, char **argv) {
         check(!wrong && (want ? off < .6 && over < all / 100 : off < still * (large ? .5 : .3) && self < (large ? 6 : 1)), text);
     }
     for (int large = 0; large < 2 && argc == 1; ++large) {      /* the small panel, over ours and the game's own: there, and nowhere else */
-        const struct frames_old as = { W, H, (W + 127) & ~127u, 1, 0, 0 }; frames_panel(1); const char *wrong = frames_build_old(&as, large, base, far, picture, 3, block + FRAMES_MADE, &f) ? "not laid out" : NULL; frames_panel(0); uint32_t in[4] = { 0 }, out[4] = { 0 };
+        const struct frames_old as = { W, H, (W + 127) & ~127u, 1, 0, 0, large }; g.beside = large; frames_panel(1); const char *wrong = frames_build_old(&as, large, base, far, picture, 3, block + FRAMES_MADE, &f) ? "not laid out" : NULL; frames_panel(0); uint32_t in[4] = { 0 }, out[4] = { 0 };
         struct gcn_image im[3]; for (uint32_t i = 0; i < 3; ++i) im[i] = as_image(picture[i], &as, W, H, as.pitch);
         if (!wrong) for (uint32_t i = 0; i < 128; ++i) ((uint32_t *)f.panel)[i] = 0xffffffffu;      /* (every dot white) */
         for (int alone = 0; alone < 2 && !wrong; ++alone) {
@@ -52,8 +52,8 @@ int main(int argc, char **argv) {
         if (wrong) printf("     %s\n", wrong);
         check(!wrong, large ? "the panel over large pictures, with ours and without" : "the panel over ours and over the game's own, and alone");
     }
-    if (argc == 1) { const struct frames_old good = { 1920, 1080, 1920, 1, 0, 0 }, huge = { 3840, 2160, 3840, 1, 1, 1 }, odd = { 1920, 1080, 1984, 1, 0, 0 }; uint64_t off[2] = { picture[0], picture[1] + 0x100 };
+    if (argc == 1) { const struct frames_old good = { 1920, 1080, 1920, 1, 0, 0, 0 }, huge = { 3840, 2160, 3840, 1, 1, 1, 0 }, odd = { 1920, 1080, 1984, 1, 0, 0, 0 }; uint64_t off[2] = { picture[0], picture[1] + 0x100 };
         check(frames_build_old(&good, 1, base, far, picture, 4, block + FRAMES_MADE, &f) == FRAMES_OK && frames_build_old(&huge, 0, base, far, picture, 3, block + FRAMES_MADE, &f) == FRAMES_OK && frames_build_old(&huge, 1, base, far, picture, 2, block + FRAMES_MADE, &f) == FRAMES_SIZE && frames_build_old(&odd, 0, base, far, picture, 2, block + FRAMES_MADE, &f) == FRAMES_SIZE && frames_build_old(&good, 0, base, far, picture, 1, block + FRAMES_MADE, &f) == FRAMES_SIZE &&
-            frames_build_old(&good, 0, base, far, off, 2, block + FRAMES_MADE, &f) == FRAMES_PLACE && frames_build_old(&good, 0, base + 0x100000000ull, far, picture, 2, block + FRAMES_MADE, &f) == FRAMES_SHADER, "1920 x 1080 with four pictures and 3840 x 2160 have room; what it is not made for is refused"); }
+            frames_build_old(&good, 0, base, far, off, 2, block + FRAMES_MADE, &f) == FRAMES_PLACE && frames_build_old(&good, 0, base + 0x10000000000ull, far, picture, 2, block + FRAMES_MADE, &f) == FRAMES_SHADER, "1920 x 1080 with four pictures and 3840 x 2160 have room; what it is not made for is refused"); }
     return bad != 0;
 }

@@ -12,8 +12,7 @@
 #define FRAMES_DONE 0x040u                          /* ... and that a picture is finished */
 #define FRAMES_CLOCK 0x080u                         /* two clocks: the start and the end of a picture's work */
 #define FRAMES_NOTE 0x100u                          /* 256 bytes for the console's answers */
-#define FRAMES_NOTED 0x0c0u                         /* ... a PS4 game: and which of its pictures it has finished */
-#define FRAMES_NOTES 0xc00u                         /* ... by sixteen small lists in turn, 32 bytes each */
+#define FRAMES_READ 0x0c0u                          /* ... a PS4 game: and how far it has read in the queue that is ours alone */
 #define FRAMES_MADE 0x1000u                         /* what frames_build makes is to be put here */
 #define FRAMES_HEAD 0x40000u
 /* a picture as the screen wants it, 32 bits a pixel; and the whole block for frame generation with `count` pictures of ours, and what the work needs */
@@ -55,7 +54,7 @@ int frames_alone(uint32_t width, uint32_t height, uint64_t base, const uint64_t 
 /* only the small picture (as for an old screen, 1280 x 480 at image[0], rows of `pitch` pixels), of compressed pictures: to see whether they are read the right way. Its place is where ours will be later */
 int frames_peek(uint32_t width, uint32_t height, uint64_t base, const uint64_t *picture, uint32_t count, int ten, const struct frames_tight *tight, unsigned char *made, struct frames *out);
 /* the same in a PS4 game, with the older chip's commands and shaders. tiled, neo: how its pictures lie (neo: as on a PS4 Pro); pitch: pixels from a row to the next */
-struct frames_old { uint32_t width, height, pitch; int tiled, neo, ten; };
+struct frames_old { uint32_t width, height, pitch; int tiled, neo, ten, beside; };      /* beside: the commands are for a queue beside the drawing (hook.h: fn_queue), which knows other words */
 int frames_crt_old(int look, const struct frames_old *as, uint64_t base, const uint64_t *picture, uint32_t count, unsigned char *made, struct frames *out);
 /* only the small panel, as frames_alone */
 int frames_alone_old(const struct frames_old *as, uint64_t base, const uint64_t *picture, uint32_t count, unsigned char *made, struct frames *out);

@@ -8,7 +8,7 @@ enum { MOST_WORDS = 8192, MOST_MARKS = 160 };
 
 /* A shader reaches its table by 32 bits of the address; the upper half stands in its code, in one place (s_mov_b32 s3, 2: tests/frames_test.c holds that against all of
  * them). So it can be made for any 4 GiB up to the 64th: what a game leaves free is not always in the third */
-enum { HEADS = FG_SHADERS + FRAMES_LOOKS + 1, PANEL_HEAD = HEADS - 1 };
+enum { HEADS = FG_SHADERS + FRAMES_LOOKS + 2, PANEL_HEAD = HEADS - 2, OLD_HEAD };      /* (the last: one of a PS4 game, just to see whether it can be) */
 static union { struct ngs_header head; unsigned char bytes[512]; } heads[HEADS];
 static const struct ngs_header *reach(int at, const unsigned char *file, const unsigned char *end, uint64_t base) {
     const struct ngs_header *const s = (const void *)file; const uint32_t hi = (uint32_t)(base >> 32); int places = 0;
@@ -22,7 +22,7 @@ static void put_code(unsigned char *to, const unsigned char *file, uint64_t base
     for (uint32_t i = 0; i + 4 <= s->code_bytes && i < 256; i += 4) { uint32_t w; memcpy(&w, to + i, 4); if ((w & 0xff80ffffu) == 0xbe800380u + s->address32_hi) { w = (w & ~0xffu) | (0x80u + (uint32_t)(base >> 32)); memcpy(to + i, &w, 4); return; } }
 }
 static const struct ngs_header *shader(int i) { return &heads[i].head; }
-struct making { struct ng_words w; uint32_t *first; uint32_t *marks; uint32_t marked, count; uint64_t base; int tight; uint32_t *tidied; };
+struct making { struct ng_words w; uint32_t *first; uint32_t *marks; uint32_t marked, count; uint64_t base; int tight; uint32_t *tidied; int beside; };
 /* The chip keeps its settings from one piece of work to the next, and most are the same for all of them: one that says what is known already goes. That is half of all the
  * words, and there are games whose lists have no room for more than 2048 at a time (Phantom Blade Zero). Only our own words are looked at, from the first on */
 static void tidy(struct making *m) {
@@ -100,7 +100,7 @@ int frames_build(uint32_t width, uint32_t height, uint64_t base, uint64_t far, c
     for (uint32_t r = 0; r < (count & 1 ? count * 2 : count); ++r) {
         const uint32_t now = r % count, c = count & 1 ? r / count : r & 1; image[FG_GAME + c].address = picture[now]; image[FG_GAME + (c ^ 1)].address = picture[(now + count - 1) % count]; image[FG_OURS + c].address = ours + (uint64_t)(own < count ? c : now) * whole;
         if (tight) { keys[c] = tight->keys[now]; keys[c ^ 1] = tight->keys[(now + count - 1) % count]; }
-        static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, tight != NULL, words }; struct frames_run *const run = &out->run[r];
+        static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, tight != NULL, words, 0 }; struct frames_run *const run = &out->run[r];
         keys_out(&m); barrier(&m);                  /* the game's own drawing is finished */
         for (int i = 0; i < plan.passes[c] + (int)each - 1; ++i) {
             const int more = i == plan.passes[c]; struct fg_pass one = plan.pass[c][more ? i - 1 : i]; const struct fg_pass *const p = &one; if (more) one.number[12].f = 2.f / 3.f; if (panel_on && p->shader == FG_BETWEEN) { const float scale = height < 1080 ? 2.f : (float)(height / 540); one.number[13].f = 16 * scale; one.number[14].f = (16 + PANEL_X) * scale; one.number[15].f = (16 + PANEL_Y) * scale; }      /* (it lies on the picture before: nothing is made from it) */ const struct ngs_header *const s = shader(p->shader); uint32_t entry[12]; const struct ngs_binding *b; unsigned found = 0;
@@ -160,7 +160,7 @@ static int smaller(int look, uint32_t width, uint32_t height, uint64_t base, uin
     }
     const size_t panel = UP(used, 256); const int over = panel_on && !peek; if (over) { used = panel + FRAMES_PANEL; if (used > FRAMES_HEAD - FRAMES_MADE) return FRAMES_ROOM; if (frames_panel_lay(base, here + panel, made + panel, height, ten)) return FRAMES_SHADER; out->panel = here + panel + PANEL_NUMBERS + 16; }
     for (uint32_t c = 0; c < count; ++c) {
-        static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, tight != NULL, words }; struct frames_run *const run = &out->run[c]; int e;
+        static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, tight != NULL, words, 0 }; struct frames_run *const run = &out->run[c]; int e;
         whole.address = picture[c]; keys_out(&m); barrier(&m); ng_emit_stamp(&m.w, base + FRAMES_CLOCK);          /* the game's own drawing is finished */
         if ((e = pass(&m, 0, code[0], &whole, &small, tight, tight ? tight->keys[c] : 0, made, &used))) return e;
         ng_emit_stamp(&m.w, base + FRAMES_CLOCK + 8); finish(&m); run->words_first = (uint32_t)(m.w.at - words); run->marks_first = m.marked;
@@ -189,7 +189,7 @@ int frames_alone(uint32_t width, uint32_t height, uint64_t base, const uint64_t 
     if (frames_panel_lay(base, here, made, height, ten)) return FRAMES_SHADER;
     out->panel = here + PANEL_NUMBERS + 16;
     for (uint32_t c = 0; c < count; ++c) {
-        static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, 0, words }; struct frames_run *const run = &out->run[c];
+        static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, 0, words, 0 }; struct frames_run *const run = &out->run[c];
         whole.address = picture[c]; barrier(&m); ng_emit_stamp(&m.w, base + FRAMES_CLOCK); ng_emit_stamp(&m.w, base + FRAMES_CLOCK + 8); finish(&m); run->words_first = (uint32_t)(m.w.at - words); run->marks_first = m.marked;
         ng_emit_stamp(&m.w, base + FRAMES_CLOCK); if (frames_panel_draw(&m.w, here, made, c, &whole, NULL, 0)) return FRAMES_ROOM;
         ng_emit_stamp(&m.w, base + FRAMES_CLOCK + 8); finish(&m); run->words_more = run->words_all = (uint32_t)(m.w.at - words); run->marks_more = run->marks_all = m.marked; run->raise = m.count;
@@ -219,14 +219,23 @@ uint64_t frames_old_at(const struct frames_old *as, uint32_t x, uint32_t y) {
 #define PACKET(op, body, compute) (0xc0000000u | (uint32_t)((body) - 1) << 16 | (uint32_t)(op) << 8 | (uint32_t)(compute) << 1)
 static void put_words(struct making *m, const uint32_t *w, size_t n) { if ((size_t)(m->w.end - m->w.at) < n) { m->w.overflow = 1; return; } memcpy(m->w.at, w, n * 4); m->w.at += n; }
 #define PUT(m, ...) do { const uint32_t put_[] = { __VA_ARGS__ }; put_words(m, put_, sizeof(put_) / 4); } while (0)
-static void old_note(struct making *m, uint64_t at, uint32_t kind) { PUT(m, PACKET(0x47, 5, 0), 0x528, (uint32_t)at, kind << 29 | (uint32_t)(at >> 32 & 0xffff), 0, 0); }     /* at the end of all work before it: kind 2 the counter, 3 the clock */
+static void old_note(struct making *m, uint64_t at, uint32_t kind) {
+    if (m->beside) PUT(m, PACKET(0x49, 6, 1), 0x528, kind << 29, (uint32_t)at, (uint32_t)(at >> 32), 0, 0);
+    else PUT(m, PACKET(0x47, 5, 0), 0x528, (uint32_t)at, kind << 29 | (uint32_t)(at >> 32 & 0xffff), 0, 0);
+}     /* at the end of all work before it: kind 2 the counter, 3 the clock */
 static void old_wait(struct making *m, uint64_t at) {                  /* everything before it is finished, and what comes behind sees it */
-    ++m->count; uint32_t *w = m->w.at; old_note(m, at, 2); if (!m->w.overflow) mark(m, w + 4);
+    ++m->count; uint32_t *w = m->w.at; old_note(m, at, 2); if (!m->w.overflow) mark(m, w + (m->beside ? 5 : 4));
     w = m->w.at; PUT(m, PACKET(0x3c, 6, 0), 0x13, (uint32_t)at, (uint32_t)(at >> 32), 0, 0xffffffffu, 10); if (!m->w.overflow) mark(m, w + 4);
 }
-static void old_fresh(struct making *m) { PUT(m, PACKET(0x58, 6, 0), 0x80c40000, 1, 0, 0, 0, 10); }        /* the shaders' caches: what is written goes to memory, what was read is forgotten */
+static void old_fresh(struct making *m) { PUT(m, PACKET(0x58, 6, 0), m->beside ? 0x00c40000 : 0x80c40000, m->beside ? 0xffffffffu : 1, 0, 0, 0, 10); }        /* the shaders' caches: what is written goes to memory, what was read is forgotten */
 /* All of the chip may work on it. A game sets that at the beginning of its own lists, but nothing says it still is so where ours stand alone: with none of its parts allowed the chip waits for ever */
 static void old_ready(struct making *m) { PUT(m, PACKET(0x76, 4, 1), 0x204, 0, 0, 0, PACKET(0x76, 4, 1), 0x215, 0x170, 0xffffffffu, 0xffffffffu, PACKET(0x76, 3, 1), 0x219, 0xffffffffu, 0xffffffffu); }
+/* The game's own work is finished, and what it drew is in memory. Beside the drawing there is nothing to wait for: a game that gets ours there has finished its picture before it asks for it */
+static void old_begin(struct making *m, uint64_t picture, uint64_t bytes) {
+    PUT(m, PACKET(0x46, 1, 0), 0x407); old_ready(m); old_wait(m, m->base + FRAMES_FENCE);
+    if (!m->beside) PUT(m, PACKET(0x58, 6, 0), 0x82003fc0, (uint32_t)(bytes >> 8), 0, (uint32_t)(picture >> 8), (uint32_t)(picture >> 40), 10);
+    old_fresh(m);
+}
 static void old_image(uint32_t t[8], uint64_t at, uint32_t width, uint32_t height, uint32_t pitch, int ten, int tiled, int neo) {
     t[0] = (uint32_t)(at >> 8); t[1] = (uint32_t)(at >> 40 & 0xff) | (ten ? 9u : 10u) << 20; t[2] = (width - 1) | (height - 1) << 14; t[3] = 4u | 5u << 3 | 6u << 6 | 7u << 9 | (tiled ? 10u : 8u) << 20 | 9u << 28; t[4] = (pitch - 1) << 13; t[5] = 0; t[6] = tiled && neo ? 1u << 24 : 0; t[7] = 0;
 }
@@ -246,10 +255,10 @@ static int old_pass(struct making *m, int look, uint64_t code, const struct old_
 }
 struct old_panel { uint64_t code, numbers; uint32_t scale; };     /* the small panel: numbers and dots once, a table for each picture it goes over */
 static int old_panel_lay(struct old_panel *p, uint64_t base, uint32_t height, int ten, unsigned char *made, size_t *used, size_t room, uint64_t *dots) {
-    const struct ngs_header *const s = (const void *)frames_old_shader[FG_SHADERS + 1]; const uint64_t here = base + FRAMES_MADE; if (ng_shader_check(frames_old_shader[FG_SHADERS + 1], (uint32_t)(frames_old_shader_end[FG_SHADERS + 1] - frames_old_shader[FG_SHADERS + 1])) || s->address32_hi != base >> 32) return FRAMES_SHADER;
+    const struct ngs_header *const s = (const void *)frames_old_shader[FG_SHADERS + 1]; const uint64_t here = base + FRAMES_MADE; if (!reach(OLD_HEAD, frames_old_shader[FG_SHADERS + 1], frames_old_shader_end[FG_SHADERS + 1], base)) return FRAMES_SHADER;
     const size_t code = UP(*used, 256), numbers = UP(code + s->code_bytes + 256, 64); if (numbers + 1040 > room) return FRAMES_ROOM;
     p->scale = height < 1080 ? 2 : height / 540; const struct { uint32_t left, top, scale; float light; } number = { p->scale * 16, p->scale * 16, p->scale, ten ? .58f : .9f };
-    memcpy(made + code, frames_old_shader[FG_SHADERS + 1] + s->header_bytes, s->code_bytes); memcpy(made + numbers, &number, sizeof(number)); p->code = here + code; p->numbers = here + numbers; *dots = here + numbers + 16; *used = numbers + 1040; return FRAMES_OK;
+    put_code(made + code, frames_old_shader[FG_SHADERS + 1], base); memcpy(made + numbers, &number, sizeof(number)); p->code = here + code; p->numbers = here + numbers; *dots = here + numbers + 16; *used = numbers + 1040; return FRAMES_OK;
 }
 static int old_panel_draw(struct making *m, const struct old_panel *p, const struct old_picture *to, unsigned char *made, size_t *used, size_t room) {
     const struct ngs_header *const s = (const void *)frames_old_shader[FG_SHADERS + 1]; const struct ngs_binding *const n = ng_shader_binding(s, 0), *const out = ng_shader_binding(s, 16); const size_t table = UP(*used, 64); uint32_t entry[8];
@@ -270,16 +279,15 @@ int frames_crt_old(int look, const struct frames_old *as, uint64_t base, const u
     struct old_picture small = { base + FRAMES_HEAD, look == FRAMES_LCD ? (as->width * 480 / as->height + 1) & ~1u : 1280, 480, 0, as->ten, 0, 0 }; small.pitch = UP(small.width, 64);
     out->image[0] = small.at; out->width = small.width; out->height = small.height; out->pitch = small.pitch; if (FRAMES_HEAD + (uint64_t)small.pitch * small.height * 4 > FRAMES_CRT_BYTES) return FRAMES_ROOM;
     for (int i = 0; i < 2; ++i) {
-        const int k = i ? look : 0; const struct ngs_header *const s = (const void *)frames_old_look[k]; if (ng_shader_check(frames_old_look[k], (uint32_t)(frames_old_look_end[k] - frames_old_look[k])) || s->address32_hi != base >> 32) return FRAMES_SHADER;
+        const int k = i ? look : 0; const struct ngs_header *const s = (const void *)frames_old_look[k]; if (!reach(OLD_HEAD, frames_old_look[k], frames_old_look_end[k], base)) return FRAMES_SHADER;
         used = UP(used, 256); if (used + s->code_bytes + 256 > room) return FRAMES_ROOM;
-        memcpy(made + used, frames_old_look[k] + s->header_bytes, s->code_bytes); code[i] = here + used; used += s->code_bytes + 256;
+        put_code(made + used, frames_old_look[k], base); code[i] = here + used; used += s->code_bytes + 256;
     }
     struct old_panel panel; if (panel_on) { const int e = old_panel_lay(&panel, base, as->height, as->ten, made, &used, room, &out->panel); if (e) return e; }
     for (uint32_t c = 0; c < count; ++c) {
-        static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, 0, NULL }; struct frames_run *const run = &out->run[c]; int e;
+        static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, 0, NULL, as->beside }; struct frames_run *const run = &out->run[c]; int e;
         const struct old_picture whole = { picture[c], as->width, as->height, as->pitch, as->ten, as->tiled, as->neo }; const uint64_t bytes = (uint64_t)as->pitch * UP(as->height, 128) * 4;
-        PUT(&m, PACKET(0x46, 1, 0), 0x407); old_ready(&m); old_wait(&m, base + FRAMES_FENCE);         /* the game's own work is finished, and what it drew is in memory */
-        PUT(&m, PACKET(0x58, 6, 0), 0x82003fc0, (uint32_t)(bytes >> 8), 0, (uint32_t)(picture[c] >> 8), (uint32_t)(picture[c] >> 40), 10); old_fresh(&m); old_note(&m, base + FRAMES_CLOCK, 3);
+        old_begin(&m, picture[c], bytes); old_note(&m, base + FRAMES_CLOCK, 3);
         if ((e = old_pass(&m, 0, code[0], &whole, &small, made, &used, room))) return e;
         old_note(&m, base + FRAMES_CLOCK + 8, 3); old_wait(&m, base + FRAMES_DONE); old_fresh(&m); run->words_first = (uint32_t)(m.w.at - words); run->marks_first = m.marked;
         if ((e = old_pass(&m, look, code[1], &small, &whole, made, &used, room))) return e;
@@ -298,9 +306,9 @@ int frames_alone_old(const struct frames_old *as, uint64_t base, const uint64_t 
     for (uint32_t i = 0; i < count; ++i) if (!picture[i] || (picture[i] & 0xff) || (as->tiled && picture[i] & 0x7fff) || picture[i] >> 40) return FRAMES_PLACE;
     struct old_panel panel; int e = old_panel_lay(&panel, base, as->height, as->ten, made, &used, room, &out->panel); if (e) return e;
     for (uint32_t c = 0; c < count; ++c) {
-        static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, 0, NULL }; struct frames_run *const run = &out->run[c];
+        static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, 0, NULL, as->beside }; struct frames_run *const run = &out->run[c];
         const struct old_picture whole = { picture[c], as->width, as->height, as->pitch, as->ten, as->tiled, as->neo }; const uint64_t bytes = (uint64_t)as->pitch * UP(as->height, 128) * 4;
-        PUT(&m, PACKET(0x46, 1, 0), 0x407); old_ready(&m); old_wait(&m, base + FRAMES_FENCE); PUT(&m, PACKET(0x58, 6, 0), 0x82003fc0, (uint32_t)(bytes >> 8), 0, (uint32_t)(picture[c] >> 8), (uint32_t)(picture[c] >> 40), 10); old_fresh(&m);
+        old_begin(&m, picture[c], bytes);
         old_note(&m, base + FRAMES_CLOCK, 3); old_note(&m, base + FRAMES_CLOCK + 8, 3); old_wait(&m, base + FRAMES_DONE); old_fresh(&m); run->words_first = (uint32_t)(m.w.at - words); run->marks_first = m.marked;
         if ((e = old_panel_draw(&m, &panel, &whole, made, &used, room))) return e;
         old_note(&m, base + FRAMES_CLOCK + 8, 3); old_wait(&m, base + FRAMES_DONE); old_fresh(&m); run->words_more = run->words_all = (uint32_t)(m.w.at - words); run->marks_more = run->marks_all = m.marked; run->raise = m.count;
@@ -345,15 +353,15 @@ int frames_build_old(const struct frames_old *as, int large, uint64_t base, uint
     for (int i = 0; i < FG_IMAGES; ++i) out->image[i] = image[i].at;
     out->width = large ? FRAMES_LARGE : 0; out->height = high; out->pitch = out->width; out->large = large ? larges : 0;
     for (int i = 0; i < FG_SHADERS + large; ++i) {
-        const struct ngs_header *const s = (const void *)frames_old_shader[i]; if (ng_shader_check(frames_old_shader[i], (uint32_t)(frames_old_shader_end[i] - frames_old_shader[i])) || s->address32_hi != base >> 32) return FRAMES_SHADER;
+        const struct ngs_header *const s = (const void *)frames_old_shader[i]; if (!reach(OLD_HEAD, frames_old_shader[i], frames_old_shader_end[i], base)) return FRAMES_SHADER;
         used = UP(used, 256); if (used + s->code_bytes + 256 > room) return FRAMES_ROOM;
-        memcpy(made + used, frames_old_shader[i] + s->header_bytes, s->code_bytes); code[i] = here + used; used += s->code_bytes + 256;
+        put_code(made + used, frames_old_shader[i], base); code[i] = here + used; used += s->code_bytes + 256;
     }
     const uint32_t alone = frames_old_alone(count); struct old_panel panel; if (panel_on) { const int e = old_panel_lay(&panel, base, large ? high : as->height, as->ten, made, &used, room, &out->panel); if (e) return e; }
     for (uint32_t r = 0; r < alone + (large || panel_on ? count : 0); ++r) {
         const int only = r >= alone; const uint32_t now = only ? r - alone : r % count, c = only ? 0 : count & 1 ? r / count : r & 1; image[FG_GAME + c].at = picture[now]; image[FG_GAME + (c ^ 1)].at = picture[(now + count - 1) % count]; image[FG_OURS + c].at = far + (uint64_t)(large ? 0 : now) * whole; size_t numbers; int e;
-        static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, 0, NULL }; struct frames_run *const run = &out->run[r]; const uint8_t colour = FG_COLOUR;
-        PUT(&m, PACKET(0x46, 1, 0), 0x407); old_ready(&m); old_wait(&m, base + FRAMES_FENCE); PUT(&m, PACKET(0x58, 6, 0), 0x82003fc0, whole >> 8, 0, (uint32_t)(picture[now] >> 8), (uint32_t)(picture[now] >> 40), 10); old_fresh(&m); old_note(&m, base + FRAMES_CLOCK, 3);      /* as in frames_crt_old */
+        static uint32_t words[MOST_WORDS], marks[MOST_MARKS]; struct making m = { { words, words + MOST_WORDS, 0 }, words, marks, 0, 0, base, 0, NULL, as->beside }; struct frames_run *const run = &out->run[r]; const uint8_t colour = FG_COLOUR;
+        old_begin(&m, picture[now], whole); old_note(&m, base + FRAMES_CLOCK, 3);
         for (int i = 0; i <= plan.passes[c]; ++i) {
             const int end = i == plan.passes[c]; const struct old_picture shown = large ? (struct old_picture){ larges + (uint64_t)(now + (end ? 0 : count)) * big, FRAMES_LARGE, high, FRAMES_LARGE, as->ten, as->tiled, as->neo } : image[(end ? FG_OURS : FG_GAME) + c];
             if (large && (!i || end)) {                        /* the game's own first, then the one in between */
