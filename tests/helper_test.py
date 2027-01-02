@@ -54,5 +54,41 @@ check(ask(b'LAUNCH PPSA00001 CRT4\n') == b'OK 0\n', 'with an old screen'); time.
 check(ask(b'LAUNCH PPSA00001 FG+\n') == b'OK 0\n' and ask(b'LAUNCH PPSA00001 FGX+\n')[:3] == b'ERR' and ask(b'LAUNCH +\n')[:3] == b'ERR', 'with the small panel'); time.sleep(1.2)
 check(ask(b'LAUNCH CUSA00002 FGS\n') == b'OK 0\n' and ask(b'LAUNCH CUSA00002 SGS+\n') == b'OK 0\n' and all(ask(b'LAUNCH '+w+b'\n')[:3] == b'ERR' for w in (b'PPSA00001 FGS', b'PPSA00001 SGS', b'CUSA00002 FGX', b'CUSA00002 SG')), 'larger pictures in a PS4 game, and only there'); time.sleep(1.2)
 check(ask(b'LAUNCH PPSA00001 LS\n')[:3] == b'ERR', 'a way that is gone is not taken')
+# nexHEN beside us, as its docs/ipc.md says: one command a connection, big-endian
+import threading
+check(ask(b'NEXHEN AUTO\n') == b'OK 0 gone\n', 'no nexHEN here')
+nex = f'{root}/data/nexHEN'; os.makedirs(nex); os.makedirs(f'{root}/system_tmp/nexHEN'); os.makedirs(f'{root}/data/veyamux', exist_ok=True); told = []; mark = f'{root}/data/veyamux/nexhen_120hz'
+def ini(on): open(nex+'/config.ini', 'w').write(f'; a note\n[general]\nmounts.external = false\nvideo.120hz       = {"true" if on else "false"}\npower.skip_rest = false\n')
+ini(True); check(ask(b'NEXHEN AUTO\n') == b'OK 0 gone\n', 'its files are there, but it does not run')
+door = socket.socket(); door.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); door.bind(('127.0.0.1', 9030)); door.listen(4); answer = [0]
+def nexhen():
+    while True:
+        try: s, _ = door.accept()
+        except OSError: return
+        b = b''
+        while c := s.recv(4096): b += c
+        if len(b) >= 4:
+            n, = struct.unpack('>I', b[5:9]); key = b[9:9+n]; told.append((struct.unpack('>I', b[:4])[0], b[4], key, b[9+n], b[10+n], len(b) == 11+n))
+            if not answer[0]: ini(b[10+n])
+            s.sendall(struct.pack('>I', answer[0]))
+        s.close()
+threading.Thread(target=nexhen, daemon=True).start()
+def wait(what, seconds=5):
+    end = time.time()+seconds
+    while time.time() < end and not what(): time.sleep(.05)
+    return bool(what())
+off, on = (3, 3, b'video.120hz', 2, 0, True), (3, 3, b'video.120hz', 2, 1, True)
+check(ask(b'NEXHEN AUTO\n') == b'OK 0 there\n' and not told, 'nexHEN runs: nothing is asked of it yet')
+open(nex+'/plugins.ini', 'w').write('; [PPSA00001]\n[PPSA00003]\n/data/a.prx\n\n[PPSA00003]\n[CUSA00002]\n/data/b.prx?autoload\n\n[PPSA00001]\n/data/c.prx\n')
+open(f'{root}/system_tmp/nexHEN/patches.txt', 'w').write('0123456789abcdef CUSA00010 60 FPS\n')
+began = time.time(); ask(b'LAUNCH PPSA00001 FG\n'); check(wait(lambda: told == [off]), 'its 120 Hz goes off before the game')
+check(wait(lambda: open(work+'/log').read().count('frame generation in PPSA00001') >= 3) and time.time()-began > 1.4, 'and it gets the time for that'); check(wait(lambda: told == [off, on]) and wait(lambda: not os.path.exists(mark)), 'and is on again after it')
+def itself(i, way=b''): ask(b'LAUNCH '+i+way+b'\n'); wait(lambda: open(work+'/log').read().rstrip().split('\n')[-1].find(f' in {i.decode()}') > 0, 4); time.sleep(.3); return f'starts something in {i.decode()} itself' in open(work+'/log').read()
+ini(False); told.clear()
+check([itself(b'PPSA00001', b' FG'), itself(b'PPSA00003', b' FG'), itself(b'CUSA00002', b' FGS'), itself(b'CUSA00010', b' FGS')] == [False, True, True, True] and not told, 'which games it starts something in: a plugin that loads by itself, or a patch')
+open(nex+'/plugins.ini', 'w').write('[DEFAULT]\n/data/c.prx?autoload\n'); check(itself(b'PPSA00001', b' FG'), 'or a plugin for all of them')
+ini(True); answer[0] = 1; told.clear(); ask(b'LAUNCH PPSA00003\n'); check(wait(lambda: told == [off]) and wait(lambda: not os.path.exists(mark)), 'it says no: then it stays as it is'); time.sleep(1.5); answer[0] = 0
+ask(b'NEXHEN OFF\n'); told.clear(); ask(b'LAUNCH PPSA00003\n'); time.sleep(1.5); check(not told, 'not to be minded: it is left alone')
+open(mark, 'w').close(); check(wait(lambda: told == [on] and not os.path.exists(mark), 4), 'what an earlier helper left off is put back'); door.close()
 check(ask(b'STOP\n') == b'OK 0\n' and p.wait(3) == 0, 'it ends when a newer one is to take over')
 p.kill(); sys.exit(bad != 0)

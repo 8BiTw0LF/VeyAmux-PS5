@@ -560,6 +560,23 @@ OLD static uint64_t old_refreshes(uint64_t handle, uint64_t to, uint64_t c, uint
 }
 
 /* ---- the few lines that get memory for all of that (hook.h: hook_ask) */
+/* the guard at the first call (hook.h) */
+#define GUARD __attribute__((section("vey_guard"), noinline, used))
+extern const unsigned char __start_vey_guard[], __stop_vey_guard[];
+struct guard { uint64_t magic, to, fn_flex, code, ticks; volatile uint64_t at; volatile uint32_t state; volatile int32_t said; };
+GUARD static uint64_t guard_first(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f) {
+    struct guard *const s = (struct guard *)ours(); uint32_t nobody = GUARD_WAITS_FOR_IT;
+    if (__atomic_compare_exchange_n(&s->state, &nobody, GUARD_HOLDS, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
+        const uint64_t from = __builtin_ia32_rdtsc();
+        while (s->state != GUARD_OPEN && __builtin_ia32_rdtsc() - from < s->ticks) {
+            if (s->state == GUARD_ASKED) { void *there = 0; s->said = ((flex_fn)s->fn_flex)(&there, HOOK_ASK_BYTES, 3, 0); s->at = s->said ? 0 : (uint64_t)there; s->state = GUARD_HAS_ROOM; }
+            __builtin_ia32_pause();
+        }
+        if (s->state != GUARD_OPEN) s->state = GUARD_LEFT;
+    }
+    return ((flip_fn)s->to)(a, b, c, d, e, f);
+}
+
 #define ASK __attribute__((section("vey_ask"), noinline, used))
 extern const unsigned char __start_vey_ask[], __stop_vey_ask[];
 struct asker { uint64_t fn_flex, fn_sleep, was; volatile uint64_t go, at; volatile uint32_t state; volatile int32_t said; };        /* state: 0 not called yet, 1 it has memory and waits, 2 go on */
@@ -768,6 +785,49 @@ int hook_enter(pid_t game, const struct hook_place *at, uint64_t *data, int *det
     ours_too.from = ours_too.to = 0; if (step != HOOK_IN) { lock(game, notes, sizeof(s), wrote); if (opened) lock(game, there, size, was); }
     hook_free(game);
     return step;
+}
+#define GUARD_MAGIC 0x6472617567796576ull
+#define GUARD_TICKS 1600000ull                      /* the console's clock, a millisecond: 1.6 GHz */
+static void small_first(struct hook_room *to, const struct hook_room *from, int most) {
+    int n = 0; memset(to, 0, (size_t)most * sizeof(*to)); for (; n < most && from[n].size; ++n) { int k = n; for (; k && to[k - 1].size > from[n].size; --k) to[k] = to[k - 1]; to[k] = from[n]; }
+}
+int hook_guard(pid_t game, const struct hook_place *at, unsigned ms, uint64_t *guard, int *detail) {
+    static const char *const kernel[] = { "libkernel.sprx", "libkernel_sys.sprx", "libkernel_web.sprx", NULL }; const size_t size = (size_t)(__stop_vey_guard - __start_vey_guard);
+    struct hook_room code_in[HOOK_OPEN] = { { 0, 0 } }, data_in[HOOK_OPEN] = { { 0, 0 } }, open[HOOK_OPEN]; unsigned char code[512]; struct guard s; int step = HOOK_BIG, marks = 0, was; seen[0] = 0; *detail = (int)size; if (size > sizeof(code)) return HOOK_BIG;
+    small_first(code_in, at->code, HOOK_ROOMS); small_first(data_in, at->data, HOOK_ROOMS); small_first(open, at->open, HOOK_OPEN); memset(&s, 0, sizeof(s)); s.magic = GUARD_MAGIC; s.ticks = ms * GUARD_TICKS; s.fn_flex = function(game, kernel, "sceKernelMapFlexibleMemory");
+    ours_too.from = ours_too.to = 0; uint64_t there = among(game, code_in, PROT_EXEC, size, 1, &step, detail);
+    if (!there) { there = among(game, open, PROT_READ, size, 1, &step, detail); if (!there) return step; if (unlock(game, there, size, PROT_READ | PROT_WRITE | PROT_EXEC, &was) != 0) { *detail = 0x100 | was; return HOOK_CODE; } }
+    ours_too.from = there - 64; ours_too.to = there + size + 64; uint64_t notes = among(game, data_in, PROT_WRITE, sizeof(s), 0, &step, detail); if (!notes) { notes = among(game, open, PROT_READ, sizeof(s), 0, &step, detail); if (notes && unlock(game, notes, sizeof(s), PROT_READ | PROT_WRITE, &was) != 0) notes = 0; }
+    ours_too.from = ours_too.to = 0; if (!notes) return step == HOOK_BIG ? HOOK_DATA : step;
+    memcpy(code, __start_vey_guard, size); for (size_t b = 0; b + 8 <= size; ++b) { uint64_t v; memcpy(&v, code + b, 8); if (v == PLACEHOLDER) { memcpy(code + b, &notes, 8); ++marks; } }
+    *detail = marks; if (marks != 1) return HOOK_BIG;
+    s.code = there + ((uint64_t)(uintptr_t)guard_first - (uint64_t)(uintptr_t)__start_vey_guard);
+    *detail = 0; if (put(game, notes, &s, sizeof(s)) != 0 || put(game, there, code, size) != 0) return HOOK_WRITE;
+    *guard = notes; return HOOK_IN;
+}
+static int guard_get(pid_t game, uint64_t guard, struct guard *s) { return guard && hook_alive(game) && get(game, guard, s, sizeof(*s)) == 0 && s->magic == GUARD_MAGIC; }
+int hook_guard_set(pid_t game, uint64_t guard, uint64_t slot, uint64_t to) {
+    struct guard s; uint64_t now = 0; if (!guard_get(game, guard, &s) || put(game, guard + offsetof(struct guard, to), &to, 8) != 0) return -1;
+    if (!s.fn_flex) { static const char *const kernel[] = { "libkernel.sprx", "libkernel_sys.sprx", "libkernel_web.sprx", NULL }; s.fn_flex = function(game, kernel, "sceKernelMapFlexibleMemory"); put(game, guard + offsetof(struct guard, fn_flex), &s.fn_flex, 8); }
+    if (get(game, slot, &now, 8) != 0 || now != to) return -1;
+    return put(game, slot, &s.code, 8);
+}
+int hook_guard_at(pid_t game, uint64_t guard) { struct guard s; return guard_get(game, guard, &s) ? (int)s.state : GUARD_LEFT; }
+int hook_guard_room(pid_t game, uint64_t guard, uint64_t *room) {
+    struct guard s; const uint32_t ask = GUARD_ASKED; if (!guard_get(game, guard, &s) || s.state != GUARD_HOLDS || !s.fn_flex || put(game, guard + offsetof(struct guard, state), &ask, 4) != 0) return 0;
+    for (int i = 0; i < 200; ++i) { if (!guard_get(game, guard, &s) || s.state == GUARD_HAS_ROOM) break; usleep(500); }
+    if (s.state != GUARD_HAS_ROOM || s.said || !s.at || s.at & 0x3fff) return 0;
+    if (kernel_mprotect(game, (intptr_t)s.at, HOOK_ASK_BYTES, PROT_READ | PROT_WRITE | PROT_EXEC) != 0 || !(kernel_get_vmem_protection(game, (intptr_t)s.at, HOOK_ASK_BYTES) & PROT_EXEC)) return 0;
+    *room = s.at; return 1;
+}
+int hook_guard_go(pid_t game, uint64_t guard, uint64_t slot) {
+    struct guard s; const uint32_t on = GUARD_OPEN; uint64_t now = 0; int e = 0; if (!guard_get(game, guard, &s)) return -1;
+    if (s.to && get(game, slot, &now, 8) == 0 && now == s.code) e = put(game, slot, &s.to, 8);
+    return put(game, guard + offsetof(struct guard, state), &on, 4) | e;
+}
+void hook_guard_clean(pid_t game, uint64_t guard) {
+    struct guard s; static const unsigned char none[512]; const size_t size = (size_t)(__stop_vey_guard - __start_vey_guard); if (!guard_get(game, guard, &s) || s.state == GUARD_HOLDS || s.state == GUARD_ASKED || s.state == GUARD_HAS_ROOM) return;
+    usleep(20000); put(game, s.code - ((uint64_t)(uintptr_t)guard_first - (uint64_t)(uintptr_t)__start_vey_guard), none, size); put(game, guard, none, sizeof(s));       /* (by then its thread is long out of it) */
 }
 static int all_to(pid_t game, const uint64_t slots[HOOK_SLOTS], uint64_t to) { int e = 0; for (int i = 0; i < HOOK_SLOTS && slots[i]; ++i) e |= put(game, slots[i], &to, 8); return e; }
 int hook_ask(pid_t game, const struct hook_place *at, uint64_t *asker, int *detail) {

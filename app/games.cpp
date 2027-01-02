@@ -33,7 +33,9 @@ void Games::push(Job job, bool first) {
       if (!thread_.joinable()) thread_ = std::thread([this] { run(); }); }
     cv_.notify_one();
 }
-void Games::refresh() { { std::lock_guard l(m_); if (state_ != State::Ready) state_ = State::Looking; } push({ 0, "" }, true); }
+void Games::refresh() { { std::lock_guard l(m_); if (state_ != State::Ready) state_ = State::Looking; } push({ 3, "" }, true); push({ 0, "" }, true); }      // (the list first; then a helper that has just begun is told)
+void Games::nexhen(bool on) { { std::lock_guard l(m_); nexhen_ = on; } push({ 3, "" }, true); }
+bool Games::nexhenThere() { std::lock_guard l(m_); return nexhenThere_; }
 void Games::start(const std::string &id, int way, bool panel) { { std::lock_guard l(m_); launch_ = Launch::Asked; why_.clear(); } push({ 2, id, way, panel }, true); }
 void Games::want(const std::string &id) {
     { std::lock_guard l(m_);
@@ -140,6 +142,10 @@ void Games::run() {
             int fast = 0, slow = 0; for (const Game &g : games) if (!veyd_ps4(g.id.c_str()) && g.screen >= 0) ++(g.only60() ? slow : fast);
             logLine("games: %s, %zu found; %d PS5 games ask for 120 Hz themselves, %d do not (VeyAmux does it for them)", ok ? "listed" : head.empty() ? "no helper" : head.c_str(), games.size(), fast, slow);
             if (ok) games_ = std::move(games);
+        } else if (job.kind == 3) {
+            bool on; { std::lock_guard l(m_); on = nexhen_; }
+            const bool there = ask(on ? "NEXHEN AUTO" : "NEXHEN OFF", head, nullptr) && head == "OK 0 there";
+            std::lock_guard l(m_); if (there && !nexhenThere_) logLine("nexHEN runs beside VeyAmux (%s)", on ? "minded" : "not minded"); nexhenThere_ = there;
         } else if (job.kind == 1) {
             if (job.id.compare(0, 5, "file:") == 0) {  // (a picture people put beside their own game)
                 std::ifstream f(job.id.substr(5), std::ios::binary);

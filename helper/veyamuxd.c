@@ -42,6 +42,10 @@ static int pending_ticks, pending_fg, pending_panel;                /* pending_f
 static void note(const char *format, ...) __attribute__((format(printf, 1, 2)));
 static void note(const char *format, ...) { va_list a; va_start(a, format); printf("[veyamuxd] "); vprintf(format, a); printf("\n"); va_end(a); fflush(stdout); }
 
+#include "nexhen.h"
+/* while no game runs */
+static void nexhen_rest(void) { static int wait; if (wait) { --wait; return; } if (!pending[0] && nexhen_back()) wait = 30; }
+
 #ifndef VEYD_HOST
 /* libSceSystemService and libSceUserService, through the SDK's stubs */
 typedef struct { uint32_t size; int32_t user_id; uint32_t app_opt; uint64_t crash_report; uint64_t check_flag; } launch_param;
@@ -99,7 +103,7 @@ static pid_t process(const char *id) {              /* the game with this title 
     free(all); return found;
 }
 enum { FG_OFF, FG_START, FG_LINK, FG_ASK, FG_SET, FG_RUNS };
-static struct { char id[VEYD_TITLE + 1]; int vast, look_of, state, tries, waits, said, again, placed, searched, gives, queues; unsigned ms, age, next, look; uint64_t asker; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; int busy; } fg;
+static struct { char id[VEYD_TITLE + 1]; int vast, look_of, state, tries, waits, said, again, placed, searched, gives, queues; unsigned ms, age, next, look; uint64_t asker; pid_t game; struct hook_place at; uint64_t data; uint32_t flips; int busy; uint64_t guard, guard_slot; int guarded, guard_was, cleaned; unsigned guard_until; } fg;
 static int room_of(const char *id, const char *file, uint64_t base, struct hook_place *at, int *codes, int *datas) {     /* from the head of the file */
     static const char *const places[] = { "/mnt/sandbox/%s_000/app0/%s", "/mnt/sandbox/%s_001/app0/%s", "/system_ex/app/%s/%s", "/user/app/%s/%s" };
     int said = -9;
@@ -129,7 +133,13 @@ static int console_is(pid_t game, uint64_t at, const char *name) {
 }
 static uint64_t console_has(pid_t game, const char *name) { char module[64]; return imports_function(game, name, module); }
 static void console_names(void) { static const char *const words[] = { "Gnm", "VideoOut", "Agc", "kernel", NULL }; char text[400]; imports_consoles(fg.game, words, text, sizeof(text)); record("fg: the console's libraries here:%s", text); }
-static void fg_end(const char *why, int number) { record("fg: %s (%d)", why, number); fg.state = FG_OFF; }
+/* the guard (hook.h) is let go: the game goes on, whatever has become of it */
+static void fg_unguard(void) {
+    static const char *const was[] = { "ours was in before it came there", "it waited there for ours", "nobody waited", "it waited there for ours", "it waited there for ours, and gave it room", "it went on by itself" };
+    if (!fg.guard) return; const int at = hook_guard_at(fg.game, fg.guard), went = hook_guard_go(fg.game, fg.guard, fg.guard_slot); fg.guard_was = at;
+    record("fg: the game's first call, %u ms after it was seen: %s (%d)", fg.age, at >= 0 && at <= GUARD_LEFT ? was[at] : "?", went); fg.guard = 0;
+}
+static void fg_end(const char *why, int number) { fg_unguard(); record("fg: %s (%d)", why, number); fg.state = FG_OFF; }
 static const char *const looks[] = { "frame generation", "CRT-Geom", "CRT-Lottes", "CRT-Easymode", "zfast-CRT", "LCD" };
 /* Games that need all of the memory themselves: they stayed dark when frame generation took some of it before them. The next time they are left alone */
 #define FULL "/data/veyamux/full_memory.txt"
@@ -145,6 +155,10 @@ static const struct { char id[2][VEYD_TITLE + 1]; const char *version; uint64_t 
 static int account_bad(const char *id) { char line[32]; int found = 0; FILE *f = fopen(FULL, "r"); while (f && fgets(line, sizeof(line), f)) found |= strncmp(line, id, VEYD_TITLE) == 0 && strstr(line, " pool"); if (f) fclose(f); return found; }
 static void set_account_bad(const char *id) { FILE *f = fopen(FULL, "a"); if (!f) return; fprintf(f, "%s pool\n", id); fclose(f); chmod(FULL, 0666); }
 
+/* games that ended at once after they had waited at the guard: they start as before from then on */
+#define NO_GUARD "/data/veyamux/no_guard.txt"
+static int guard_bad(const char *id) { char line[32]; int found = 0; FILE *f = fopen(NO_GUARD, "r"); while (f && fgets(line, sizeof(line), f)) found |= strncmp(line, id, VEYD_TITLE) == 0; if (f) fclose(f); return found; }
+static void set_guard_bad(const char *id) { FILE *f = fopen(NO_GUARD, "a"); if (!f) return; fprintf(f, "%s\n", id); fclose(f); chmod(NO_GUARD, 0666); }
 #define TIGHT "/data/veyamux/tight_memory.txt"
 #define TIGHT_CUT (256ull << 20)
 static int is_tight(const char *id) { char line[32]; int found = 0; FILE *f = fopen(TIGHT, "r"); while (f && fgets(line, sizeof(line), f)) if (strncmp(line, id, VEYD_TITLE) == 0 && found >= 0) found = strstr(line, " left") ? -1 : 1; if (f) fclose(f); return found; }      /* (older versions wrote " firm", " no", " never" and " alone" for ways that are gone or took more) */
@@ -219,22 +233,43 @@ static void fg_names(const struct import *all, int n) {      /* what the game us
 /* the program is there within moments; then the console fills its pointers in. A game whose engine is a module of its own calls the console from there; and one
  * whose own code cannot be read has such modules too, with room behind theirs */
 static void fg_in(int e, int detail);
+static int fg_held(void) { const int at = fg.guard ? hook_guard_at(fg.game, fg.guard) : GUARD_LEFT; return at == GUARD_HOLDS || at == GUARD_HAS_ROOM; }
+/* a guard at the first call of the game's own program, put there while the console still fills in its pointers */
+static void fg_guard(const struct import *all, int n) {
+    static struct hook_place at; const struct import *first = NULL; int codes = 0, datas = 0, detail = 0; uint64_t to = 0, guard = 0; if (guard_bad(fg.id)) { record("fg: no guard at its first call (%s)", NO_GUARD); return; }
+    if (nexhen_auto && nexhen_there() && nexhen_starts(fg.id)) { record("fg: nexHEN starts something in this game itself: the start is left to it"); return; }
+    for (int i = 0; i < n; ++i) if (!all[i].system && all[i].slot && (all[i].kind == FLIP_FIRST || (all[i].kind == FLIP_FIRST + 1 && !first))) first = &all[i];
+    if (!first) return;
+    memset(&at, 0, sizeof(at)); ++fg.waits; room_of(fg.id, "eboot.bin", first->base, &at, &codes, &datas); --fg.waits;       /* (waits: that look is not for the log) */
+    const int e = hook_guard(fg.game, &at, 3000, &guard, &detail); if (e != HOOK_IN) { record("fg: no guard at its first call (%d, %x; %s)", e, (unsigned)detail, hook_seen()); return; }
+    for (int i = 0; i < 2000 && hook_alive(fg.game); ++i) { if (careful_read(fg.game, first->slot, &to, 8) == 0 && to && (to < first->base || to >= first->base + first->size)) break; to = 0; usleep(200); }
+    if (!to || hook_guard_set(fg.game, guard, first->slot, to) != 0) { record("fg: no guard at its first call: its pointer leads to %llx", (unsigned long long)to); hook_guard_clean(fg.game, guard); return; }
+    fg.guard = guard; fg.guard_slot = first->slot; fg.guard_until = fg.age + (first->linked ? 300 : 1000);        /* (if it was filled in before we looked, the game may be past it) */
+}
+/* the game waits at the guard, and its own room is too small: it gets memory, and ours goes in there */
+static int fg_roomy(int *e, int *detail) {
+    uint64_t room = 0; if (!fg_held() || !hook_guard_room(fg.game, fg.guard, &room)) return 0;
+    memset(fg.at.code, 0, sizeof(fg.at.code)); memset(fg.at.data, 0, sizeof(fg.at.data)); memset(fg.at.open, 0, sizeof(fg.at.open)); fg.at.code[0] = (struct hook_room){ room, HOOK_ASK_BYTES / 4 }; fg.at.data[0] = (struct hook_room){ room + HOOK_ASK_BYTES / 4, HOOK_ASK_BYTES / 4 };
+    record("fg: its own room is too small (%d; %s); it got more at %llx before it began", *e, hook_seen(), (unsigned long long)room); *e = hook_enter(fg.game, &fg.at, &fg.data, detail); return 1;
+}
 static void fg_link(void) {
     static struct import all[64]; struct own own[24]; int modules, detail = 0, n = imports_find(fg.game, all, 64, &modules, IMPORTS_PROGRAM), there; if (n < 0) return;
     if (fg.age < fg.next) return;
     if (!fg.placed) { fg_place(); if (fg.placed || fg.age < 2000) return; }      /* (then the tables are read anew) */
+    if (!fg.guarded) { fg.guarded = 1; fg_guard(all, n); if (fg.guard && (n = imports_find(fg.game, all, 64, &modules, IMPORTS_PROGRAM)) < 0) return; }
     there = fg_slots(all, n);
-    if (there == 1 && fg.age < 1500) return;       /* (longer than that: it is not a pointer at all) */
+    if (there == 1 && fg.age < 1500 && !fg_held()) return;       /* (longer than that: it is not a pointer at all) */
     if (there != 2) {                                   /* (the list of modules changes while a game starts, so two looks have to agree) */
         static struct import again[64]; int m2 = 0; fg.next = fg.age + 150;
         n = imports_find(fg.game, all, 64, &modules, IMPORTS_OWN); if (n < 0 || imports_find(fg.game, again, 64, &m2, IMPORTS_OWN) != n || m2 != modules || memcmp(all, again, (size_t)n * sizeof(*all)) != 0) return;
         there = fg_slots(all, n); if (there != 2 && fg.searched < 20) { n = fg_search(all, n, 64); there = fg_slots(all, n); if (there != 2) fg.next = fg.age + (fg.searched < 8 ? 100 : 1000); }
+        if (there != 2 && fg_held()) fg_unguard();  /* (what it calls comes later: it has to go on for that) */
         if (there != 2) { if (fg.age > 19000) { fg_names(all, n); fg_end("this game shows its picture in a way that is not supported yet", modules); } return; }
         if (!fg.tries) record("fg: the game calls the console from a module of its own (%d looked at)", modules);
     }
     if (!fg.waits && !fg.tries) { char by[300] = ""; size_t m = 0; for (int i = 0; i < n && m < sizeof(by); ++i) if (all[i].kind == FLIP_RATE || all[i].kind == FLIP_STATUS || all[i].kind == FLIP_PENDING || (all[i].kind >= FLIP_WAITS && all[i].kind < FLIP_ALSO)) m += (size_t)snprintf(by + m, sizeof(by) - m, " %s", import_names[all[i].kind] + 11);
         record("fg: going into process %d; it keeps time by%s", (int)fg.game, by[0] ? by : " nothing that is known");
-        by[0] = 0; m = 0; for (int i = 0; i < n && m < sizeof(by); ++i) if (all[i].kind >= FLIP_ALSO || (all[i].kind >= FLIP_MEMORY && all[i].kind < FLIP_PENDING)) m += (size_t)snprintf(by + m, sizeof(by) - m, " %s", import_names[all[i].kind] + 3);
+        by[0] = 0; m = 0; for (int i = 0; i < n && m < sizeof(by); ++i) if ((all[i].kind >= FLIP_ALSO && all[i].kind < FLIP_FIRST) || (all[i].kind >= FLIP_MEMORY && all[i].kind < FLIP_PENDING)) m += (size_t)snprintf(by + m, sizeof(by) - m, " %s", import_names[all[i].kind] + 3);
         record("fg: its memory and commands:%s", by[0] ? by : " nothing that is known"); if (fg.at.kind == HOOK_OLD) console_names(); hook_finds(console_is, console_has); }
     if (!fg.at.code[0].size || !fg.at.data[0].size || fg.waits) {
         int codes = 0, datas = 0, found = 0, said = -9; memset(fg.at.code, 0, sizeof(fg.at.code)); memset(fg.at.data, 0, sizeof(fg.at.data)); memset(fg.at.open, 0, sizeof(fg.at.open));
@@ -243,7 +278,12 @@ static void fg_link(void) {
         if ((!codes || !datas) && !fg.at.open[0].size) { fg_end("no room found in this game", said); return; }
     }
     fg_account(all, n); if (fg.at.book[0]) fg_slots(all, n);
-    const int e = hook_enter(fg.game, &fg.at, &fg.data, &detail);
+    int e = hook_enter(fg.game, &fg.at, &fg.data, &detail);
+    if (e == HOOK_CODE || e == HOOK_DATA || e == HOOK_WAIT) {
+        if (fg.guard && hook_guard_at(fg.game, fg.guard) == GUARD_WAITS_FOR_IT && fg.age < fg.guard_until) { fg.next = fg.age + 10; return; }      /* (the game is not there yet: it can give room then) */
+        if (!fg_roomy(&e, &detail) && fg.guard) { const uint64_t guard = fg.guard; fg_unguard(); if (!fg.cleaned++) { hook_guard_clean(fg.game, guard); e = hook_enter(fg.game, &fg.at, &fg.data, &detail); } }       /* (without the guard there is as much room as ever) */
+    }
+    if (e == HOOK_FUNCTIONS && fg_held()) fg_unguard();
     if (e == HOOK_BUSY) return;                     /* (another tool holds the game: after it) */
     if (e == HOOK_WAIT) { if (!fg.waits++) record("fg: waiting for the game's pages: %s", hook_seen()); fg.next = fg.age + 50; if (fg.waits >= 20) fg_end("there is no way in: no room that can be used", detail); return; }
     if (e == HOOK_FUNCTIONS) { ++fg.tries; if (fg.age < 6000) { fg.next = fg.age + 20; return; } for (int k = 0; k < 4; ++k) if (fg.at.slot[k][0]) { uint64_t to = 0; careful_read(fg.game, fg.at.slot[k][0], &to, sizeof(to)); record("fg:   pointer %d at %llx leads to %llx", k, (unsigned long long)fg.at.slot[k][0], (unsigned long long)to); } }     /* (not linked yet) */
@@ -263,6 +303,7 @@ static void fg_ask(void) {
     const int went = hook_go(fg.game, &fg.at, fg.asker); record("fg: it got room at %llx, and goes on: %d", (unsigned long long)fg.at.code[0].at, went); fg_in(e, detail);
 }
 static void fg_in(int e, int detail) {
+    fg_unguard();
     record("fg: process %d, %u ms after it was seen: step %d, %x, %d waits; %s", (int)fg.game, fg.age, e, (unsigned)detail, fg.waits, hook_seen());
     if (e != HOOK_IN) { fg_end("the game runs without it", e); return; }
     fg.state = FG_SET; fg.age = 0; fg.busy = 1; director_begin(fg.game, fg.data, fg.look_of, fg_told); director_files(fg_put); director_panel(pending_panel); director_known(known_of(fg.id));
@@ -310,7 +351,7 @@ static void gate_shut(void) { if (shell_is_open()) { gate_look(); record("120 Hz
 static void fg_step(unsigned ms) {
     static struct hook h;                           /* (as it was last seen) */
     if (fg.state != FG_SET && fg.state != FG_RUNS && (h.magic || h.sets)) memset(&h, 0, sizeof(h));
-    if (fg.state == FG_OFF) { static unsigned rest; if ((rest += ms) >= 1000) { rest = 0; gate_shut(); } return; }
+    if (fg.state == FG_OFF) { static unsigned rest; if ((rest += ms) >= 1000) { rest = 0; gate_shut(); nexhen_rest(); } return; }
     fg.ms += ms; fg.age += ms;
     if (fg.state == FG_START) {
         if ((fg.game = process(fg.id)) > 0) { fg.state = FG_LINK; fg.age = 0; } else if (fg.age > 40000) fg_end("the game did not start", 0);
@@ -320,7 +361,7 @@ static void fg_step(unsigned ms) {
         if (!hook_alive(fg.game)) {                 /* (Grand Theft Auto IV: a small program first, which starts the game itself) */
             if (fg.again >= 3) { fg_end("the game ended while it started, before anything was changed", fg.again); return; }
             if (!fg.again++) record("fg: process %d ended while it started; is there another?", (int)fg.game);
-            const struct hook_place was = fg.at; memset(&fg.at, 0, sizeof(fg.at)); fg.at.kind = was.kind; fg.at.cut = was.cut; fg.at.other_only = was.other_only; fg.at.early = was.early; fg.at.alone = was.alone; fg.at.want = was.want; fg.tries = fg.waits = 0; fg.next = 0; fg.age = 0; fg.state = FG_START;
+            const struct hook_place was = fg.at; memset(&fg.at, 0, sizeof(fg.at)); fg.at.kind = was.kind; fg.at.cut = was.cut; fg.at.other_only = was.other_only; fg.at.early = was.early; fg.at.alone = was.alone; fg.at.want = was.want; fg.guard = 0; fg.guarded = fg.cleaned = 0; fg.tries = fg.waits = 0; fg.next = 0; fg.age = 0; fg.state = FG_START;
         } else if (fg.age > 20000) { if (fg.waits) record("fg: %s", hook_seen()); fg_end("the game was not ready in time", fg.waits); } else fg_link();
         return;
     }
@@ -331,6 +372,7 @@ static void fg_step(unsigned ms) {
     fg.look = fg.ms = 0;
     if (!hook_alive(fg.game)) {
         record("fg: %s has ended after %u s", fg.id, fg.age / 1000); const int ran = fg.state == FG_RUNS; fg.state = FG_OFF; if (h.old) fg_sent(&h);
+        if (fg.age < 10000 && (fg.guard_was == GUARD_HOLDS || fg.guard_was == GUARD_HAS_ROOM || fg.guard_was == GUARD_LEFT)) { set_guard_bad(fg.id); record("fg: it ended at once after it had waited for us: the next time it is not held (%s)", NO_GUARD); }
         if (fg.asker && fg.age < 10000 && !h.sets) { set_full(fg.id, 1); record("fg: it ended with the memory it was asked for: from now on it starts without us (%s)", FULL); }
         if (fg.at.book[0]) { fg_asks(&h); if (fg.age < 10000 || director_dark() || (h.flips > 600 && h.freed && !h.booked)) { set_account_bad(fg.id); record("fg: %s: from now on nothing of the graphics memory is taken (%s)", h.freed && !h.booked ? "what should be its account does not look like one" : "not this way either", FULL); } return; }
         if (fg.at.other_only) { fg_asks(&h); if (fg.age < 10000 || director_dark()) { set_full(fg.id, 1); record("fg: not with the other kind of memory either: from now on it starts without frame generation (%s)", FULL); } return; }
@@ -360,12 +402,12 @@ static void fg_step(unsigned ms) {
     if (fg.said < 5) { if (fg.said < 2) fg.said = 2; if (fg.age / 1000 >= when[fg.said - 2]) { char t[64]; snprintf(t, sizeof(t), "after %u s, %u a second", fg.age / 1000, (h.flips - fg.flips) / (fg.age / 1000)); fg_say(t, &h); if (fg.said == 2 || fg.said == 3) fg_sent(&h); if (fg.at.other_only || fg.at.book[0]) fg_asks(&h); ++fg.said; } }
 }
 #else
-static void fg_begin(const char *id, int how) { note("%s in %s", how > 1 ? "an old screen" : how ? "frame generation" : "a screen of 120 Hz", id); }
+static void fg_begin(const char *id, int how) { if (nexhen_auto && nexhen_there() && nexhen_starts(id)) note("nexHEN starts something in %s itself", id); note("%s in %s", how > 1 ? "an old screen" : how ? "frame generation" : "a screen of 120 Hz", id); }
 static int fg_quick(void) { return 0; }
 static int fg_full(const char *id) { (void)id; return 0; }
 static void gate_open(const char *id) { note("120 Hz for %s", id); }
 static void gate_shut(void) { }
-static void fg_step(unsigned ms) { (void)ms; }
+static void fg_step(unsigned ms) { static unsigned rest; if (!pending[0] && (rest += ms) >= 1000) { rest = 0; nexhen_rest(); } }
 #endif
 
 static int valid(const char *id) {                  /* PPSA12345, CUSA12345: nothing that could leave the folder */
@@ -555,6 +597,7 @@ static void serve(int client) {
     if (strcmp(line, "HELLO") == 0) answer(client, "OK 0 veyamuxd " VEYD_VERSION "\n", NULL, 0);
     else if (strcmp(line, "LIST") == 0) list(client);
     else if (strcmp(line, "STOP") == 0) { answer(client, "OK 0\n", NULL, 0); stop = 1; }
+    else if (strcmp(line, "NEXHEN") == 0) { nexhen_auto = !id || strcmp(id, "OFF") != 0; answer(client, nexhen_there() ? "OK 0 there\n" : "OK 0 gone\n", NULL, 0); }
     else if (strcmp(line, "LAUNCH") == 0 && id && strlen(id) == VEYD_TITLE + 3 && strcmp(id + VEYD_TITLE, " FG") == 0 && (id[VEYD_TITLE] = 0, valid(id))) {
         snprintf(pending, sizeof(pending), "%s", id); pending_ticks = 0; pending_fg = 1;
         answer(client, "OK 0\n", NULL, 0); note("%s starts with frame generation when VeyAmux has closed", id);
@@ -617,15 +660,16 @@ int main(int argc, char **argv) {
         struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); const uint64_t now = (uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u;
         static uint64_t last; const unsigned gone = last ? (unsigned)(now - last) : 0; last = now; fg_step(gone > 2000 ? 0 : gone);   /* (rest mode does not count) */
         if (pending[0]) {                           /* wait until nothing runs in front, at most 20 s */
-            char id[32];
+            char id[32]; static char quiet[VEYD_TITLE + 1];
+            if (strcmp(quiet, pending) != 0) { strcpy(quiet, pending); if (nexhen_quiet()) pending_ticks = -6; }     /* (1.5 s: nexHEN takes its own out of the way) */
             if (!running(id, sizeof(id)) && ++pending_ticks >= 2) {
                 if ((pending_fg == 1 || pending_fg >= 10) && fg_full(pending)) pending_fg = 0;
                 char name[256]; const int screen = !title_of(pending, name, sizeof(name)); if (screen) gate_open(pending);      /* every game gets 120 Hz and a variable refresh rate; media apps are left alone */
                 const int said = launch(pending); note("start %s: 0x%08x", pending, (unsigned)said);
                 if ((pending_fg || screen) && said >= 0) fg_begin(pending, pending_fg);
-                pending[0] = 0;
+                pending[0] = quiet[0] = 0;
             }
-            else if (id[0] && ++pending_ticks > 80) { note("%s still runs: %s is not started", id, pending); pending[0] = 0; }
+            else if (id[0] && ++pending_ticks > 80) { note("%s still runs: %s is not started", id, pending); pending[0] = quiet[0] = 0; }
         }
     }
     gate_shut(); close(s); return 0;

@@ -80,6 +80,10 @@ int main(void) {
         uint64_t want[FLIP_KINDS][IMPORTS_TWINS] = { { 0 } }; unsigned read, dark; want[FLIP_GNM][0] = 0x812345678; n = imports_find(7, a, 8, &m, IMPORTS_PROGRAM); x = of(a, n, FLIP_GNM); struct own own[2]; const int mine = imports_own(7, own, 2);
         check(n == 1 && x && x->slot == P(&f[0].image[8]) && x->linked && mine == 1 && own[0].base == at && imports_search(7, want, a, 8, &read, &dark) == 1 && a[0].slot == P(&f[0].image[8]), "a program the console notes no place for"); imports_lowest(0);
     }
+    {   /* the first thing a program calls (hook.h: the guard) */
+        const char *const begins[] = { "bzQExy189ZI#A#B", "8G2LB+A3rzg#A#B" }; make(0, "/app0/eboot.bin", begins, 2); chain(1); f[0].calls[0] = (struct rel){ 64, 1ull << 32 | 7, 0 }; f[0].calls[1] = (struct rel){ 72, 2ull << 32 | 7, 0 }; f[0].image[8] = 0x812345678;
+        n = imports_find(7, a, 8, &m, IMPORTS_PROGRAM); x = of(a, n, FLIP_FIRST); const struct import *const y = of(a, n, FLIP_FIRST + 1); check(n == 2 && x && x->slot == P(&f[0].image[8]) && x->linked && y && y->slot == P(&f[0].image[9]) && !y->linked && !strcmp(import_names[FLIP_FIRST], "_init_env"), "the first two things a program calls, filled in or not yet");
+    }
     chain(0); check(imports_find(7, a, 8, &m, IMPORTS_ALL) == 0 && imports_find(8, a, 8, &m, IMPORTS_ALL) == -1, "no modules; no such process");
     return bad != 0;
 }

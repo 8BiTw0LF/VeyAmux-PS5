@@ -9,6 +9,7 @@
  *   LAUNCH <id> FGS, SGS -> in a PS4 game: frame generation and its pictures made as large as a 4K screen (SGSR 1), or only that
  *   ... FG+, ... CRT<n>+ -> the same, with a small panel over the picture: the game's pictures a second, all that are shown, and how evenly they come
  *   LAUNCH <id> CRT<1 to 5> -> the same, with an old screen instead (the numbers are app/crt_looks.h's): one or the other, never both
+ *   NEXHEN AUTO, OFF -> "OK 0 there" or "OK 0 gone": whether nexHEN runs beside us (nexhen.h), and whether to mind it
  *   STOP           -> "OK 0", and the helper ends, so that a newer one can take its place
  * An error is "ERR <why>". */
 #pragma once
@@ -16,7 +17,7 @@
 #define VEYD_TITLE 9u
 #define VEYD_LOADER_PORT 9021   /* the console's ELF loader */
 #define VEYD_SELF "PPSA99271"
-#define VEYD_VERSION "0.48"                        /* raise it whenever the helper changes, so VeyAmux loads the new helper */
+#define VEYD_VERSION "0.49"                        /* raise it whenever the helper changes, so VeyAmux loads the new helper */
 #define VEYD_MAX_BODY (16u * 1024u * 1024u)
 enum { OLD_FRAMES = 1, OLD_LARGE = 2, OLD_SCREEN = 4, OLD_ONLY = 8 };      /* what a PS4 game starts with: frame generation, large pictures; a screen of 120 Hz, and nothing but that (hook.h: want) */
 /* PS4 or PS5? By the beginning of the title id (playstationdev.wiki, psdevwiki.com) */

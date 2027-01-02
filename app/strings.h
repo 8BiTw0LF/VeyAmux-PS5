@@ -121,6 +121,8 @@ T(language, "Language", "Sprog", "Sprache", "Idioma", "Langue", "Språk", "Språ
 T(music, "Start music", "Startmusik", "Startmusik", "Música de inicio", "Musique d'accueil", "Startmusik", "Startmusikk", "Музыка")
 T(volume, "Music volume", "Musikkens lydstyrke", "Musiklautstärke", "Volumen de la música", "Volume de la musique", "Musikvolym", "Musikkvolum", "Громкость музыки")
 T(fpsPanel, "FPS panel in games", "FPS-panel i spil", "FPS-Anzeige in Spielen", "Panel de FPS en juegos", "Affichage des FPS en jeu", "FPS-panel i spel", "FPS-panel i spill", "Счётчик FPS в играх")
+T(withNexhen, "Work with nexHEN", "Samarbejd med nexHEN", "Mit nexHEN zusammenarbeiten", "Trabajar con nexHEN", "Coopérer avec nexHEN", "Samarbeta med nexHEN", "Samarbeid med nexHEN", "Работать вместе с nexHEN")
+T(nexhenRuns, "found", "fundet", "gefunden", "detectado", "détecté", "hittat", "funnet", "найден")
 T(moving, "Moving background", "Levende baggrund", "Bewegter Hintergrund", "Fondo animado", "Fond animé", "Rörlig bakgrund", "Levende bakgrunn", "Живой фон")
 T(hdrScreen, "HDR", "HDR", "HDR", "HDR", "HDR", "HDR", "HDR", "HDR")
 T(hdrClosed, "Set up", "Gør klar", "Einrichten", "Preparar", "Préparer", "Förbered", "Gjør klar", "Настроить")

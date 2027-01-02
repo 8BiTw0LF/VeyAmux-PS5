@@ -158,6 +158,17 @@ enum { HOOK_ASK_BYTES = 0x10000 };
 int hook_ask(pid_t game, const struct hook_place *at, uint64_t *asker, int *detail);
 int hook_asked(pid_t game, const struct hook_place *at, uint64_t asker, uint64_t *room);
 int hook_go(pid_t game, const struct hook_place *at, uint64_t asker);
+/* The guard: a few lines in place of the first function a program calls, before anything of its own has run. If everything else is in by then, the game never notices; if not, its thread waits there, `ms`
+ * at the most, and then goes on whatever happens. (That a game can be held that way, without stopping the process or touching its code: nexHEN, ItsJokerZz, GPL-3.0-or-later.) It may also be asked for
+ * memory while it waits, for a game with too little room of its own. hook_guard: HOOK_IN: the lines are in the game, in its smallest room that takes them; hook_guard_set: once the console has filled the
+ * pointer in, it leads to them. hook_guard_at: GUARD_...; hook_guard_room: 1: HOOK_ASK_BYTES that can be run; hook_guard_go: the pointer is the console's again, and nobody waits any more */
+enum { GUARD_WAITS_FOR_IT, GUARD_HOLDS, GUARD_OPEN, GUARD_ASKED, GUARD_HAS_ROOM, GUARD_LEFT };
+int hook_guard(pid_t game, const struct hook_place *at, unsigned ms, uint64_t *guard, int *detail);
+int hook_guard_set(pid_t game, uint64_t guard, uint64_t slot, uint64_t to);
+int hook_guard_at(pid_t game, uint64_t guard);
+int hook_guard_room(pid_t game, uint64_t guard, uint64_t *room);
+int hook_guard_go(pid_t game, uint64_t guard, uint64_t slot);
+void hook_guard_clean(pid_t game, uint64_t guard);      /* after that: its room is free again */
 int hook_look(pid_t game, uint64_t data, struct hook *out);     /* 1: it is ours and was read */
 int hook_send(pid_t game, uint64_t data, size_t at, const void *from, size_t size);    /* write a part of struct hook; 0: it is there */
 int hook_hold(pid_t game);                          /* 0: it stands still until hook_free; HOOK_BUSY, HOOK_STOP */

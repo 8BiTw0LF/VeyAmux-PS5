@@ -27,12 +27,14 @@ public:
     void forget(const std::string &id);                       // its picture is gone: want() fetches it again
     bool take(Picture &out);                                   // a picture that has arrived
     void start(const std::string &id, int way, bool panel = false);        // way: 0 as usual, 1 with frame generation, 1 + n with old screen n (crt_looks.h), then frame generation and SGSR 1, and SGSR 1 alone (app.h's Way...); panel: how many pictures a second, over the game
+    void nexhen(bool on);                                      // mind nexHEN, when it runs beside us (helper/nexhen.h)
+    bool nexhenThere();                                        // it was there when the helper was asked last
     enum class Launch { None, Asked, Accepted, Refused };
     Launch launch(std::string *why = nullptr);
     static constexpr int kPicture = 512;
 
 private:
-    struct Job { int kind; std::string id; int way = 0; bool panel = false; };   // 0 list, 1 picture, 2 start
+    struct Job { int kind; std::string id; int way = 0; bool panel = false; };   // 0 list, 1 picture, 2 start, 3 nexHEN
     void run();
     void push(Job job, bool first);
     bool wake();
@@ -47,7 +49,7 @@ private:
     State state_ = State::Looking;
     Launch launch_ = Launch::None;
     std::string why_;
-    bool quit_ = false;
+    bool quit_ = false, nexhen_ = true, nexhenThere_ = false;
 };
 
 bool sendToLoader(const std::string &path, const char *name, int *connection = nullptr);   // a payload of ours to the console's ELF loader
