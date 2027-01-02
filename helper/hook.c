@@ -816,7 +816,8 @@ int hook_guard_at(pid_t game, uint64_t guard) { struct guard s; return guard_get
 int hook_guard_room(pid_t game, uint64_t guard, uint64_t *room) {
     struct guard s; const uint32_t ask = GUARD_ASKED; if (!guard_get(game, guard, &s) || s.state != GUARD_HOLDS || !s.fn_flex || put(game, guard + offsetof(struct guard, state), &ask, 4) != 0) return 0;
     for (int i = 0; i < 200; ++i) { if (!guard_get(game, guard, &s) || s.state == GUARD_HAS_ROOM) break; usleep(500); }
-    if (s.state != GUARD_HAS_ROOM || s.said || !s.at || s.at & 0x3fff) return 0;
+    if (s.state != GUARD_HAS_ROOM || !guard_get(game, guard, &s) || s.said ||       /* (once more: the first look may have come while it was still writing, and a place read before it was there) */
+        !s.at || s.at & 0x3fff) return 0;
     if (kernel_mprotect(game, (intptr_t)s.at, HOOK_ASK_BYTES, PROT_READ | PROT_WRITE | PROT_EXEC) != 0 || !(kernel_get_vmem_protection(game, (intptr_t)s.at, HOOK_ASK_BYTES) & PROT_EXEC)) return 0;
     *room = s.at; return 1;
 }
@@ -842,7 +843,7 @@ int hook_ask(pid_t game, const struct hook_place *at, uint64_t *asker, int *deta
     *asker = notes; return HOOK_IN;
 }
 int hook_asked(pid_t game, const struct hook_place *at, uint64_t asker, uint64_t *room) {
-    struct asker s; if (get(game, asker, &s, sizeof(s)) != 0 || !s.state) return 0;
+    struct asker s; if (get(game, asker, &s, sizeof(s)) != 0 || !s.state || get(game, asker, &s, sizeof(s)) != 0) return 0;      /* (twice: the first look may have come while it was still writing) */
     if (all_to(game, at->slot[3], s.was)) return -1;
     if (s.state != 1 || s.at & 0x3fff) return -1;
     if (kernel_mprotect(game, (intptr_t)s.at, HOOK_ASK_BYTES, PROT_READ | PROT_WRITE | PROT_EXEC) != 0 || !(kernel_get_vmem_protection(game, (intptr_t)s.at, HOOK_ASK_BYTES) & PROT_EXEC)) return -1;

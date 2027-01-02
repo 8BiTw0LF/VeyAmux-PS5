@@ -167,7 +167,8 @@ static int memory(pid_t p) { char path[64]; snprintf(path, sizeof(path), "/proc/
 static int dead_at, writes;
 int mdbg_copyout(pid_t, intptr_t, void *, size_t); int mdbg_copyout(pid_t p, intptr_t a, void *to, size_t n) { return kernel_proc_copyout(p, a, to, n); }
 int kernel_mprotect(pid_t p, intptr_t a, size_t n, int may) { (void)p; return c->room && (uint64_t)a == c->room && n == HOOK_ASK_BYTES && may == 7 ? 0 : -1; }
-int kernel_proc_copyout(pid_t p, intptr_t a, void *to, size_t n) { const int f = memory(p); const ssize_t k = f < 0 ? -1 : pread(f, to, n, a); if (f >= 0) close(f); return k == (ssize_t)n ? 0 : -1; }
+static int halves;                                  /* a look in two halves, with time between them: what it reads last is newer */
+int kernel_proc_copyout(pid_t p, intptr_t a, void *to, size_t n) { const int f = memory(p); ssize_t k; if (halves && n > 48 && n < 128) { k = f < 0 ? -1 : pread(f, to, 48, a); usleep(300); if (k == 48) k += pread(f, (char *)to + 48, n - 48, a + 48); } else k = f < 0 ? -1 : pread(f, to, n, a); if (f >= 0) close(f); return k == (ssize_t)n ? 0 : -1; }
 int kernel_proc_copyin(pid_t p, const void *from, intptr_t a, size_t n) { if (++writes == dead_at) return -1; if ((uint64_t)a >> 32 == 2 || (uint64_t)a >> 32 == 3) torn = 1; const int f = memory(p); const ssize_t k = f < 0 ? -1 : pwrite(f, from, n, a); if (f >= 0) close(f); return k == (ssize_t)n ? 0 : -1; }
 int raw_get(pid_t p, uint64_t a, void *to, size_t n) { (void)p; (void)a; (void)to; (void)n; torn = 1; return -1; }
 int raw_put(pid_t p, uint64_t a, const void *from, size_t n) { (void)p; (void)a; (void)from; (void)n; torn = 1; return -1; }
@@ -224,7 +225,7 @@ static void play(const char *name, struct how how, uint32_t turns) {
         if (how.guard == 2) { e = hook_enter(p, &at, &where, &detail); if (hook_guard_go(p, guard, slot)) wrong("it was not let go"); }
         c->comes = 1; for (int k = 0; k < 2000 && hook_guard_at(p, guard) != (how.guard == 2 ? GUARD_OPEN : GUARD_HOLDS) && !c->began; ++k) usleep(500);
         if (how.guard == 1 || how.guard == 4) {
-            usleep(20000); if (c->began || c->firsts) wrong("it did not wait"); e = hook_enter(p, &at, &where, &detail); if (e != HOOK_CODE && e != HOOK_DATA) wrong("it had room"); const int got = hook_guard_room(p, guard, &room); if (got != (how.guard == 1)) wrong("room, or none");
+            usleep(20000); if (c->began || c->firsts) wrong("it did not wait"); e = hook_enter(p, &at, &where, &detail); if (e != HOOK_CODE && e != HOOK_DATA) wrong("it had room"); halves = 1; const int got = hook_guard_room(p, guard, &room); halves = 0; if (got != (how.guard == 1)) wrong("room, or none");
             if (got) { at.code[0] = (struct hook_room){ room, 0x4000 }; at.data[0] = (struct hook_room){ room + 0x4000, 0x4000 }; e = hook_enter(p, &at, &where, &detail); } if (hook_guard_go(p, guard, slot)) wrong("it was not let go");
         }
         for (int k = 0; k < 4000 && !c->began; ++k) usleep(500);
