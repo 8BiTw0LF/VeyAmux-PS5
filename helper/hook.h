@@ -32,7 +32,8 @@
 #define HOOK_VAST 0x40000000ull
 #define HOOK_ROOMY 0x4000000ull                     /* 64 MiB, if there are to be two of ours for one of the game's */
 #define HOOK_RESERVE_ALONE 0x100000ull              /* the panel alone takes 256 KiB */
-#define HOOK_LENT 0x2000000ull                      /* 32 MiB more than ours takes are put on the game's account */
+#define HOOK_LENT 0x2000000ull                      /* 32 MiB more than was given back are put on the game's account */
+#define HOOK_GIVEN 0x10000000ull                    /* 256 MiB of its pool at most are given back */
 #define HOOK_ASKS 16
 #define HOOK_RESERVE_OLD 0x80000ull                 /* ... and in a PS4 game so much is left (Watch Dogs has 960 KiB), or of the other kind */
 #define HOOK_RESERVE_FLEX 0x1000000ull              /* of the other kind, 16 MiB have to be left */
@@ -123,6 +124,10 @@ struct hook {                                       /* in the game's memory. Sma
      * most so far (book_most) and the limit. (The places, and what they are: FGNG, Swordpdf and contributors, GPL-3.0.) booked: how often it was added, more than once if the game begins its account anew;
      * book_was: what it was the first time */
     uint64_t fn_book, book, book_on, book_most, book_limit; volatile uint64_t lent, book_was; volatile uint32_t booked;
+    /* Such a game takes one large pool at the start, as large as that limit, and the account only says how much of it is in use. So room for ours is made in the pool itself: when the game is refused something
+     * after ours was taken, the end of its pool goes back to the console (`freed`, at most HOOK_GIVEN), it is asked again, and the account is raised by as much. fn_release: sceKernelReleaseDirectMemory,
+     * fn_whose: sceKernelDirectMemoryQuery. pool: where the pool begins and ends by now; pool_most: the largest block there is, for the log; gave: how often, and what the console said last; giving: a thread is at it */
+    uint64_t fn_release, fn_whose; volatile uint64_t pool[2], pool_most, freed; volatile uint32_t gave, giving; volatile int32_t gave_said;
     /* loan: a game with three pictures or more that leaves no graphics memory, but some of the other kind, which the screen cannot show: ours is drawn into the game's own picture that comes next. That one
      * has just left the screen, and the game waits for it until ours has, too. So it is told that its own picture is on the screen only once it is, not when ours is */
     volatile uint32_t loan;

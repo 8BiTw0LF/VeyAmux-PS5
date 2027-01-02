@@ -291,23 +291,50 @@ static inline __attribute__((always_inline)) uint64_t noted(struct hook *s, uint
     if (large) { const uint32_t i = s->asks++; if (i < HOOK_ASKS) { s->ask_of[i][0] = size; s->ask_of[i][1] = what << 32 | (uint32_t)said; } }
     return said;
 }
-/* ours on the game's own account of its memory (hook.h: book) */
-MORE static void account(struct hook *s) {
-    uint64_t *const book = (uint64_t *)s->book; const uint64_t used = *(volatile uint64_t *)book; if (!s->block || s->flex) return;
-    if (s->lent ? used >= s->lent : *(volatile unsigned char *)s->book_on != 1 || !used || used > *(volatile uint64_t *)s->book_most || used >= s->book_limit) return;
+/* what was given back of the game's pool is put on its own account of it (hook.h: book) */
+static inline __attribute__((always_inline)) void enter_it(struct hook *s) {
+    uint64_t *const book = (uint64_t *)s->book; const uint64_t used = *(volatile uint64_t *)book, want = s->freed + HOOK_LENT; if (!s->freed) return;
+    const int there = s->lent && used >= s->lent; if (there && want == s->lent) return;
+    if (!s->lent && (*(volatile unsigned char *)s->book_on != 1 || !used || used > *(volatile uint64_t *)s->book_most || used >= s->book_limit)) return;
     if (!s->lent) s->book_was = used;
-    s->lent = s->bytes + HOOK_LENT; __atomic_fetch_add(book, s->lent, __ATOMIC_SEQ_CST); ++s->booked;
+    __atomic_fetch_add(book, there ? want - s->lent : want, __ATOMIC_SEQ_CST); s->lent = want; ++s->booked;
+}
+/* (several of the game's threads may ask for memory at once, and another one shows the pictures: one at a time) */
+MORE static void account(struct hook *s) { if (__atomic_exchange_n(&s->giving, 1, __ATOMIC_ACQUIRE)) return; enter_it(s); __atomic_store_n(&s->giving, 0, __ATOMIC_RELEASE); }
+/* the game was refused `size` bytes: the end of its own pool makes room for them (hook.h: pool). 1: it may ask again */
+static inline __attribute__((always_inline)) int give(struct hook *s, uint64_t size, uint64_t align) {
+    const uint64_t page = 0x200000;
+    if (!s->pool[1]) {
+        volatile uint64_t at[3]; uint64_t from = 0;
+        for (uint32_t i = 0; i < 16384; ++i) {
+            at[0] = at[1] = at[2] = 0; if ((uint32_t)((flip_fn)s->fn_whose)(from, 1, (uint64_t)at, sizeof(at), 0, 0) || at[1] <= from || at[0] >= at[1]) break;
+            if (at[1] - at[0] > s->pool_most) s->pool_most = at[1] - at[0];
+            if (at[1] - at[0] == s->book_limit) { s->pool[0] = at[0]; s->pool[1] = at[1]; break; }
+            from = at[1];
+        }
+        if (!s->pool[1]) return 0;
+    }
+    const uint64_t to = s->pool[1], from = (to - ((size + page - 1) & ~(page - 1))) & ~(align - 1); if (s->freed + (to - from) > HOOK_GIVEN) return 0;
+    s->gave_said = (int32_t)((flip_fn)s->fn_release)(from, to - from, 0, 0, 0, 0); if (s->gave_said) return 0;
+    s->pool[1] = from; s->freed += to - from; ++s->gave; enter_it(s); return 1;
+}
+MORE static int give_back(struct hook *s, uint64_t size, uint64_t align) {
+    if (!s->book || !s->block || s->flex || !s->fn_release || !s->fn_whose || !size || size > HOOK_GIVEN || align & (align - 1)) return 0;
+    while (__atomic_exchange_n(&s->giving, 1, __ATOMIC_ACQUIRE)) __builtin_ia32_pause();
+    const int gave = give(s, size, align < 0x200000 ? 0x200000 : align); __atomic_store_n(&s->giving, 0, __ATOMIC_RELEASE); return gave;
 }
 MORE static uint64_t memory_get(uint64_t from, uint64_t to, uint64_t size, uint64_t align, uint64_t type, uint64_t at) {
     struct hook *const s = ours(); reserve(s); const uint64_t line = line_of(s); uint64_t said = 1;
     if ((int64_t)from < (int64_t)line && (int64_t)to > (int64_t)line && size <= line - from) { ++s->asked[1]; said = ((flip_fn)s->fn_memory[2])(from, line, size, align, type, at); if ((uint32_t)said) { s->wish_of[s->asked[2] & 3] = size; ++s->asked[2]; } }
     if ((uint32_t)said) said = ((flip_fn)s->fn_memory[2])(from, to, size, align, type, at);
+    if ((uint32_t)said && give_back(s, size, align)) said = ((flip_fn)s->fn_memory[2])(from, to, size, align, type, at);
     return noted(s, size, type, said);
 }
 MORE static uint64_t memory_main(uint64_t size, uint64_t align, uint64_t type, uint64_t at, uint64_t e, uint64_t f) {
     struct hook *const s = ours(); reserve(s); const uint64_t line = line_of(s); uint64_t said = 1;
     if (s->fn_take && size <= line && line != ~0ull >> 1) { ++s->asked[1]; said = ((flip_fn)s->fn_take)(0, line, size, align, type, at); if ((uint32_t)said) { s->wish_of[s->asked[2] & 3] = size; ++s->asked[2]; } }
     if ((uint32_t)said) said = ((flip_fn)s->fn_memory[3])(size, align, type, at, e, f);
+    if ((uint32_t)said && give_back(s, size, align)) said = ((flip_fn)s->fn_memory[3])(size, align, type, at, e, f);
     return noted(s, size, type | 0x100, said);
 }
 
@@ -689,7 +716,7 @@ int hook_enter(pid_t game, const struct hook_place *at, uint64_t *data, int *det
         if (!old) { s.fn_look = function(game, video, "sceVideoOutGetFlipStatus"); s.fn_pending = at->slot[12][0] ? function(game, video, "sceVideoOutIsFlipPending") : 0; for (i = 0; i < HOOK_SLOTS && at->slot[12][i] && s.fn_pending; ++i) { uint64_t now = 0; if (get(game, at->slot[12][i], &now, 8) != 0 || now != s.fn_pending) s.fn_pending = 0; } }
         if (at->kind && !old && at->slot[13][0]) { s.fn_output = function(game, video, "sceVideoOutConfigureOutput"); for (i = 0; i < HOOK_SLOTS && at->slot[13][i] && s.fn_output; ++i) { uint64_t now = 0; if (get(game, at->slot[13][i], &now, 8) != 0 || now != s.fn_output) s.fn_output = 0; } }
         if (!old && at->kind) { s.fn_open = function(game, kernel, "sceKernelOpen"); s.fn_read = function(game, kernel, "sceKernelRead"); s.fn_close = function(game, kernel, "sceKernelClose"); }
-        s.early = old ? 0 : at->early; s.cut = old ? 0 : at->cut; s.other_only = !old && at->other_only && !at->book[0]; if (at->book[0]) s.cut = s.early = 0; if (!old && at->kind == HOOK_FRAMES) { s.book = at->book[0]; s.book_on = at->book[1]; s.book_most = at->book[2]; s.book_limit = at->book[3]; } s.watch = s.other_only || s.book; for (k = 0; k < 4 && (s.cut || s.watch); ++k) { s.fn_memory[k] = function(game, kernel, memory_calls[k].name); for (i = 0; i < HOOK_SLOTS && at->slot[8 + k][i]; ++i) { uint64_t now = 0; if (!s.fn_memory[0] || !s.fn_memory[k] || get(game, at->slot[8 + k][i], &now, 8) != 0 || now != s.fn_memory[k]) s.cut = s.watch = 0; } }     /* (all of them or none: they have to agree) */
+        s.early = old ? 0 : at->early; s.cut = old ? 0 : at->cut; s.other_only = !old && at->other_only && !at->book[0]; if (at->book[0]) s.cut = s.early = 0; if (!old && at->kind == HOOK_FRAMES) { s.book = at->book[0]; s.book_on = at->book[1]; s.book_most = at->book[2]; s.book_limit = at->book[3]; if (s.book) { s.fn_release = function(game, kernel, "sceKernelReleaseDirectMemory"); s.fn_whose = function(game, kernel, "sceKernelDirectMemoryQuery"); } } s.watch = s.other_only || s.book; for (k = 0; k < 4 && (s.cut || s.watch); ++k) { s.fn_memory[k] = function(game, kernel, memory_calls[k].name); for (i = 0; i < HOOK_SLOTS && at->slot[8 + k][i]; ++i) { uint64_t now = 0; if (!s.fn_memory[0] || !s.fn_memory[k] || get(game, at->slot[8 + k][i], &now, 8) != 0 || now != s.fn_memory[k]) s.cut = s.watch = 0; } }     /* (all of them or none: they have to agree) */
         if (!s.cut) s.early = 0;
         s.fn_size = function(game, kernel, "sceKernelGetDirectMemorySize"); s.fn_free = function(game, kernel, "sceKernelAvailableDirectMemorySize");     /* (only to know; it goes without) */
         if (at->kind && at->kind != HOOK_SCREEN && s.fn_size && s.fn_free) {

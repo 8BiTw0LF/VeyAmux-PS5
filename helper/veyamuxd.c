@@ -138,12 +138,12 @@ static int is_full(const char *id) { char line[32]; int found = !strcmp(id, "PPS
 static void set_full(const char *id, int never) { if (is_full(id) > never) return; FILE *f = fopen(FULL, "a"); if (!f) return; fprintf(f, "%s%s\n", id, never ? " never" : ""); fclose(f); chmod(FULL, 0666); }
 /* Games that take all of the graphics memory: the next time they are told of a little less, so that frame generation fits. If a game does not start then, never again */
 /* games that keep an account of the graphics memory they use (hook.h: book), by where two of their pointers lie: another version of the game has them elsewhere, and is left alone. The places are FGNG's
- * (Swordpdf and contributors, GPL-3.0; games/gta6/game.c). A game that ended early or stayed dark with it is noted in FULL as " account", and goes without from then on */
+ * (Swordpdf and contributors, GPL-3.0; games/gta6/game.c). A game that ended early or stayed dark with it is noted in FULL as " pool", and goes without from then on */
 static const struct { char id[2][VEYD_TITLE + 1]; const char *version; uint64_t flip, buffers, book, on, most, limit; } accounts[] = {
     { { "PPSA01547", "PPSA38500" }, "01.003.001", 0xa3477b8, 0xa346b20, 0xe479a70, 0xe479a68, 0xe2d9a78, 0x185c00000 },
     { { "PPSA01547", "PPSA38500" }, "01.002.001", 0xa3eb6c0, 0xa3eaa28, 0xe55d3a0, 0xe55d398, 0xe3bd3f8, 0x185c00000 } };
-static int account_bad(const char *id) { char line[32]; int found = 0; FILE *f = fopen(FULL, "r"); while (f && fgets(line, sizeof(line), f)) found |= strncmp(line, id, VEYD_TITLE) == 0 && strstr(line, " account"); if (f) fclose(f); return found; }
-static void set_account_bad(const char *id) { FILE *f = fopen(FULL, "a"); if (!f) return; fprintf(f, "%s account\n", id); fclose(f); chmod(FULL, 0666); }
+static int account_bad(const char *id) { char line[32]; int found = 0; FILE *f = fopen(FULL, "r"); while (f && fgets(line, sizeof(line), f)) found |= strncmp(line, id, VEYD_TITLE) == 0 && strstr(line, " pool"); if (f) fclose(f); return found; }
+static void set_account_bad(const char *id) { FILE *f = fopen(FULL, "a"); if (!f) return; fprintf(f, "%s pool\n", id); fclose(f); chmod(FULL, 0666); }
 
 #define TIGHT "/data/veyamux/tight_memory.txt"
 #define TIGHT_CUT (256ull << 20)
@@ -173,7 +173,7 @@ static void fg_account(const struct import *all, int n) {
         for (int i = 0; i < n; ++i) if (!all[i].system && all[i].slot && all[i].linked) { if (all[i].kind == FLIP_AGC && all[i].slot - all[i].base == accounts[k].flip) { flip = 1; base = all[i].base; } if (all[i].kind == FLIP_BUFFERS2 && all[i].slot - all[i].base == accounts[k].buffers) buffers = 1; }
         uint64_t used = 0, most = 0; unsigned char on = 0; if (!flip || !buffers || careful_read(fg.game, base + accounts[k].book, &used, 8) || careful_read(fg.game, base + accounts[k].most, &most, 8) || careful_read(fg.game, base + accounts[k].on, &on, 1) || on > 1 || used > accounts[k].limit || most > accounts[k].limit) continue;
         fg.at.book[0] = base + accounts[k].book; fg.at.book[1] = base + accounts[k].on; fg.at.book[2] = base + accounts[k].most; fg.at.book[3] = accounts[k].limit;
-        record("fg: version %s: it keeps an account of its graphics memory (%llu MiB now, %llu at most, %d), and ours is put on it", accounts[k].version, (unsigned long long)used >> 20, (unsigned long long)accounts[k].limit >> 20, on); return;
+        record("fg: version %s: it keeps an account of its graphics memory (%llu MiB now, %llu at most, %d), and room for ours is made in its pool", accounts[k].version, (unsigned long long)used >> 20, (unsigned long long)accounts[k].limit >> 20, on); return;
     }
     if (is_full(fg.id) && (!strcmp(fg.id, accounts[0].id[0]) || !strcmp(fg.id, accounts[0].id[1])) && !fg.tries) {
         uint64_t flip = 0, buffers = 0; for (int i = 0; i < n; ++i) if (!all[i].system && all[i].slot) { if (all[i].kind == FLIP_AGC) flip = all[i].slot - all[i].base; if (all[i].kind == FLIP_BUFFERS2) buffers = all[i].slot - all[i].base; }
@@ -207,7 +207,8 @@ static void fg_asks(const struct hook *h) {
     if (h->magic != HOOK_MAGIC) return;
     record("fg: the other kind of memory: %llu MiB were there; block %llx (%08x, %u), our pictures %08x; the graphics memory was asked for %u large pieces; %llu MiB of it are free in one piece now", (unsigned long long)h->left_of >> 20, (unsigned long long)h->block, (unsigned)h->block_said, h->block_why, (unsigned)h->joined, h->asks, (unsigned long long)h->free_now >> 20);
     record("fg: it got %u pieces under 16 MiB, %llu MiB in all, and %u larger ones, %llu MiB", h->all_asks[0], (unsigned long long)h->all_asked[0] >> 20, h->all_asks[1], (unsigned long long)h->all_asked[1] >> 20);
-    if (h->book) { static uint64_t used; uint64_t now = 0; if (hook_alive(fg.game) && careful_read(fg.game, h->book, &now, 8) == 0) used = now; record("fg: its account: %llu MiB when ours was put on it, %llu when last looked at; ours %llu MiB, put there %u times", (unsigned long long)h->book_was >> 20, (unsigned long long)used >> 20, (unsigned long long)h->lent >> 20, h->booked); }
+    if (h->book) { static uint64_t used; uint64_t now = 0; if (hook_alive(fg.game) && careful_read(fg.game, h->book, &now, 8) == 0) used = now; record("fg: its account: %llu MiB at first, %llu when last looked at; %llu MiB put on it, %u times", (unsigned long long)h->book_was >> 20, (unsigned long long)used >> 20, (unsigned long long)h->lent >> 20, h->booked); }
+    if (h->book) record("fg: its pool: %llx to %llx by now (the largest block seen: %llu MiB); %llu MiB of it given back in %u pieces (%08x)", (unsigned long long)h->pool[0], (unsigned long long)h->pool[1], (unsigned long long)h->pool_most >> 20, (unsigned long long)h->freed >> 20, h->gave, (unsigned)h->gave_said);
     for (uint32_t i = 0; i < h->asks && i < HOOK_ASKS; i += 4) { char text[400] = ""; size_t m = 0; for (uint32_t k = i; k < i + 4 && k < h->asks && k < HOOK_ASKS && m < sizeof(text); ++k) m += (size_t)snprintf(text + m, sizeof(text) - m, "  %llu KiB of kind %x (%08x)", (unsigned long long)h->ask_of[k][0] >> 10, (unsigned)(h->ask_of[k][1] >> 32), (unsigned)h->ask_of[k][1]); record("fg: %s", text); }
 }
 static void fg_names(const struct import *all, int n) {      /* what the game uses instead, for the log */
@@ -331,7 +332,7 @@ static void fg_step(unsigned ms) {
     if (!hook_alive(fg.game)) {
         record("fg: %s has ended after %u s", fg.id, fg.age / 1000); const int ran = fg.state == FG_RUNS; fg.state = FG_OFF; if (h.old) fg_sent(&h);
         if (fg.asker && fg.age < 10000 && !h.sets) { set_full(fg.id, 1); record("fg: it ended with the memory it was asked for: from now on it starts without us (%s)", FULL); }
-        if (fg.at.book[0]) { fg_asks(&h); if (fg.age < 10000 || director_dark() || (h.flips > 600 && !h.booked)) { set_account_bad(fg.id); record("fg: %s: from now on nothing of the graphics memory is taken (%s)", h.booked ? "not with ours on its account either" : "what should be its account does not look like one", FULL); } return; }
+        if (fg.at.book[0]) { fg_asks(&h); if (fg.age < 10000 || director_dark() || (h.flips > 600 && h.freed && !h.booked)) { set_account_bad(fg.id); record("fg: %s: from now on nothing of the graphics memory is taken (%s)", h.freed && !h.booked ? "what should be its account does not look like one" : "not this way either", FULL); } return; }
         if (fg.at.other_only) { fg_asks(&h); if (fg.age < 10000 || director_dark()) { set_full(fg.id, 1); record("fg: not with the other kind of memory either: from now on it starts without frame generation (%s)", FULL); } return; }
         if (fg.at.kind == HOOK_FRAMES && fg.age < 10000 && !fg.at.cut) { set_full(fg.id, 0); record("fg: it ended at once: ours took what it wanted for itself. The next time nothing is taken of the graphics memory (%s)", FULL); return; }
         if (fg.at.cut && !ran) { set_tight(fg.id, " left"); record("fg: it showed nothing with less memory: from now on it is told of all of it again (%s)", TIGHT); }

@@ -13,7 +13,7 @@
 #include "hook.h"
 #include "panel.h"
 
-enum { LOOK, PEEK, BITS, LAYOUT, SEND, CHECK, WORK, CLOCK, COMPARE, SHOW, WATCH, ASIDE, THIRDS, ONLY, LOAD, OVER };
+enum { LOOK, PEEK, BITS, LAYOUT, SEND, CHECK, WORK, CLOCK, COMPARE, SHOW, WATCH, ASIDE, THIRDS, ONLY, LOAD, REST, OVER };
 #ifndef LOOKS
 #define LOOKS 900                                   /* a second or so each: a game can be dark for long while it starts */
 #endif
@@ -23,7 +23,7 @@ enum { PLACES = 32 };                               /* where an old screen's sma
 enum { SAMPLES = 16, TRIES = 90, PICTURES = 120 };
 static struct {
     pid_t game; uint64_t data; director_say say; int look, state, asked, tries, free, ten, strikes, slow, fast; uint32_t ask, part, sets, flips, made, ending, own_flips; unsigned own_ms;
-    unsigned age, clock, seconds; float usual, slow_at, sum[2][3], far, light, rough[2]; float beside[2][2][3]; int even, three, blind, poor, crawls; unsigned hold, held; uint32_t few; int no_room, stage_of; uint64_t v2; director_put put; int sure, learned, quick, again, gauge, doubt, panel, panel_busy; unsigned panel_ms; uint32_t seen; unsigned gauge_ms; uint64_t gauge_at; float time; int tune, soon, waits; int neo, screen, wish, before, probe, way, same, stage, alike, said_wait; float ways[4][2]; uint32_t pace; struct frames_old as, whole; int fg, may_more; struct frames frames; struct hook h;
+    unsigned age, clock, seconds; float usual, slow_at, sum[2][3], far, light, rough[2]; float beside[2][2][3]; int even, three, blind, poor, crawls; unsigned hold, held; uint32_t few; int no_room, stage_of; uint64_t v2; director_put put; int sure, learned, quick, again, gauge, doubt, panel, panel_busy; unsigned panel_ms; uint32_t seen; unsigned gauge_ms; uint64_t gauge_at; float time; int tune, soon, waits; int neo, screen, wish, before, probe, way, same, stage, alike, said_wait; float ways[4][2]; uint32_t pace; struct frames_old as, whole; int fg, may_more; struct frames frames; struct hook h; unsigned rests, brief, since;
 } d;
 static unsigned char made[FRAMES_HEAD - FRAMES_MADE], came[HOOK_CHUNK]; static uint32_t pixels[SAMPLES * HOOK_CHUNK / 4];
 
@@ -406,6 +406,12 @@ static int step(unsigned ms) {
         if (d.age < 3000) return 1;
         if (d.h.flips - d.flips < 30) { go(ONLY); return 1; }
         d.usual = (float)(d.h.flips - d.flips) * 1000.f / (float)d.age; go(SHOW); return 1;
+    case REST:
+        if (d.age < 15000u << (d.rests < 5 ? d.rests - 1 : 4)) return 2;
+        if (!d.part) { d.part = 1; d.clock = 0; d.flips = d.h.flips; }
+        if (d.clock < 1000) return 2;
+        { const float now = (float)(d.h.flips - d.flips) * 1000.f / (float)d.clock; if (now < SLOWEST) { d.clock = 0; d.flips = d.h.flips; return 2; }       /* (it loads something) */
+          d.usual = now; d.since = d.seconds; d.strikes = 0; say("ours again: the game makes %.1f", (double)now); go(SHOW); d.part = d.screen == 1 ? 0 : 3; return 1; }
     case THIRDS: {                                  /* the time of the first of ours, in each of the lists of commands; then both are shown, or one again */
         const uint32_t programs = d.h.count & 1 ? d.h.count * 2 : d.h.count, yes = d.three == 0; const float time = yes ? 1.f / 3.f : .5f;
         if (!yes && d.h.three) { const uint32_t no = 0; hook_send(d.game, d.data, offsetof(struct hook, three), &no, sizeof(no)); return 1; }
@@ -482,7 +488,10 @@ static int step(unsigned ms) {
         const float now = (float)(d.h.flips - d.flips) * 1000.f / (float)d.clock; d.clock = 0; d.flips = d.h.flips;
         if (d.state == ASIDE) {                     /* is it us, or the game itself? */
             if (d.again == 2 && d.gauge_at < 75 && like_60(now, 1, own()) && counts_as(0)) { go(ASIDE); d.strikes = 0; d.sum[0][0] = 1000.f; return 1; }       /* (without ours too: so it is not us) */
-            if (now > d.sum[0][0] * 1.15f && ++d.strikes >= 3) { say("%.1f a second with it, %.1f without", (double)d.sum[0][0], (double)now); over("it costs this game too much", (long)now); return 1; }
+            if (now > d.sum[0][0] * 1.15f && ++d.strikes >= 3) { say("%.1f a second with it, %.1f without", (double)d.sum[0][0], (double)now);
+                /* a heavy place, or a heavy game? It is tried again after a while, later each time; after three short tries in a row it is the game */
+                const unsigned ran = d.seconds - d.since; d.brief = ran < 25 ? d.brief + 1 : 0; d.rests = ran >= 60 ? 1 : d.rests + 1; if (d.brief >= 3) { over("it costs this game too much", (long)now); return 1; }
+                d.usual = now; say("it costs the game too much here: its own pictures for %u s, then ours again", 15u << (d.rests < 5 ? d.rests - 1 : 4)); go(REST); return 1; }
             if (now > 5.f) d.usual = now;
             go(SHOW); d.part = d.screen == 1 ? 0 : 3; return 1;
         }
